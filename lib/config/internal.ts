@@ -1,0 +1,336 @@
+import type { KpiContext, KpiDef, LogDef, WorkspaceConfig } from "@/lib/types";
+import { average, count, flagRatio, inPeriod, ownedBy, share, sum } from "@/lib/kpi/calc";
+import { bugWithinSla, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
+import { toDate } from "@/lib/utils";
+
+function onOrBefore(value: unknown, limit: Date): boolean {
+  const d = toDate(value);
+  return d ? d.getTime() <= limit.getTime() : false;
+}
+
+function workItems(c: KpiContext) {
+  return c.records.workItems ?? [];
+}
+function releases(c: KpiContext) {
+  return c.records.releases ?? [];
+}
+function bugs(c: KpiContext) {
+  return c.records.bugs ?? [];
+}
+function platformHealth(c: KpiContext) {
+  return c.records.platformHealth ?? [];
+}
+
+const kpis: KpiDef[] = [
+  {
+    id: "in_story_points",
+    name: "Delivery: Story points delivered",
+    shortName: "Story points delivered",
+    area: "Delivery",
+    unit: "count",
+    isCount: true,
+    measure: "Story points of work items completed in the period.",
+    actual: (c) =>
+      sum(workItems(c), "storyPoints", (r) => inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member)),
+  },
+  {
+    id: "in_ontime",
+    name: "Delivery: Work items delivered on time",
+    shortName: "Work items on time",
+    area: "Delivery",
+    unit: "ratio",
+    measure: "Of work items due in the period (up to today), the share completed on or before the committed date.",
+    actual: (c) => {
+      const rows = workItems(c);
+      const pred = (r: (typeof rows)[number]) =>
+        inPeriod(r.committedDate, c.start, c.end) &&
+        onOrBefore(r.committedDate, c.today) &&
+        ownedBy(r, "assignedTo", c.member);
+      const denom = count(rows, pred);
+      if (denom === 0) return null;
+      const num = count(rows, (r) => pred(r) && workItemOnTime(r, c.today) === 1);
+      return num / denom;
+    },
+  },
+  {
+    id: "in_first_time_right",
+    name: "Delivery: Done right first time",
+    shortName: "Done right first time",
+    area: "Delivery",
+    unit: "ratio",
+    measure: "Share of work items completed in the period that needed no rework after hand-over.",
+    actual: (c) => {
+      const s = share(
+        workItems(c),
+        (r) => inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member),
+        "reworked",
+      );
+      return s === null ? null : 1 - s;
+    },
+  },
+  {
+    id: "in_stakeholder",
+    name: "Delivery: Stakeholder rating (1-5)",
+    shortName: "Stakeholder rating",
+    area: "Delivery",
+    unit: "rating",
+    measure: "Average rating from the requesting department on completed work items.",
+    actual: (c) =>
+      average(
+        workItems(c),
+        "stakeholderRating",
+        (r) => inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member),
+      ),
+  },
+  {
+    id: "in_releases",
+    name: "Releases: Releases deployed",
+    shortName: "Releases deployed",
+    area: "Releases",
+    unit: "count",
+    isCount: true,
+    measure: "Production releases, hotfixes and store releases deployed in the period.",
+    actual: (c) =>
+      count(releases(c), (r) => inPeriod(r.releaseDate, c.start, c.end) && ownedBy(r, "releasedBy", c.member)),
+  },
+  {
+    id: "in_release_success",
+    name: "Releases: Release success rate",
+    shortName: "Release success rate",
+    area: "Releases",
+    unit: "ratio",
+    measure: "Share of releases in the period not rolled back and with no critical defect within 7 days.",
+    actual: (c) =>
+      flagRatio(
+        releases(c),
+        (r) => inPeriod(r.releaseDate, c.start, c.end) && ownedBy(r, "releasedBy", c.member),
+        releaseSuccess,
+      ),
+  },
+  {
+    id: "in_bugs_sla",
+    name: "Quality: Bugs resolved within SLA",
+    shortName: "Bugs within SLA",
+    area: "Quality",
+    unit: "ratio",
+    measure: "Of bugs / incidents reported in the period, the share resolved within the SLA for their severity.",
+    actual: (c) =>
+      flagRatio(
+        bugs(c),
+        (r) => inPeriod(r.reportedAt, c.start, c.end) && ownedBy(r, "assignedTo", c.member),
+        (r) => bugWithinSla(r, c.slaHours, c.now),
+      ),
+  },
+  {
+    id: "in_bugs_resolved",
+    name: "Quality: Bugs resolved",
+    shortName: "Bugs resolved",
+    area: "Quality",
+    unit: "count",
+    isCount: true,
+    measure: "Bugs / incidents resolved in the period.",
+    actual: (c) =>
+      count(bugs(c), (r) => inPeriod(r.resolvedAt, c.start, c.end) && ownedBy(r, "assignedTo", c.member)),
+  },
+  {
+    id: "in_uptime",
+    name: "Infra: Platform uptime",
+    shortName: "Platform uptime",
+    area: "Infra",
+    unit: "ratio",
+    measure: "Average monthly uptime of the platforms the person owns.",
+    actual: (c) =>
+      average(platformHealth(c), "uptime", (r) => inPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member)),
+  },
+  {
+    id: "in_compliance",
+    name: "Infra: Backup, patching & cost compliance",
+    shortName: "Backup / patch / cost compliance",
+    area: "Infra",
+    unit: "ratio",
+    measure: "Share of monthly checks where backups, patching and cloud cost all passed.",
+    actual: (c) =>
+      flagRatio(
+        platformHealth(c),
+        (r) => inPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member),
+        platformAllOk,
+      ),
+  },
+];
+
+const logs: LogDef[] = [
+  {
+    key: "workItems",
+    label: "Work Item Log",
+    sheet: "Work Item Log",
+    singular: "work item",
+    dateKey: "dateCreated",
+    hasSource: true,
+    fields: [
+      { key: "dateCreated", label: "Date created", type: "date" },
+      { key: "workItem", label: "Work item (ID & title)", type: "text", required: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
+      { key: "department", label: "Requesting department", type: "select", listKey: "department" },
+      { key: "workType", label: "Work type", type: "select", listKey: "workType", required: true },
+      { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true },
+      { key: "storyPoints", label: "Story points", type: "number", min: 0 },
+      { key: "committedDate", label: "Committed date", type: "date" },
+      { key: "completedDate", label: "Completed date", type: "date" },
+      { key: "reworked", label: "Reworked / reopened?", type: "yesno" },
+      { key: "stakeholderRating", label: "Stakeholder rating (1-5)", type: "rating", min: 1, max: 5 },
+      { key: "remarks", label: "Remarks", type: "text" },
+    ],
+    derived: [{ key: "onTime", label: "On time", render: "flag" }],
+  },
+  {
+    key: "releases",
+    label: "Release Log",
+    sheet: "Release Log",
+    singular: "release",
+    dateKey: "releaseDate",
+    hasSource: false,
+    fields: [
+      { key: "releaseDate", label: "Release date", type: "date", required: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
+      { key: "version", label: "Version / release", type: "text" },
+      { key: "releasedBy", label: "Released by", type: "select", listKey: "members", required: true },
+      { key: "releaseType", label: "Release type", type: "select", listKey: "releaseType" },
+      { key: "plannedDate", label: "Planned date", type: "date" },
+      { key: "outcome", label: "Outcome", type: "select", listKey: "releaseOutcome" },
+      { key: "postReleaseDefects", label: "Post-release defects (7 days)", type: "number", min: 0 },
+      { key: "criticalDefect7d", label: "Critical defect within 7 days?", type: "yesno" },
+      { key: "downtimeMinutes", label: "Downtime during release (minutes)", type: "number", min: 0 },
+      { key: "remarks", label: "Remarks", type: "text" },
+    ],
+    derived: [{ key: "success", label: "Success", render: "flag" }],
+  },
+  {
+    key: "bugs",
+    label: "Bug & Incident Log",
+    sheet: "Bug & Incident Log",
+    singular: "bug / incident",
+    dateKey: "reportedAt",
+    hasSource: false,
+    fields: [
+      { key: "reportedAt", label: "Reported at", type: "datetime", required: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform" },
+      { key: "severity", label: "Severity", type: "select", listKey: "severity", required: true },
+      { key: "reportedBy", label: "Reported by (department)", type: "select", listKey: "department" },
+      { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true },
+      { key: "resolvedAt", label: "Resolved at", type: "datetime" },
+      { key: "rootCause", label: "Root cause", type: "select", listKey: "rootCause" },
+      { key: "reopened", label: "Reopened?", type: "yesno" },
+      { key: "remarks", label: "Remarks", type: "text" },
+    ],
+    derived: [
+      { key: "resolutionHours", label: "Resolution hours", render: "hours" },
+      { key: "withinSla", label: "Within SLA", render: "flag" },
+    ],
+  },
+  {
+    key: "platformHealth",
+    label: "Platform Health Log",
+    sheet: "Platform Health Log",
+    singular: "monthly check",
+    dateKey: "month",
+    hasSource: false,
+    fields: [
+      { key: "month", label: "Month", type: "date", required: true, help: "Use the 1st of the month." },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
+      { key: "owner", label: "Platform owner", type: "select", listKey: "members", required: true },
+      { key: "uptime", label: "Uptime (0-1)", type: "number", min: 0, max: 1, help: "e.g. 0.995 for 99.5%" },
+      { key: "unplannedIncidents", label: "Unplanned incidents", type: "number", min: 0 },
+      { key: "downtimeMinutes", label: "Unplanned downtime (minutes)", type: "number", min: 0 },
+      { key: "backupsVerified", label: "Backups verified?", type: "yesno" },
+      { key: "patchesOnTime", label: "Security patches applied on time?", type: "yesno" },
+      { key: "cloudCost", label: "Cloud cost (₹)", type: "number", min: 0 },
+      { key: "budget", label: "Budget (₹)", type: "number", min: 0 },
+      { key: "remarks", label: "Remarks", type: "text" },
+    ],
+    derived: [{ key: "allChecksOk", label: "All checks OK", render: "flag" }],
+  },
+];
+
+export const internalConfig: WorkspaceConfig = {
+  id: "internal",
+  name: "Internal Tech Team",
+  tagline: "In-house platforms: delivery, releases, quality, and infrastructure & cloud",
+  description:
+    "In-house platforms built and run for every department: delivery, releases, quality, and infrastructure & cloud.",
+  roleGroups: [
+    "Senior Associate - Backend Development",
+    "Associate - Backend Development",
+    "iOS Developer",
+    "Associate Director - Technology Architect",
+    "Android Developer",
+    "Junior Designer (UI/UX)",
+    "Web Developer",
+    "Frontend Developer",
+    "Senior Executive - Technology",
+    "Cloud Server Architect",
+  ],
+  areas: [
+    { key: "Delivery", label: "Delivery of work items" },
+    { key: "Releases", label: "Releases & deployments" },
+    { key: "Quality", label: "Quality: bugs & incidents" },
+    { key: "Infra", label: "Infrastructure & cloud" },
+  ],
+  kpis,
+  logs,
+  slaField: "severity",
+  slaLabel: "Bug severity",
+  projectLogKey: "workItems",
+  rosterHasShift: true,
+  defaultSlaHours: {
+    "P1 - Critical": 4,
+    "P2 - High": 24,
+    "P3 - Medium": 72,
+    "P4 - Low": 168,
+  },
+  defaultLists: {
+    platform: [
+      "Admissions portal",
+      "Student mobile app",
+      "Academics / LMS platform",
+      "ERP / finance system",
+      "HR & payroll portal",
+      "University website",
+      "Internal tools & dashboards",
+    ],
+    department: [
+      "Admissions / Outreach",
+      "Academics",
+      "Examinations",
+      "Finance",
+      "HR",
+      "Registrar's office",
+      "Student Experience",
+      "Campus Experience",
+      "Marketing",
+      "Library",
+      "Leadership",
+    ],
+    workType: [
+      "Feature",
+      "Enhancement",
+      "Bug fix",
+      "UI / UX design",
+      "Integration / API",
+      "Infrastructure / DevOps",
+      "Code / architecture review",
+      "Research / spike",
+      "Support",
+    ],
+    releaseType: [
+      "Production release",
+      "Hotfix",
+      "App Store release (iOS)",
+      "Play Store release (Android)",
+      "Infrastructure change",
+    ],
+    releaseOutcome: ["Successful", "Rolled back"],
+    rootCause: ["Code", "Configuration", "Infrastructure", "Data", "Third-party service", "User error / not a bug"],
+    severity: ["P1 - Critical", "P2 - High", "P3 - Medium", "P4 - Low"],
+    yesNo: ["Yes", "No"],
+  },
+};

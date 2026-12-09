@@ -1,0 +1,206 @@
+/* Shared domain types for ATLAS TechFlow. */
+
+export type WorkspaceId = "it" | "internal";
+
+export type Source = "claude" | "manual";
+
+/** A single stored value in a log record. */
+export type LogValue = string | number | null;
+
+/** A roster member. */
+export interface Member {
+  id: string;
+  name: string;
+  title: string;
+  roleGroup: string;
+  shiftArea?: string;
+  notes?: string;
+}
+
+/** A generic log record. Fields beyond id/source are defined per log. */
+export interface LogRecord {
+  id: string;
+  source: Source;
+  [field: string]: LogValue | undefined;
+}
+
+/** Review notes captured on the Individual Scorecard. */
+export interface Review {
+  id: string;
+  memberId: string;
+  periodStart: string;
+  periodEnd: string;
+  strengths: string;
+  improve: string;
+  actions: string;
+  focus: string;
+  comments: string;
+  reviewer: string;
+  updatedAt: string;
+}
+
+export type FieldType =
+  | "text"
+  | "number"
+  | "datetime"
+  | "date"
+  | "select"
+  | "rating"
+  | "yesno";
+
+export interface LogField {
+  key: string;
+  label: string;
+  type: FieldType;
+  listKey?: string; // for select: key into lists
+  required?: boolean;
+  min?: number;
+  max?: number;
+  help?: string;
+}
+
+export interface DerivedField {
+  key: string;
+  label: string;
+  /** how to render: "hours" | "pct" | "flag" | "date" */
+  render: "hours" | "flag" | "date" | "number";
+}
+
+export interface LogDef {
+  key: string;
+  label: string;
+  sheet: string; // matching template sheet name
+  singular: string;
+  fields: LogField[];
+  derived: DerivedField[];
+  /** primary date field used for default sort (desc). */
+  dateKey: string;
+  /** whether records carry a claude/manual source badge. */
+  hasSource: boolean;
+}
+
+export type KpiUnit = "count" | "ratio" | "rating";
+
+/** Context passed to a KPI's actual() calculator. */
+export interface KpiContext {
+  records: Record<string, LogRecord[]>;
+  /** member NAME to credit, or null for whole team. */
+  member: string | null;
+  start: Date;
+  end: Date;
+  today: Date;
+  /** wall-clock "now" (datetime) used for open-item SLA checks. */
+  now: Date;
+  slaHours: Record<string, number>;
+}
+
+export interface KpiDef {
+  id: string;
+  name: string; // full name incl. area prefix, e.g. "Support: Tickets resolved"
+  shortName: string; // e.g. "Tickets resolved"
+  area: string; // area key
+  unit: KpiUnit;
+  measure: string;
+  /** true for count KPIs: blank when the period starts in the future. */
+  isCount?: boolean;
+  /** compute the raw actual value, or null when there is no data. */
+  actual: (ctx: KpiContext) => number | null;
+  /** classify a log record as a "red row" for this KPI's log (optional). */
+}
+
+export interface AreaDef {
+  key: string;
+  label: string;
+}
+
+/** Static, code-defined configuration for a workspace. */
+export interface WorkspaceConfig {
+  id: WorkspaceId;
+  name: string;
+  tagline: string;
+  description: string;
+  roleGroups: string[];
+  areas: AreaDef[];
+  kpis: KpiDef[];
+  logs: LogDef[];
+  /** field name holding the SLA bucket on tickets/bugs. */
+  slaField: string;
+  slaLabel: string; // "Ticket priority" | "Bug severity"
+  defaultLists: Record<string, string[]>;
+  defaultSlaHours: Record<string, number>;
+  /** which logs feed the "projects" (source-aware) views. */
+  projectLogKey: string;
+  rosterHasShift: boolean;
+}
+
+/** Per-KPI targets/weights, whole-team plus by role group. */
+export interface KpiTargets {
+  wholeTeam: number;
+  byRole: Record<string, number>;
+}
+
+export interface RatingThresholds {
+  excellent: number;
+  good: number;
+  needsImprovement: number;
+}
+
+export interface StatusThresholds {
+  green: number;
+  amber: number;
+}
+
+/** Editable configuration state (seeded from the workbook defaults). */
+export interface ConfigState {
+  targets: Record<string, KpiTargets>;
+  weights: Record<string, KpiTargets>;
+  slaHours: Record<string, number>;
+  ratingThresholds: RatingThresholds;
+  statusThresholds: StatusThresholds;
+  lists: Record<string, string[]>;
+}
+
+export interface PeriodState {
+  start: string;
+  end: string;
+}
+
+export interface ScorecardState {
+  memberId: string;
+  reviewer: string;
+  start: string;
+  end: string;
+}
+
+/** The full persisted state for one workspace. */
+export interface WorkspaceState {
+  roster: Member[];
+  records: Record<string, LogRecord[]>;
+  config: ConfigState;
+  reviews: Review[];
+  period: PeriodState;
+  scorecard: ScorecardState;
+  trendFirstMonth: string;
+}
+
+export type Rating = "Excellent" | "Good" | "Needs improvement" | "Critical focus";
+export type KpiStatus = "On target" | "Watch" | "Below target" | "Not applicable" | "No data";
+
+/** Computed attainment for one member + one KPI. */
+export interface CellResult {
+  kpiId: string;
+  actual: number | null;
+  target: number;
+  weight: number;
+  attainment: number | null; // null = N/A or no data
+  status: KpiStatus;
+  contribution: number | null; // weighted, re-normalised
+}
+
+export interface MemberScore {
+  member: Member;
+  cells: CellResult[];
+  score: number | null;
+  rating: Rating | null;
+  weakestKpiId: string | null;
+}
