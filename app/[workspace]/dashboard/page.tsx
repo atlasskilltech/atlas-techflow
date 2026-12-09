@@ -1,0 +1,262 @@
+"use client";
+
+import { useMemo } from "react";
+import Link from "next/link";
+import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Users } from "lucide-react";
+import { useWorkspace } from "@/components/providers/workspace-store";
+import { periodFromState, scoreAllMembers, teamScore } from "@/lib/kpi/engine";
+import { trendSeries } from "@/lib/kpi/periods";
+import { isRedRow } from "@/lib/kpi/derive";
+import { describeRecord } from "@/lib/log/describe";
+import { today, fmtDate, fmtPct } from "@/lib/utils";
+import type { Rating } from "@/lib/types";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { RatingBadge, SourceBadge, ratingTone } from "@/components/ui/badge";
+import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { ScoreRing } from "@/components/kpi/score-ring";
+import { DateRangeControl } from "@/components/kpi/controls";
+import { ScoreTrendChart } from "@/components/charts/charts";
+import { attainBg, attainTone, formatActual, formatTarget } from "@/components/kpi/format";
+
+const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
+
+export default function DashboardPage() {
+  const { config, state, now, setPeriod } = useWorkspace();
+  const st = state.config.statusThresholds;
+
+  const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
+  const team = useMemo(() => teamScore(config, state, period, now), [config, state, period, now]);
+  const members = useMemo(
+    () => scoreAllMembers(config, state, period, now).slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1)),
+    [config, state, period, now],
+  );
+  const trend = useMemo(
+    () =>
+      trendSeries(config, state, { roleGroup: null, memberName: null }, state.trendFirstMonth, now).map((m) => ({
+        label: m.label,
+        score: m.score,
+      })),
+    [config, state, now],
+  );
+
+  const ratingCounts = useMemo(() => {
+    const counts: Record<Rating, number> = { Excellent: 0, Good: 0, "Needs improvement": 0, "Critical focus": 0 };
+    for (const m of members) if (m.rating) counts[m.rating]++;
+    return counts;
+  }, [members]);
+
+  const env = useMemo(() => ({ slaHours: state.config.slaHours, now, today: today() }), [state.config.slaHours, now]);
+  const redRows = useMemo(() => {
+    const out: { logKey: string; logLabel: string; title: string; who: string; date: string }[] = [];
+    for (const log of config.logs) {
+      for (const rec of state.records[log.key] ?? []) {
+        if (isRedRow(log.key, rec, env)) {
+          const d = describeRecord(log.key, rec);
+          out.push({ logKey: log.key, logLabel: log.label, title: d.title, who: d.who, date: fmtDate(rec[d.dateKey]) });
+        }
+      }
+    }
+    return out;
+  }, [config.logs, state.records, env]);
+
+  const recent = useMemo(() => {
+    const items = config.logs.flatMap((log) =>
+      (state.records[log.key] ?? []).map((rec) => {
+        const d = describeRecord(log.key, rec);
+        const raw = rec[d.dateKey];
+        return { logLabel: log.label, title: d.title, who: d.who, source: rec.source, ts: raw ? new Date(String(raw)).getTime() : 0, date: fmtDate(raw) };
+      }),
+    );
+    return items.filter((i) => i.ts > 0).sort((a, b) => b.ts - a.ts).slice(0, 7);
+  }, [config.logs, state.records]);
+
+  const withData = members.filter((m) => m.score !== null);
+  const topPerformers = withData.slice(0, 3);
+  const bottomPerformers = withData.slice(-3).reverse();
+
+  return (
+    <div>
+      <PageHeader
+        title="Dashboard"
+        description={`${config.name} — team productivity for the selected period.`}
+        action={<DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* Team score */}
+        <Card className="lg:col-span-1">
+          <CardHeader title="Team productivity score" subtitle={`${fmtDate(period.start)} – ${fmtDate(period.end)}`} />
+          <CardBody className="flex flex-col items-center gap-4">
+            <ScoreRing score={team.score} rating={team.rating} />
+            <div className="w-full space-y-1.5">
+              {RATINGS.map((r) => (
+                <div key={r} className="flex items-center gap-2">
+                  <span className="w-28 shrink-0 text-xs text-muted">{r}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${withData.length ? (ratingCounts[r] / withData.length) * 100 : 0}%`,
+                        background: `var(--${ratingTone(r) === "primary" ? "primary" : ratingTone(r)})`,
+                      }}
+                    />
+                  </div>
+                  <span className="w-5 text-right text-xs font-medium text-foreground">{ratingCounts[r]}</span>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+
+        {/* Trend */}
+        <Card className="lg:col-span-2">
+          <CardHeader title="Team score — 12 months" subtitle="Whole-team KPIs vs whole-team targets; complete months only" />
+          <CardBody>
+            {trend.some((t) => t.score !== null) ? (
+              <ScoreTrendChart data={trend} />
+            ) : (
+              <EmptyState title="No completed months yet" message="Scores appear once a month is complete." />
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      {/* KPI attainment cards */}
+      <h2 className="mt-8 mb-3 text-sm font-semibold text-foreground">KPI attainment (whole team)</h2>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {team.cells.map((cell) => {
+          const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
+          const tone = attainTone(cell.attainment, st);
+          return (
+            <Card key={cell.kpiId}>
+              <CardBody className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-medium text-muted">{kpi.shortName}</p>
+                  <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
+                    {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
+                  </span>
+                </div>
+                <p className="mt-2 text-xl font-bold text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
+                <p className="mt-0.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
+              </CardBody>
+            </Card>
+          );
+        })}
+      </div>
+
+      <div className="mt-8 grid gap-4 lg:grid-cols-3">
+        {/* Performers */}
+        <Card>
+          <CardHeader title="Top & bottom performers" subtitle="By productivity score this period" />
+          <CardBody className="space-y-4">
+            <Performers title="Top" icon={<ArrowUpRight className="h-3.5 w-3.5 text-green" />} list={topPerformers} />
+            <Performers title="Needs support" icon={<ArrowDownRight className="h-3.5 w-3.5 text-red" />} list={bottomPerformers} />
+            {withData.length === 0 && <EmptyState title="No scored members" message="Add data in the logs to see scores." />}
+          </CardBody>
+        </Card>
+
+        {/* Red rows */}
+        <Card>
+          <CardHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-red" /> Open past SLA / overdue
+              </span>
+            }
+            subtitle={`${redRows.length} item${redRows.length === 1 ? "" : "s"} need attention now`}
+          />
+          <CardBody className="space-y-2">
+            {redRows.length === 0 ? (
+              <EmptyState title="All clear" message="No red rows across the logs." />
+            ) : (
+              redRows.slice(0, 6).map((r, i) => (
+                <div key={i} className="flex items-start justify-between gap-2 rounded-lg bg-red-row px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">{r.title}</p>
+                    <p className="text-[11px] text-muted">
+                      {r.logLabel}
+                      {r.who ? ` · ${r.who}` : ""}
+                      {r.date ? ` · ${r.date}` : ""}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+            {redRows.length > 6 && <p className="text-xs text-muted">+ {redRows.length - 6} more…</p>}
+          </CardBody>
+        </Card>
+
+        {/* Recent activity */}
+        <Card>
+          <CardHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Activity className="h-4 w-4 text-primary" /> Recent activity
+              </span>
+            }
+            subtitle="Latest entries across the logs"
+          />
+          <CardBody className="space-y-2">
+            {recent.length === 0 ? (
+              <EmptyState title="No activity yet" />
+            ) : (
+              recent.map((r, i) => (
+                <div key={i} className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm text-foreground">{r.title}</p>
+                    <p className="text-[11px] text-muted">
+                      {r.logLabel}
+                      {r.who ? ` · ${r.who}` : ""} · {r.date}
+                    </p>
+                  </div>
+                  <SourceBadge source={r.source} />
+                </div>
+              ))
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className="mt-6 flex items-center gap-2 text-xs text-muted">
+        <Users className="h-3.5 w-3.5" />
+        {state.roster.length} team members · {config.kpis.length} KPIs ·{" "}
+        <Link href={`/${config.id}/matrix`} className="text-primary hover:underline">
+          Open the productivity matrix
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function Performers({
+  title,
+  icon,
+  list,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  list: { member: { id: string; name: string; roleGroup: string }; score: number | null; rating: Rating | null }[];
+}) {
+  if (list.length === 0) return null;
+  return (
+    <div>
+      <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+        {icon} {title}
+      </p>
+      <div className="space-y-1.5">
+        {list.map((m) => (
+          <div key={m.member.id} className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-foreground">{m.member.name}</p>
+              <p className="truncate text-[11px] text-muted">{m.member.roleGroup}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">{fmtPct(m.score, 0)}</span>
+              <RatingBadge rating={m.rating} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,146 @@
+"use client";
+
+import { useState } from "react";
+import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig, Member } from "@/lib/types";
+import { toDateInput, toDateTimeInput } from "@/lib/utils";
+import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+
+function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
+  if (field.listKey === "members") return roster.map((m) => m.name);
+  if (field.listKey) return lists[field.listKey] ?? [];
+  if (field.type === "yesno") return config.defaultLists.yesNo ?? ["Yes", "No"];
+  return [];
+}
+
+function initialForm(log: LogDef, record?: LogRecord): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of log.fields) {
+    const v = record?.[f.key];
+    if (v === null || v === undefined) {
+      out[f.key] = "";
+    } else if (f.type === "date") {
+      out[f.key] = toDateInput(v);
+    } else if (f.type === "datetime") {
+      out[f.key] = toDateTimeInput(v);
+    } else {
+      out[f.key] = String(v);
+    }
+  }
+  return out;
+}
+
+export function LogEntryForm({
+  open,
+  onClose,
+  onSubmit,
+  log,
+  config,
+  roster,
+  lists,
+  record,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (values: Record<string, LogValue>) => void;
+  log: LogDef;
+  config: WorkspaceConfig;
+  roster: Member[];
+  lists: Record<string, string[]>;
+  record?: LogRecord;
+}) {
+  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // re-init when the record identity changes
+  const key = record?.id ?? "new";
+  const [formKey, setFormKey] = useState(key);
+  if (formKey !== key) {
+    setFormKey(key);
+    setForm(initialForm(log, record));
+    setErrors({});
+  }
+
+  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const submit = () => {
+    const errs: Record<string, string> = {};
+    for (const f of log.fields) {
+      if (f.required && !form[f.key]) errs[f.key] = "Required";
+      if ((f.type === "number" || f.type === "rating") && form[f.key]) {
+        const n = Number(form[f.key]);
+        if (Number.isNaN(n)) errs[f.key] = "Must be a number";
+        else if (f.min !== undefined && n < f.min) errs[f.key] = `Min ${f.min}`;
+        else if (f.max !== undefined && n > f.max) errs[f.key] = `Max ${f.max}`;
+      }
+    }
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    const values: Record<string, LogValue> = {};
+    for (const f of log.fields) {
+      const raw = form[f.key];
+      if (raw === "") values[f.key] = null;
+      else if (f.type === "number" || f.type === "rating") values[f.key] = Number(raw);
+      else values[f.key] = raw;
+    }
+    onSubmit(values);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={record ? `Edit ${log.singular}` : `Add ${log.singular}`}
+      subtitle={log.label}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit}>{record ? "Save changes" : `Add ${log.singular}`}</Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {log.fields.map((f) => {
+          const opts = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
+          return (
+            <Field key={f.key} label={f.label} required={f.required} error={errors[f.key]} help={f.help}>
+              {(id) =>
+                f.type === "select" || f.type === "yesno" ? (
+                  <Select id={id} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>
+                    <option value="">—</option>
+                    {opts.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </Select>
+                ) : f.type === "rating" ? (
+                  <Select id={id} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>
+                    <option value="">—</option>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    id={id}
+                    type={f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : f.type === "number" ? "number" : "text"}
+                    step={f.type === "number" ? "any" : undefined}
+                    value={form[f.key]}
+                    onChange={(e) => set(f.key, e.target.value)}
+                  />
+                )
+              }
+            </Field>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}

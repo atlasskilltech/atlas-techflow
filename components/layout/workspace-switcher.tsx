@@ -1,0 +1,63 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import type { WorkspaceId } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export function WorkspaceSwitcher({ current }: { current: WorkspaceId }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const active = WORKSPACES[current];
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-left text-sm hover:bg-accent"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className="min-w-0">
+          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Workspace</span>
+          <span className="block truncate font-semibold text-foreground">{active.name}</span>
+        </span>
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
+          <ul
+            className="animate-in absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-border bg-surface shadow-lg"
+            role="listbox"
+          >
+            {WORKSPACE_IDS.map((id) => (
+              <li key={id}>
+                <button
+                  role="option"
+                  aria-selected={id === current}
+                  onClick={() => {
+                    setOpen(false);
+                    if (id !== current) router.push(`/${id}/dashboard`);
+                  }}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-surface-2",
+                    id === current && "bg-accent",
+                  )}
+                >
+                  <span>
+                    <span className="block font-medium text-foreground">{WORKSPACES[id].name}</span>
+                    <span className="block text-[11px] text-muted">{WORKSPACES[id].tagline}</span>
+                  </span>
+                  {id === current && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

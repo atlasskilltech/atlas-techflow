@@ -1,0 +1,337 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowUpDown, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import type { LogDef, LogRecord, LogValue } from "@/lib/types";
+import { useWorkspace } from "@/components/providers/workspace-store";
+import { useAuth } from "@/components/providers/auth";
+import { can } from "@/lib/auth";
+import { deriveFields, isRedRow } from "@/lib/kpi/derive";
+import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/field";
+import { Badge, SourceBadge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/misc";
+import { useConfirm } from "@/components/ui/confirm";
+import { useToast } from "@/components/ui/toast";
+import { LogEntryForm } from "./log-form";
+import { CsvImport } from "./csv-import";
+
+const PAGE_SIZE = 15;
+
+function cellText(field: LogDef["fields"][number], v: LogValue | undefined): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (field.type === "datetime") return fmtDateTime(v);
+  if (field.type === "date") return fmtDate(v);
+  return String(v);
+}
+
+function FlagBadge({ v }: { v: LogValue }) {
+  if (v === 1) return <Badge tone="green">✓</Badge>;
+  if (v === 0) return <Badge tone="red">✗</Badge>;
+  return <span className="text-muted">—</span>;
+}
+
+function sortValue(field: LogDef["fields"][number] | undefined, v: LogValue | undefined): number | string {
+  if (v === null || v === undefined || v === "") return field?.type === "number" || field?.type === "rating" ? -Infinity : "";
+  if (field && (field.type === "date" || field.type === "datetime")) return toDate(v)?.getTime() ?? -Infinity;
+  if (field && (field.type === "number" || field.type === "rating")) return typeof v === "number" ? v : Number(v);
+  return String(v).toLowerCase();
+}
+
+export function LogTable({ logKey }: { logKey: string }) {
+  const { config, state, now, addRecord, updateRecord, deleteRecord, importRecords } = useWorkspace();
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const toast = useToast();
+
+  const log = config.logs.find((l) => l.key === logKey)!;
+  const records = state.records[logKey] ?? [];
+  const canEdit = can(user?.role, "editLogs");
+  const canDelete = can(user?.role, "deleteLogs");
+  const canAdd = can(user?.role, "addOwnEntries") || canEdit;
+
+  const env = { slaHours: state.config.slaHours, now, today: today() };
+
+  const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [redOnly, setRedOnly] = useState(false);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [sortKey, setSortKey] = useState(log.dateKey);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(0);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<LogRecord | undefined>(undefined);
+  const [importOpen, setImportOpen] = useState(false);
+
+  // choose up to two select fields as quick filters
+  const filterFields = log.fields.filter((f) => f.type === "select" && f.listKey !== "members").slice(0, 2);
+
+  const q = query.trim().toLowerCase();
+  const filtered = records.filter((rec) => {
+    if (sourceFilter !== "all" && rec.source !== sourceFilter) return false;
+    if (redOnly && !isRedRow(logKey, rec, env)) return false;
+    for (const [k, val] of Object.entries(filters)) {
+      if (val && String(rec[k] ?? "") !== val) return false;
+    }
+    if (q) {
+      const hay = log.fields.map((f) => String(rec[f.key] ?? "")).join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const sortField = log.fields.find((f) => f.key === sortKey);
+  const sorted = [...filtered].sort((a, b) => {
+    const av = sortValue(sortField, a[sortKey]);
+    const bv = sortValue(sortField, b[sortKey]);
+    if (av < bv) return sortDir === "asc" ? -1 : 1;
+    if (av > bv) return sortDir === "asc" ? 1 : -1;
+    return 0;
+  });
+
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = sorted.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
+
+  const onDelete = async (rec: LogRecord) => {
+    const ok = await confirm({
+      title: `Delete ${log.singular}?`,
+      message: "This permanently removes the entry from this workspace.",
+      danger: true,
+      confirmLabel: "Delete",
+    });
+    if (ok) {
+      deleteRecord(logKey, rec.id);
+      toast.success(`${log.singular} deleted.`);
+    }
+  };
+
+  const onSubmit = (values: Record<string, LogValue>) => {
+    if (editing) {
+      updateRecord(logKey, editing.id, values);
+      toast.success("Changes saved.");
+    } else {
+      addRecord(logKey, values);
+      toast.success(`${log.singular} added.`);
+    }
+    setFormOpen(false);
+    setEditing(undefined);
+  };
+
+  return (
+    <div>
+      {/* Toolbar */}
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <Input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(0);
+              }}
+              placeholder={`Search ${log.label.toLowerCase()}…`}
+              className="h-9 pl-8"
+            />
+          </div>
+          {filterFields.map((f) => (
+            <Select
+              key={f.key}
+              value={filters[f.key] ?? ""}
+              onChange={(e) => {
+                setFilters((prev) => ({ ...prev, [f.key]: e.target.value }));
+                setPage(0);
+              }}
+              className="h-9 w-auto"
+              aria-label={`Filter by ${f.label}`}
+            >
+              <option value="">All {f.label.toLowerCase()}</option>
+              {(state.config.lists[f.listKey!] ?? []).map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </Select>
+          ))}
+          {log.hasSource && (
+            <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 w-auto" aria-label="Filter by source">
+              <option value="all">All sources</option>
+              <option value="claude">Claude</option>
+              <option value="manual">Manual</option>
+            </Select>
+          )}
+          <label className="flex h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-muted">
+            <input type="checkbox" checked={redOnly} onChange={(e) => setRedOnly(e.target.checked)} className="accent-[var(--red)]" />
+            Red rows only
+          </label>
+        </div>
+        <div className="flex gap-2">
+          {canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4" /> Import CSV
+            </Button>
+          )}
+          {canAdd && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditing(undefined);
+                setFormOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Add {log.singular}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <Card className="overflow-hidden">
+        {sorted.length === 0 ? (
+          <EmptyState
+            icon={<Download className="h-6 w-6" />}
+            title="No entries match"
+            message={records.length === 0 ? `Add your first ${log.singular} to get started.` : "Try clearing search or filters."}
+          />
+        ) : (
+          <div className="scroll-thin overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border bg-surface-2">
+                  {log.hasSource && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
+                  {log.fields.map((f) => (
+                    <th key={f.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
+                      <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
+                        {f.label}
+                        <ArrowUpDown className={`h-3 w-3 ${sortKey === f.key ? "text-primary" : "opacity-40"}`} />
+                      </button>
+                    </th>
+                  ))}
+                  {log.derived.map((d) => (
+                    <th key={d.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
+                      {d.label}
+                    </th>
+                  ))}
+                  {(canEdit || canDelete) && <th className="px-3 py-2.5 text-right font-medium text-muted">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((rec) => {
+                  const red = isRedRow(logKey, rec, env);
+                  const derived = deriveFields(logKey, rec, env);
+                  return (
+                    <tr key={rec.id} className={`border-b border-border last:border-0 ${red ? "bg-red-row" : "hover:bg-surface-2/40"}`}>
+                      {log.hasSource && (
+                        <td className="px-3 py-2">
+                          <SourceBadge source={rec.source} />
+                        </td>
+                      )}
+                      {log.fields.map((f) => (
+                        <td key={f.key} className="max-w-[220px] truncate px-3 py-2 text-foreground">
+                          {cellText(f, rec[f.key])}
+                        </td>
+                      ))}
+                      {log.derived.map((d) => (
+                        <td key={d.key} className="whitespace-nowrap px-3 py-2 text-muted">
+                          {d.render === "flag" ? (
+                            <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
+                          ) : d.render === "hours" ? (
+                            derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
+                          ) : d.render === "date" ? (
+                            fmtDate(derived[d.key] as LogValue) || "—"
+                          ) : (
+                            String(derived[d.key] ?? "—")
+                          )}
+                        </td>
+                      ))}
+                      {(canEdit || canDelete) && (
+                        <td className="whitespace-nowrap px-3 py-2 text-right">
+                          {canEdit && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Edit"
+                              onClick={() => {
+                                setEditing(rec);
+                                setFormOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
+                              <Trash2 className="h-4 w-4 text-red" />
+                            </Button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Pagination */}
+      <div className="mt-3 flex items-center justify-between text-xs text-muted">
+        <span>
+          {sorted.length} {sorted.length === 1 ? "entry" : "entries"}
+          {records.length !== sorted.length ? ` (of ${records.length})` : ""}
+        </span>
+        {pageCount > 1 && (
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
+              Prev
+            </Button>
+            <span>
+              Page {safePage + 1} / {pageCount}
+            </span>
+            <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>
+              Next
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {formOpen && (
+        <LogEntryForm
+          open={formOpen}
+          onClose={() => {
+            setFormOpen(false);
+            setEditing(undefined);
+          }}
+          onSubmit={onSubmit}
+          log={log}
+          config={config}
+          roster={state.roster}
+          lists={state.config.lists}
+          record={editing}
+        />
+      )}
+      <CsvImport
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        log={log}
+        onImport={(recs) => {
+          const n = importRecords(logKey, recs);
+          setImportOpen(false);
+          toast.success(`Imported ${n} ${n === 1 ? "row" : "rows"}.`);
+        }}
+      />
+    </div>
+  );
+}

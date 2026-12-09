@@ -1,0 +1,50 @@
+"use client";
+
+import { useEffect, type ReactNode } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { getWorkspaceConfig } from "@/lib/config";
+import { useAuth } from "@/components/providers/auth";
+import { WorkspaceStoreProvider } from "@/components/providers/workspace-store";
+import { AppShell } from "@/components/layout/app-shell";
+import { Button } from "@/components/ui/button";
+
+function Splash() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background">
+      <span className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+    </div>
+  );
+}
+
+export default function WorkspaceLayout({ children }: { children: ReactNode }) {
+  const params = useParams();
+  const router = useRouter();
+  const { user, loading } = useAuth();
+  const workspace = String(params.workspace);
+  const config = getWorkspaceConfig(workspace);
+
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login");
+  }, [loading, user, router]);
+
+  if (!config) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
+        <p className="text-lg font-semibold text-foreground">Workspace not found</p>
+        <p className="text-sm text-muted">&ldquo;{workspace}&rdquo; is not a valid workspace.</p>
+        <Link href="/it/dashboard">
+          <Button>Go to IT Team</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  if (loading || !user) return <Splash />;
+
+  return (
+    <WorkspaceStoreProvider key={config.id} config={config}>
+      <AppShell config={config}>{children}</AppShell>
+    </WorkspaceStoreProvider>
+  );
+}

@@ -1,0 +1,112 @@
+"use client";
+
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+const AXIS = "#94a3b8";
+const GRID = "rgba(148,163,184,0.18)";
+const INDIGO = "#6366f1";
+
+const tooltipStyle = {
+  background: "var(--surface)",
+  border: "1px solid var(--border)",
+  borderRadius: 8,
+  fontSize: 12,
+  color: "var(--foreground)",
+};
+
+export interface TrendPoint {
+  label: string;
+  score: number | null;
+}
+
+/** Team / individual productivity-score line over months (score as %). */
+export function ScoreTrendChart({ data, height = 240 }: { data: TrendPoint[]; height?: number }) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <LineChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} />
+        <YAxis
+          domain={[0, 1]}
+          tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
+          tick={{ fill: AXIS, fontSize: 11 }}
+          tickLine={false}
+          axisLine={false}
+        />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          formatter={(value) => {
+            const v = value == null ? null : Number(value);
+            return [v === null || Number.isNaN(v) ? "—" : `${Math.round(v * 100)}%`, "Score"];
+          }}
+        />
+        <Line
+          type="monotone"
+          dataKey="score"
+          stroke={INDIGO}
+          strokeWidth={2.5}
+          dot={{ r: 3, fill: INDIGO }}
+          activeDot={{ r: 5 }}
+          connectNulls
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export interface BarPoint {
+  label: string;
+  value: number | null;
+  color?: string;
+}
+
+/** Generic value-by-month / value-by-category bar chart. */
+export function ValueBarChart({
+  data,
+  height = 240,
+  asPercent = false,
+}: {
+  data: BarPoint[];
+  height?: number;
+  asPercent?: boolean;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} />
+        <YAxis
+          tick={{ fill: AXIS, fontSize: 11 }}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={asPercent ? (v: number) => `${Math.round(v * 100)}%` : undefined}
+        />
+        <Tooltip
+          cursor={{ fill: "rgba(148,163,184,0.1)" }}
+          contentStyle={tooltipStyle}
+          formatter={(value) => {
+            const v = value == null ? null : Number(value);
+            if (v === null || Number.isNaN(v)) return ["—", "Value"];
+            return [asPercent ? `${Math.round(v * 100)}%` : v, "Value"];
+          }}
+        />
+        <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+          {data.map((d, i) => (
+            <Cell key={i} fill={d.color ?? INDIGO} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
