@@ -8,10 +8,12 @@
  *
  *   node --env-file=.env scripts/upload-brand-to-s3.mjs
  *
- * By default it uploads every *.svg in public/brand to
+ * By default it uploads every *.svg in brand-assets/ to
  * s3://<bucket>/atlas-techtrack/brand/ — a folder dedicated to this project
- * inside the shared atlas-web-cdn bucket.
- * Pass explicit paths to override:  node --env-file=.env scripts/upload-brand-to-s3.mjs public/brand/atlas-techtrack-light.svg
+ * inside the shared atlas-web-cdn bucket. The source SVGs live in brand-assets/
+ * (not public/), so the app ships no local copies and the site loads the logos
+ * only from S3.
+ * Pass explicit paths to override:  node --env-file=.env scripts/upload-brand-to-s3.mjs brand-assets/atlas-techtrack-light.svg
  *
  * Environment variables it reads (from your .env):
  *   AWS_ACCESS_KEY_ID      (required)
@@ -149,7 +151,7 @@ function putObject({ key, body, contentType }) {
 async function resolveFiles() {
   const args = process.argv.slice(2);
   if (args.length) return args;
-  const dir = "public/brand";
+  const dir = "brand-assets";
   const entries = await readdir(dir);
   return entries
     .filter((f) => CONTENT_TYPES[path.extname(f).toLowerCase()])
