@@ -1,15 +1,13 @@
-name: Deploy to EC2 Server of atlasliving (ATLAS TECH FLOW)
+name: Deploy to EC2 Server (ATLAS TECH FLOW)
 
 on:
   push:
     branches:
       - main
 
-# One production deploy at a time: a second run (e.g. a duplicate push event)
-# waits for the running one instead of racing it on the same server (git ref
-# lock, npm ci, next build, pm2 reload). Queued runs are never cancelled mid-deploy.
+# Prevent simultaneous production deployments
 concurrency:
-  group: production-deploy
+  group: atlas-techflow-production
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +23,7 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_KEY: ${{ secrets.EC2_SSH_KEY }}
+
         run: |
           set -e
 
@@ -37,22 +36,27 @@ jobs:
           ssh -i ~/.ssh/key.pem \
             -o StrictHostKeyChecking=no \
             "$EC2_USER@$EC2_HOST" << 'EOF'
+
             set -e
 
             cd /home/ubuntu/atlas-techflow
 
-            # Discard only local changes to the lockfile
+            # Discard local changes to the lockfile
             git restore -- package-lock.json
 
-            # Pull the latest committed code
+            # Pull latest committed code
             git pull --ff-only origin main
 
-            # Install dependencies and build
+            # Install dependencies
             npm ci
 
+            # Generate production build
             npm run build
 
-            # Restart the existing application
-            pm2 reload atlas-techflow
+            # Restart application using PM2
+            pm2 restart atlas-techflow --update-env
+
+            # Save PM2 process list
             pm2 save
+
           EOF
