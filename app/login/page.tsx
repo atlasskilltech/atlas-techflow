@@ -48,12 +48,7 @@ export default function LoginPage() {
       {/* Brand panel */}
       <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-navy via-navy-light to-[#060d0a] p-10 text-white lg:flex">
         <div className="relative z-10">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 text-sm font-bold">
-              AT
-            </span>
-            <div className="text-lg font-bold">ATLAS TechFlow</div>
-          </div>
+          <Wordmark variant="dark" className="h-9" />
         </div>
         <div className="relative z-10 max-w-md">
           <h1 className="text-3xl font-bold leading-tight">One home for every tech team&rsquo;s productivity.</h1>

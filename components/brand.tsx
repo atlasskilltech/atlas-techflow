@@ -1,33 +1,45 @@
+/* eslint-disable @next/next/no-img-element */
 import { cn } from "@/lib/utils";
 
+/**
+ * Brand assets. BRAND_BASE is the single place that controls where the logo
+ * files are served from — swap it to a CDN/S3 folder URL to host them remotely.
+ */
+export const BRAND_BASE = "/brand";
+export const LOGO_LIGHT = `${BRAND_BASE}/atlas-techtrack-light.svg`;
+export const LOGO_DARK = `${BRAND_BASE}/atlas-techtrack-dark.svg`;
+export const LOGO_ICON = `${BRAND_BASE}/atlas-techtrack-icon.svg`;
+
+const ALT = "ATLAS TechTrack — Atlas SkillTech University";
+
+/** Icon-only mark. */
 export function Logo({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 text-sm font-bold text-white shadow-sm",
-        className,
-      )}
-      aria-hidden
-    >
-      AT
-    </span>
-  );
+  return <img src={LOGO_ICON} alt={ALT} className={cn("h-8 w-8", className)} />;
 }
 
-export function Wordmark({ compact = false, onDark = false }: { compact?: boolean; onDark?: boolean }) {
+/**
+ * Full wordmark logo.
+ * - variant "auto" (default): swaps light/dark artwork with the app theme.
+ * - "light" / "dark": force a specific artwork (e.g. on an always-dark panel).
+ * - compact: render the icon-only mark.
+ */
+export function Wordmark({
+  compact = false,
+  variant = "auto",
+  className,
+}: {
+  compact?: boolean;
+  variant?: "auto" | "light" | "dark";
+  className?: string;
+}) {
+  if (compact) return <Logo className={className} />;
+  const h = "h-8 w-auto";
+  if (variant === "light") return <img src={LOGO_LIGHT} alt={ALT} className={cn(h, className)} />;
+  if (variant === "dark") return <img src={LOGO_DARK} alt={ALT} className={cn(h, className)} />;
   return (
-    <div className="flex items-center gap-2.5">
-      <Logo />
-      {!compact && (
-        <div className="leading-tight">
-          <div className={cn("text-sm font-bold tracking-tight", onDark ? "text-white" : "text-foreground")}>
-            ATLAS <span className="text-primary">TechFlow</span>
-          </div>
-          <div className={cn("text-[10px] font-medium", onDark ? "text-slate-400" : "text-muted")}>
-            Atlas SkillTech University
-          </div>
-        </div>
-      )}
-    </div>
+    <>
+      <img src={LOGO_LIGHT} alt={ALT} className={cn(h, "dark:hidden", className)} />
+      <img src={LOGO_DARK} alt={ALT} className={cn(h, "hidden dark:block", className)} />
+    </>
   );
 }

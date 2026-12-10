@@ -75,7 +75,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
         <div className="px-4 py-4">
-          <Link href={`/${config.id}/dashboard`} aria-label="ATLAS TechFlow home">
+          <Link href={`/${config.id}/dashboard`} aria-label="ATLAS TechTrack home">
             <Wordmark />
           </Link>
         </div>

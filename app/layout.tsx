@@ -12,7 +12,7 @@ const poppins = Poppins({
 const jetbrainsMono = JetBrains_Mono({ variable: "--font-jetbrains-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "ATLAS TechFlow — Atlas SkillTech University",
+  title: "ATLAS TechTrack — Atlas SkillTech University",
   description:
     "Team productivity scorecards for the IT Team and the Internal Tech Team at Atlas SkillTech University.",
 };
