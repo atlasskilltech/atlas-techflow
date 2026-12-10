@@ -22,13 +22,30 @@ export interface GoogleProfile {
   name: string;
 }
 
+const clientId = () => clean(process.env.GOOGLE_CLIENT_ID);
+const clientSecret = () => clean(process.env.GOOGLE_CLIENT_SECRET);
+
 export function googleConfigured(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(clientId() && clientSecret());
+}
+
+/** Strip whitespace, surrounding quotes and trailing slashes from an env value. */
+function clean(value: string | undefined): string {
+  return (value ?? "").trim().replace(/^["']|["']$/g, "").trim().replace(/\/+$/, "");
+}
+
+/** Origin (scheme://host) of a URL string, or "" if it isn't a valid URL. */
+function originOf(value: string): string {
+  try {
+    return value ? new URL(value).origin : "";
+  } catch {
+    return "";
+  }
 }
 
 /** The public base URL of the app (behind the reverse proxy). */
 export function appBaseUrl(req: Request): string {
-  const fromEnv = (process.env.APP_URL || "").replace(/\/$/, "");
+  const fromEnv = originOf(clean(process.env.APP_URL));
   if (fromEnv) return fromEnv;
   const h = req.headers;
   const host = h.get("x-forwarded-host") || h.get("host");
@@ -36,8 +53,18 @@ export function appBaseUrl(req: Request): string {
   return host ? `${proto}://${host}` : new URL(req.url).origin;
 }
 
+/** The only callback route this app has. */
+const CALLBACK_PATH = "/auth/google/callback";
+
+/**
+ * Redirect URI sent to Google. Must match an "Authorized redirect URI" exactly.
+ * Only the origin is taken from GOOGLE_REDIRECT_URI / APP_URL; the path is
+ * always CALLBACK_PATH, so a typo'd path or trailing slash in .env can't
+ * cause redirect_uri_mismatch.
+ */
 export function redirectUri(req: Request): string {
-  return process.env.GOOGLE_REDIRECT_URI || `${appBaseUrl(req)}/auth/google/callback`;
+  const origin = originOf(clean(process.env.GOOGLE_REDIRECT_URI)) || appBaseUrl(req);
+  return `${origin}${CALLBACK_PATH}`;
 }
 
 export function newState(): string {
@@ -46,14 +73,15 @@ export function newState(): string {
 
 export function authorizationUrl(req: Request, state: string): string {
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+    client_id: clientId(),
     redirect_uri: redirectUri(req),
     response_type: "code",
     scope: "openid email profile",
     state,
     prompt: "select_account",
   });
-  const domain = process.env.GOOGLE_ALLOWED_DOMAIN;
+  console.info("[auth:google] redirect_uri =", redirectUri(req), "client_id =", clientId());
+  const domain = clean(process.env.GOOGLE_ALLOWED_DOMAIN);
   if (domain) params.set("hd", domain);
   return `${AUTH_URL}?${params.toString()}`;
 }
@@ -80,8 +108,8 @@ export async function exchangeCode(req: Request, code: string): Promise<GooglePr
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
-      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      client_id: clientId(),
+      client_secret: clientSecret(),
       redirect_uri: redirectUri(req),
       grant_type: "authorization_code",
     }),
@@ -99,12 +127,12 @@ export async function exchangeCode(req: Request, code: string): Promise<GooglePr
   if (claims.iss !== "https://accounts.google.com" && claims.iss !== "accounts.google.com") {
     throw new Error("Invalid token issuer.");
   }
-  if (claims.aud !== process.env.GOOGLE_CLIENT_ID) throw new Error("Invalid token audience.");
+  if (claims.aud !== clientId()) throw new Error("Invalid token audience.");
   if (!claims.exp || claims.exp < Math.floor(Date.now() / 1000)) throw new Error("Token expired.");
   if (!claims.email || !(claims.email_verified === true || claims.email_verified === "true")) {
     throw new Error("Google account email is not verified.");
   }
-  const domain = process.env.GOOGLE_ALLOWED_DOMAIN;
+  const domain = clean(process.env.GOOGLE_ALLOWED_DOMAIN);
   if (domain && claims.hd !== domain) throw new Error("Account is outside the allowed domain.");
 
   return { email: claims.email.trim().toLowerCase(), name: claims.name ?? "" };
