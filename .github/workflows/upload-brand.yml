@@ -1,0 +1,45 @@
+name: Upload Brand Assets to S3 (ATLAS TechTrack)
+
+# Manual, one-click upload: Actions tab -> "Upload Brand Assets to S3" -> Run workflow.
+# It SSHes into the EC2 server (reusing the same secrets as the deploy workflow),
+# pulls the latest code, and runs scripts/upload-brand-to-s3.mjs using the AWS
+# credentials already in the server's .env. Credentials never leave the server.
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_read:
+        description: "Upload with public-read ACL (only works if the bucket has ACLs enabled)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: atlas-techflow-brand-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upload brand assets to S3 on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_KEY: ${{ secrets.EC2_SSH_KEY }}
+          PUBLIC_READ: ${{ inputs.public_read }}
+        run: |
+          set -e
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_KEY" > ~/.ssh/key.pem
+          chmod 600 ~/.ssh/key.pem
+          trap 'rm -f ~/.ssh/key.pem' EXIT
+
+          ssh -i ~/.ssh/key.pem \
+            -o StrictHostKeyChecking=no \
+            "$EC2_USER@$EC2_HOST" \
+            "set -e; \
+             cd /home/ubuntu/atlas-techflow; \
+             git restore -- package-lock.json 2>/dev/null || true; \
+             git pull --ff-only origin main || true; \
+             S3_PUBLIC_READ=$PUBLIC_READ node --env-file=.env scripts/upload-brand-to-s3.mjs"

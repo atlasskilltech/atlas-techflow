@@ -8,7 +8,9 @@
  *
  *   node --env-file=.env scripts/upload-brand-to-s3.mjs
  *
- * By default it uploads every *.svg in public/brand to s3://<bucket>/brand/.
+ * By default it uploads every *.svg in public/brand to
+ * s3://<bucket>/atlas-techtrack/brand/ — a folder dedicated to this project
+ * inside the shared atlas-web-cdn bucket.
  * Pass explicit paths to override:  node --env-file=.env scripts/upload-brand-to-s3.mjs public/brand/atlas-techtrack-light.svg
  *
  * Environment variables it reads (from your .env):
@@ -17,7 +19,7 @@
  *   AWS_SESSION_TOKEN      (optional — only for temporary credentials)
  *   AWS_S3_BUCKET          (default: atlas-web-cdn)
  *   AWS_S3_REGION          (default: ap-south-1)
- *   S3_PREFIX              (default: brand)
+ *   S3_PREFIX              (default: atlas-techtrack/brand — this project's folder)
  *   S3_PUBLIC_READ         (default: false — set "true" to send a public-read ACL,
  *                           which only works if the bucket has ACLs enabled)
  */
@@ -33,7 +35,7 @@ const {
   AWS_SESSION_TOKEN,
   AWS_S3_BUCKET = "atlas-web-cdn",
   AWS_S3_REGION = "ap-south-1",
-  S3_PREFIX = "brand",
+  S3_PREFIX = "atlas-techtrack/brand",
   S3_PUBLIC_READ = "false",
 } = process.env;
 
