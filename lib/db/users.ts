@@ -1,0 +1,165 @@
+/**
+ * User accounts data layer (MySQL). SERVER-ONLY.
+ * Table: users_techtrack. Roles: Admin | Manager | Member (Member = employee).
+ */
+import type { RowDataPacket } from "mysql2";
+import type { Role, User } from "@/lib/auth/types";
+import { hashPassword } from "@/lib/auth/password";
+import { uid } from "@/lib/utils";
+import { ensureSchema, getPool } from "./mysql";
+
+export interface DbUser extends User {
+  passwordHash: string;
+}
+
+function rowToUser(r: RowDataPacket): User {
+  return {
+    id: String(r.id),
+    email: r.email,
+    name: r.name ?? "",
+    role: (r.role ?? "Member") as Role,
+    managerId: r.manager_id ?? null,
+  };
+}
+
+/** Ensure the bootstrap admin (from env) exists. Idempotent. */
+let adminReady: Promise<void> | null = null;
+export function ensureAdmin(): Promise<void> {
+  if (!adminReady) {
+    adminReady = (async () => {
+      await ensureSchema();
+      const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+      const password = process.env.ADMIN_PASSWORD;
+      if (!email || !password) return; // no bootstrap configured
+      const pool = getPool();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM users_techtrack WHERE email = ? LIMIT 1",
+        [email],
+      );
+      if (rows.length > 0) return; // already seeded; never overwrite
+      await pool.query(
+        "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, 'Admin', NULL)",
+        [uid("u"), email, hashPassword(password), "Administrator"],
+      );
+    })().catch((err) => {
+      adminReady = null;
+      throw err;
+    });
+  }
+  return adminReady;
+}
+
+export async function findByEmail(email: string): Promise<DbUser | null> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT id, email, password_hash, name, role, manager_id FROM users_techtrack WHERE email = ? LIMIT 1",
+    [email.trim().toLowerCase()],
+  );
+  if (rows.length === 0) return null;
+  return { ...rowToUser(rows[0]), passwordHash: rows[0].password_hash };
+}
+
+export async function findById(id: string): Promise<User | null> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT id, email, name, role, manager_id FROM users_techtrack WHERE id = ? LIMIT 1",
+    [id],
+  );
+  return rows.length ? rowToUser(rows[0]) : null;
+}
+
+export async function listAll(): Promise<User[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT id, email, name, role, manager_id FROM users_techtrack ORDER BY role, name",
+  );
+  return rows.map(rowToUser);
+}
+
+export async function listByManager(managerId: string): Promise<User[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT id, email, name, role, manager_id FROM users_techtrack WHERE manager_id = ? ORDER BY name",
+    [managerId],
+  );
+  return rows.map(rowToUser);
+}
+
+export interface CreateUserInput {
+  email: string;
+  name: string;
+  role: Role;
+  managerId?: string | null;
+  passwordHash: string;
+}
+
+export async function createUser(input: CreateUserInput): Promise<User> {
+  await ensureSchema();
+  const id = uid("u");
+  await getPool().query(
+    "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, ?, ?)",
+    [
+      id,
+      input.email.trim().toLowerCase(),
+      input.passwordHash,
+      input.name,
+      input.role,
+      input.role === "Member" ? (input.managerId ?? null) : null,
+    ],
+  );
+  return { id, email: input.email.trim().toLowerCase(), name: input.name, role: input.role, managerId: input.managerId ?? null };
+}
+
+export interface UpdateUserInput {
+  name?: string;
+  role?: Role;
+  managerId?: string | null;
+}
+
+export async function updateUser(id: string, patch: UpdateUserInput): Promise<void> {
+  await ensureSchema();
+  const sets: string[] = [];
+  const vals: (string | null)[] = [];
+  if (patch.name !== undefined) {
+    sets.push("name = ?");
+    vals.push(patch.name);
+  }
+  if (patch.role !== undefined) {
+    sets.push("role = ?");
+    vals.push(patch.role);
+    // A non-member has no manager.
+    sets.push("manager_id = ?");
+    vals.push(patch.role === "Member" ? (patch.managerId ?? null) : null);
+  } else if (patch.managerId !== undefined) {
+    sets.push("manager_id = ?");
+    vals.push(patch.managerId);
+  }
+  if (sets.length === 0) return;
+  vals.push(id);
+  await getPool().query(`UPDATE users_techtrack SET ${sets.join(", ")} WHERE id = ?`, vals);
+}
+
+/** Delete a user. If the user is a Manager, their employees are deleted too. */
+export async function deleteUser(id: string): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query("DELETE FROM users_techtrack WHERE manager_id = ?", [id]); // cascade employees
+  await pool.query("DELETE FROM users_techtrack WHERE id = ?", [id]);
+}
+
+export async function countAdmins(): Promise<number> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS n FROM users_techtrack WHERE role = 'Admin'",
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function emailExists(email: string): Promise<boolean> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT 1 FROM users_techtrack WHERE email = ? LIMIT 1",
+    [email.trim().toLowerCase()],
+  );
+  return rows.length > 0;
+}

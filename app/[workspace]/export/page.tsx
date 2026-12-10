@@ -4,8 +4,8 @@ import { useState } from "react";
 import { CheckCircle2, Download, FileSpreadsheet, Info } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
-import { repository } from "@/lib/repo/local";
-import { seedWorkspace } from "@/lib/seed/seed";
+import { repository } from "@/lib/repo";
+import { emptyState } from "@/lib/seed/seed";
 import { exportFilename, triggerDownload, workspaceBlob } from "@/lib/export/excel";
 import type { WorkspaceId, WorkspaceState } from "@/lib/types";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/toast";
 
 async function loadState(id: WorkspaceId): Promise<WorkspaceState> {
   const existing = await repository.load(id);
-  return existing ?? (await seedWorkspace(WORKSPACES[id]));
+  return existing ?? emptyState(WORKSPACES[id]);
 }
 
 export default function ExportPage() {

@@ -43,6 +43,20 @@ CREATE TABLE IF NOT EXISTS roster_techtrack (
   KEY idx_roster_ws (workspace_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS users_techtrack (
+  id            VARCHAR(128) NOT NULL,
+  email         VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  name          VARCHAR(255) NULL,
+  role          VARCHAR(16)  NOT NULL DEFAULT 'Member',
+  manager_id    VARCHAR(128) NULL,
+  created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_email (email),
+  KEY idx_users_manager (manager_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS reviews_techtrack (
   review_id    VARCHAR(128) NOT NULL,
   workspace_id VARCHAR(32)  NOT NULL,

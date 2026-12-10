@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  # Manual re-deploy / restart (picks up new .env values via pm2 --update-env).
+  workflow_dispatch:
 
 # Prevent simultaneous production deployments
 concurrency:

@@ -1,10 +1,9 @@
 import type { AuthProvider } from "./types";
-import { testAuthProvider } from "./test-provider";
+import { apiAuthProvider } from "./api-provider";
 
-/** The active auth provider. Swap for a real one when a backend is added. */
-export const authProvider: AuthProvider = testAuthProvider;
+/** The active auth provider — real email/password auth backed by MySQL. */
+export const authProvider: AuthProvider = apiAuthProvider;
 
 export * from "./types";
-export * from "./accounts";
 export * from "./permissions";
 export { GOOGLE_AUTH_ENABLED } from "./google";

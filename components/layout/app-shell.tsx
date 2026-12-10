@@ -7,6 +7,7 @@ import { Menu, X } from "lucide-react";
 import type { WorkspaceConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/brand";
+import { useAuth } from "@/components/providers/auth";
 import { buildNav, allNavItems } from "./nav";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 import { UserMenu } from "./user-menu";
@@ -15,7 +16,8 @@ import { HeaderExport } from "@/components/export/header-export";
 
 function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const sections = buildNav(config);
+  const { user } = useAuth();
+  const sections = buildNav(config, user?.role);
   return (
     <nav className="flex flex-col gap-5">
       {sections.map((section, i) => (
@@ -57,7 +59,8 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
 
 function Breadcrumbs({ config }: { config: WorkspaceConfig }) {
   const pathname = usePathname();
-  const item = allNavItems(config).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  const { user } = useAuth();
+  const item = allNavItems(config, user?.role).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-sm">
       <span className="truncate font-medium text-muted">{config.name}</span>

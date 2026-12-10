@@ -5,6 +5,8 @@ export interface User {
   email: string;
   name: string;
   role: Role;
+  /** For a Member (employee): the id of the Manager who owns them. */
+  managerId?: string | null;
 }
 
 /**

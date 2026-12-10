@@ -8,10 +8,12 @@ import {
   Table2,
   TrendingUp,
   UserCheck,
+  UserCog,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import type { WorkspaceConfig } from "@/lib/types";
+import type { Role } from "@/lib/auth/types";
 
 export interface NavItem {
   label: string;
@@ -24,8 +26,9 @@ export interface NavSection {
   items: NavItem[];
 }
 
-export function buildNav(config: WorkspaceConfig): NavSection[] {
+export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
   const base = `/${config.id}`;
+  const canManageUsers = role === "Admin" || role === "Manager";
   return [
     {
       items: [
@@ -47,6 +50,9 @@ export function buildNav(config: WorkspaceConfig): NavSection[] {
     {
       heading: "Manage",
       items: [
+        ...(canManageUsers
+          ? [{ label: "Users & Teams", href: `${base}/users`, icon: UserCog } as NavItem]
+          : []),
         { label: "Team Roster", href: `${base}/roster`, icon: Users },
         { label: "Claude Projects", href: `${base}/claude`, icon: Sparkles },
         { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings },
@@ -56,6 +62,6 @@ export function buildNav(config: WorkspaceConfig): NavSection[] {
   ];
 }
 
-export function allNavItems(config: WorkspaceConfig): NavItem[] {
-  return buildNav(config).flatMap((s) => s.items);
+export function allNavItems(config: WorkspaceConfig, role?: Role): NavItem[] {
+  return buildNav(config, role).flatMap((s) => s.items);
 }

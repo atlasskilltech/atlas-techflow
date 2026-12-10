@@ -2,15 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, CheckCircle2, LogIn, ShieldCheck } from "lucide-react";
+import { BarChart3, CheckCircle2, LogIn } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { Badge } from "@/components/ui/badge";
 import { Spinner, Tooltip } from "@/components/ui/misc";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAuth } from "@/components/providers/auth";
-import { DEMO_ACCOUNTS, ROLE_SUMMARY, GOOGLE_AUTH_ENABLED } from "@/lib/auth";
+import { GOOGLE_AUTH_ENABLED } from "@/lib/auth";
 
 export default function LoginPage() {
   const { user, loading, signIn } = useAuth();
@@ -35,12 +34,6 @@ export default function LoginPage() {
       setError(err instanceof Error ? err.message : "Sign-in failed.");
       setBusy(false);
     }
-  };
-
-  const fillDemo = (demoEmail: string, demoPassword: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError("");
   };
 
   return (
@@ -84,7 +77,7 @@ export default function LoginPage() {
         <div className="flex flex-1 items-center justify-center px-6 py-6">
           <div className="w-full max-w-sm">
             <h2 className="text-2xl font-semibold text-foreground">Sign in</h2>
-            <p className="mt-1 text-sm text-muted">Use a demo account below, or enter your details.</p>
+            <p className="mt-1 text-sm text-muted">Enter your email and password to continue.</p>
 
             <form onSubmit={submit} className="mt-6 space-y-4">
               <Field label="Email">
@@ -142,28 +135,6 @@ export default function LoginPage() {
               </Tooltip>
             )}
 
-            <div className="mt-6 rounded-xl border border-border bg-surface p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted">
-                <ShieldCheck className="h-3.5 w-3.5" /> Demo accounts
-              </div>
-              <div className="space-y-1.5">
-                {DEMO_ACCOUNTS.map((a) => (
-                  <button
-                    key={a.email}
-                    type="button"
-                    onClick={() => fillDemo(a.email, a.password)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-left text-sm hover:bg-accent"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-foreground">{a.email}</span>
-                      <span className="block text-[11px] text-muted">{ROLE_SUMMARY[a.role]}</span>
-                    </span>
-                    <Badge tone="primary">{a.role}</Badge>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-2 text-[11px] text-muted">Click a chip to fill the form, then Sign in.</p>
-            </div>
           </div>
         </div>
       </div>

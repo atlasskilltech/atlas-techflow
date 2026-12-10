@@ -17,14 +17,14 @@ export async function fetchSeed(workspace: string): Promise<RawSeed> {
   return (await res.json()) as RawSeed;
 }
 
+/** Build state from demo seed JSON. Used by tests and the Excel export fallback. */
 export function buildSeedState(cfg: WorkspaceConfig, raw: RawSeed): WorkspaceState {
   const records: Record<string, LogRecord[]> = {};
   for (const log of cfg.logs) {
     const rows = (raw[log.key] as LogRecord[] | undefined) ?? [];
     records[log.key] = rows.map((row, i) => {
       // Demo: mark ~1/3 of the primary "projects" log as Claude-managed.
-      const source =
-        log.key === cfg.projectLogKey && i % 3 === 0 ? "claude" : "manual";
+      const source = log.key === cfg.projectLogKey && i % 3 === 0 ? "claude" : "manual";
       return { ...row, source };
     });
   }
@@ -44,6 +44,25 @@ export function buildSeedState(cfg: WorkspaceConfig, raw: RawSeed): WorkspaceSta
       start: DEMO_PERIOD.start,
       end: DEMO_PERIOD.end,
     },
+    trendFirstMonth: DEMO_TREND_FIRST_MONTH,
+  };
+}
+
+/**
+ * EMPTY initial state for a fresh workspace — no demo roster or records. This is
+ * what the live app seeds a brand-new workspace with; real data is added through
+ * the app. Only the editable config defaults are included so the app is usable.
+ */
+export function emptyState(cfg: WorkspaceConfig): WorkspaceState {
+  const records: Record<string, LogRecord[]> = {};
+  for (const log of cfg.logs) records[log.key] = [];
+  return {
+    roster: [],
+    records,
+    config: defaultConfigState(cfg),
+    reviews: [],
+    period: { ...DEMO_PERIOD },
+    scorecard: { memberId: "", reviewer: "", start: DEMO_PERIOD.start, end: DEMO_PERIOD.end },
     trendFirstMonth: DEMO_TREND_FIRST_MONTH,
   };
 }
