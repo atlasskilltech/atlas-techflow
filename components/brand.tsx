@@ -3,9 +3,16 @@ import { cn } from "@/lib/utils";
 
 /**
  * Brand assets. BRAND_BASE is the single place that controls where the logo
- * files are served from — swap it to a CDN/S3 folder URL to host them remotely.
+ * files are served from. The logos live in this project's folder on the Atlas
+ * CDN bucket (S3: atlas-web-cdn/atlas-techtrack/brand, region ap-south-1);
+ * upload them with `scripts/upload-brand-to-s3.mjs`.
+ *
+ * To serve from a different origin (e.g. a CloudFront domain, or the local
+ * `/brand` folder in development) set NEXT_PUBLIC_BRAND_BASE in the environment.
  */
-export const BRAND_BASE = "/brand";
+export const BRAND_BASE =
+  process.env.NEXT_PUBLIC_BRAND_BASE ??
+  "https://atlas-web-cdn.s3.ap-south-1.amazonaws.com/atlas-techtrack/brand";
 export const LOGO_LIGHT = `${BRAND_BASE}/atlas-techtrack-light.svg`;
 export const LOGO_DARK = `${BRAND_BASE}/atlas-techtrack-dark.svg`;
 export const LOGO_ICON = `${BRAND_BASE}/atlas-techtrack-icon.svg`;
