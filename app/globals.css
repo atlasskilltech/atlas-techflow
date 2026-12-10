@@ -10,24 +10,24 @@
  * only surfaces/text/shadows flip — the brand colours stay the same.
  */
 :root {
-  --background: #f8fafc;
+  --background: #f4f9f6;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --border: #e2e8f0;
-  --foreground: #1e293b;
-  --muted: #64748b;
+  --surface-2: #eef4f0;
+  --border: #dde8e2;
+  --foreground: #0e1b16;
+  --muted: #5a6b63;
 
   /* emerald accent */
   --primary: #10b981;
   --primary-hover: #059669;
   --primary-foreground: #ffffff;
   --ring: #10b981;
-  --accent: #ecfdf5;
+  --accent: #e8fbf2;
 
-  /* navy structure */
-  --navy: #1e293b;
-  --navy-light: #334155;
-  --navy-lighter: #475569;
+  /* dark green-black brand surface (hero panel) */
+  --navy: #0b120f;
+  --navy-light: #13211a;
+  --navy-lighter: #1b2d24;
 
   --green: #16a34a;
   --green-soft: #f0fdf4;
@@ -46,26 +46,26 @@
 }
 
 .dark {
-  --background: #0f172a;
-  --surface: #1e293b;
-  --surface-2: #273449;
-  --border: #334155;
-  --foreground: #e2e8f0;
-  --muted: #94a3b8;
+  --background: #0b120f;
+  --surface: #121b16;
+  --surface-2: #1b241f;
+  --border: #263029;
+  --foreground: #e8efea;
+  --muted: #8fa298;
 
   /* brand stays the same in dark */
   --primary: #10b981;
   --primary-hover: #34d399;
   --primary-foreground: #ffffff;
   --ring: #10b981;
-  --accent: #10231c;
+  --accent: #122a20;
 
-  --navy: #1e293b;
-  --navy-light: #334155;
-  --navy-lighter: #475569;
+  --navy: #0b120f;
+  --navy-light: #13211a;
+  --navy-lighter: #1b2d24;
 
   --green: #4ade80;
-  --green-soft: #052e1a;
+  --green-soft: #0c2a1c;
   --amber: #fbbf24;
   --amber-soft: #3a2a07;
   --red: #f87171;
@@ -104,7 +104,7 @@
   --color-navy: var(--navy);
   --color-navy-light: var(--navy-light);
   --color-navy-lighter: var(--navy-lighter);
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-poppins), "Poppins", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
 }
 

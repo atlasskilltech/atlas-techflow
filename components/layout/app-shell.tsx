@@ -21,7 +21,7 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
       {sections.map((section, i) => (
         <div key={i}>
           {section.heading ? (
-            <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-muted">
               {section.heading}
             </p>
           ) : null}
@@ -37,8 +37,8 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
                     className={cn(
                       "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
                       active
-                        ? "bg-primary font-semibold text-navy"
-                        : "text-slate-300 hover:bg-white/10 hover:text-white",
+                        ? "bg-accent font-semibold text-primary"
+                        : "text-foreground hover:bg-surface-2",
                     )}
                     aria-current={active ? "page" : undefined}
                   >
@@ -73,14 +73,14 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   return (
     <div className="min-h-screen bg-background">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-navy-light bg-navy text-slate-200 lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
         <div className="px-4 py-4">
           <Link href={`/${config.id}/dashboard`} aria-label="ATLAS TechFlow home">
-            <Wordmark onDark />
+            <Wordmark />
           </Link>
         </div>
         <div className="px-3 pb-3">
-          <WorkspaceSwitcher current={config.id} onDark />
+          <WorkspaceSwitcher current={config.id} />
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-6">
           <NavLinks config={config} />
@@ -91,15 +91,15 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setDrawer(false)} aria-hidden />
-          <div className="animate-in absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col border-r border-navy-light bg-navy text-slate-200">
+          <div className="animate-in absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col border-r border-border bg-surface">
             <div className="flex items-center justify-between px-4 py-4">
-              <Wordmark onDark />
-              <button onClick={() => setDrawer(false)} aria-label="Close menu" className="text-slate-400 hover:text-white">
+              <Wordmark />
+              <button onClick={() => setDrawer(false)} aria-label="Close menu" className="text-muted hover:text-foreground">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="px-3 pb-3">
-              <WorkspaceSwitcher current={config.id} onDark />
+              <WorkspaceSwitcher current={config.id} />
             </div>
             <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-6">
               <NavLinks config={config} onNavigate={() => setDrawer(false)} />

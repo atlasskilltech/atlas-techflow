@@ -44,9 +44,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex h-screen overflow-hidden bg-background">
       {/* Brand panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-navy via-navy-light to-[#0f172a] p-10 text-white lg:flex">
+      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-navy via-navy-light to-[#060d0a] p-10 text-white lg:flex">
         <div className="relative z-10">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 text-sm font-bold">
@@ -77,7 +77,7 @@ export default function LoginPage() {
       </div>
 
       {/* Form panel */}
-      <div className="flex w-full flex-col lg:w-1/2">
+      <div className="scroll-thin flex h-screen w-full flex-col overflow-y-auto lg:w-1/2">
         <div className="flex items-center justify-between p-4">
           <div className="lg:hidden">
             <Wordmark />
@@ -86,7 +86,7 @@ export default function LoginPage() {
             <ThemeToggle />
           </div>
         </div>
-        <div className="flex flex-1 items-center justify-center px-6 pb-10">
+        <div className="flex flex-1 items-center justify-center px-6 py-6">
           <div className="w-full max-w-sm">
             <h2 className="text-2xl font-semibold text-foreground">Sign in</h2>
             <p className="mt-1 text-sm text-muted">Use a demo account below, or enter your details.</p>
