@@ -46,10 +46,10 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen bg-background">
       {/* Brand panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-800 p-10 text-white lg:flex">
+      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-navy via-navy-light to-[#0f172a] p-10 text-white lg:flex">
         <div className="relative z-10">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-sm font-bold">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 text-sm font-bold">
               AT
             </span>
             <div className="text-lg font-bold">ATLAS TechFlow</div>
@@ -57,22 +57,22 @@ export default function LoginPage() {
         </div>
         <div className="relative z-10 max-w-md">
           <h1 className="text-3xl font-bold leading-tight">One home for every tech team&rsquo;s productivity.</h1>
-          <p className="mt-3 text-indigo-100">
+          <p className="mt-3 text-slate-300">
             Track the IT Team and the Internal Tech Team against clear, role-based KPIs — tickets, releases, bugs,
             uptime and more — exactly as in the Atlas scorecards.
           </p>
-          <ul className="mt-6 space-y-2.5 text-sm text-indigo-50">
+          <ul className="mt-6 space-y-2.5 text-sm text-slate-200">
             {["Role-weighted KPI scoring & ratings", "Live dashboards, matrices and 12-month trends", "Excel export in the original template format"].map(
               (f) => (
                 <li key={f} className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-indigo-200" />
+                  <CheckCircle2 className="h-4 w-4 text-primary" />
                   {f}
                 </li>
               ),
             )}
           </ul>
         </div>
-        <p className="relative z-10 text-xs text-indigo-200">Atlas SkillTech University</p>
+        <p className="relative z-10 text-xs text-slate-400">Atlas SkillTech University</p>
         <BarChart3 className="pointer-events-none absolute -bottom-10 -right-10 h-72 w-72 text-white/5" />
       </div>
 

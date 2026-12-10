@@ -7,7 +7,7 @@ import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
 import type { WorkspaceId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function WorkspaceSwitcher({ current }: { current: WorkspaceId }) {
+export function WorkspaceSwitcher({ current, onDark = false }: { current: WorkspaceId; onDark?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const active = WORKSPACES[current];
@@ -16,15 +16,29 @@ export function WorkspaceSwitcher({ current }: { current: WorkspaceId }) {
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-left text-sm hover:bg-accent"
+        className={cn(
+          "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+          onDark
+            ? "border-white/10 bg-white/5 hover:bg-white/10"
+            : "border-border bg-surface-2 hover:bg-accent",
+        )}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
         <span className="min-w-0">
-          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Workspace</span>
-          <span className="block truncate font-semibold text-foreground">{active.name}</span>
+          <span
+            className={cn(
+              "block text-[10px] font-medium uppercase tracking-wide",
+              onDark ? "text-slate-400" : "text-muted",
+            )}
+          >
+            Workspace
+          </span>
+          <span className={cn("block truncate font-semibold", onDark ? "text-white" : "text-foreground")}>
+            {active.name}
+          </span>
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted" />
+        <ChevronsUpDown className={cn("h-4 w-4 shrink-0", onDark ? "text-slate-400" : "text-muted")} />
       </button>
       {open && (
         <>

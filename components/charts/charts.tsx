@@ -15,7 +15,7 @@ import {
 
 const AXIS = "#94a3b8";
 const GRID = "rgba(148,163,184,0.18)";
-const INDIGO = "#6366f1";
+const ACCENT = "#10b981";
 
 const tooltipStyle = {
   background: "var(--surface)",
@@ -54,9 +54,9 @@ export function ScoreTrendChart({ data, height = 240 }: { data: TrendPoint[]; he
         <Line
           type="monotone"
           dataKey="score"
-          stroke={INDIGO}
+          stroke={ACCENT}
           strokeWidth={2.5}
-          dot={{ r: 3, fill: INDIGO }}
+          dot={{ r: 3, fill: ACCENT }}
           activeDot={{ r: 5 }}
           connectNulls
         />
@@ -103,7 +103,7 @@ export function ValueBarChart({
         />
         <Bar dataKey="value" radius={[4, 4, 0, 0]}>
           {data.map((d, i) => (
-            <Cell key={i} fill={d.color ?? INDIGO} />
+            <Cell key={i} fill={d.color ?? ACCENT} />
           ))}
         </Bar>
       </BarChart>
