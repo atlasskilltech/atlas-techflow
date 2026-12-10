@@ -1,0 +1,81 @@
+/**
+ * MySQL connection pool + idempotent schema setup.
+ *
+ * SERVER-ONLY. This module imports `mysql2` and must never be pulled into a
+ * client bundle — only import it from Route Handlers / server code.
+ *
+ * Reads connection settings from the environment (set in the server's .env):
+ *   DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME,
+ *   DB_CONNECTION_LIMIT, DB_QUEUE_LIMIT, DB_CONNECT_TIMEOUT_MS
+ *
+ * This module is server-only: it is imported solely from Route Handlers, and
+ * `mysql2` is kept out of client bundles via `serverExternalPackages`.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import mysql, { type Pool } from "mysql2/promise";
+
+function num(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+let pool: Pool | null = null;
+
+/** Lazily create (once) and return the shared connection pool. */
+export function getPool(): Pool {
+  if (pool) return pool;
+  pool = mysql.createPool({
+    host: process.env.DB_HOST,
+    port: num(process.env.DB_PORT, 3306),
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: num(process.env.DB_CONNECTION_LIMIT, 10),
+    queueLimit: num(process.env.DB_QUEUE_LIMIT, 0),
+    connectTimeout: num(process.env.DB_CONNECT_TIMEOUT_MS, 10000),
+    charset: "utf8mb4",
+    // Keys arrive as snake_case columns; we map them explicitly, so leave the
+    // default (no automatic camelCase) behaviour.
+  });
+  return pool;
+}
+
+/** Split schema.sql into individual statements (no semicolons appear inside the DDL). */
+function schemaStatements(): string[] {
+  const file = path.join(process.cwd(), "lib", "db", "schema.sql");
+  const sql = readFileSync(file, "utf8");
+  return sql
+    .split(";")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((s) => s.length > 0);
+}
+
+let schemaReady: Promise<void> | null = null;
+
+/**
+ * Ensure every `_techtrack` table exists. Runs `CREATE TABLE IF NOT EXISTS`
+ * statements once per server process. Never touches other projects' tables.
+ */
+export function ensureSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      const p = getPool();
+      for (const stmt of schemaStatements()) {
+        await p.query(stmt);
+      }
+    })().catch((err) => {
+      // Reset so a later request can retry after a transient DB outage.
+      schemaReady = null;
+      throw err;
+    });
+  }
+  return schemaReady;
+}

@@ -11,7 +11,7 @@ import type {
   WorkspaceConfig,
   WorkspaceState,
 } from "@/lib/types";
-import { repository } from "@/lib/repo/local";
+import { repository } from "@/lib/repo";
 import { buildSeedState, fetchSeed } from "@/lib/seed/seed";
 import { uid } from "@/lib/utils";
 

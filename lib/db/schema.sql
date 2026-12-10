@@ -1,0 +1,62 @@
+-- ATLAS TechTrack — database schema.
+--
+-- IMPORTANT: this database is shared with other projects. Every table here is
+-- suffixed `_techtrack` and created with `CREATE TABLE IF NOT EXISTS`, so no
+-- other project's tables are ever read, altered or dropped. Only add tables
+-- that belong to this project, and always keep the `_techtrack` suffix.
+--
+-- JSON-shaped values are stored as LONGTEXT (JSON.stringify) so the schema works
+-- on older MySQL/MariaDB that lack a native JSON type.
+
+CREATE TABLE IF NOT EXISTS workspaces_techtrack (
+  workspace_id      VARCHAR(32)  NOT NULL,
+  config            LONGTEXT     NULL,
+  period            LONGTEXT     NULL,
+  scorecard         LONGTEXT     NULL,
+  trend_first_month VARCHAR(32)  NULL,
+  created_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (workspace_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS records_techtrack (
+  record_id    VARCHAR(128) NOT NULL,
+  workspace_id VARCHAR(32)  NOT NULL,
+  log_key      VARCHAR(64)  NOT NULL,
+  source       VARCHAR(16)  NOT NULL DEFAULT 'manual',
+  data         LONGTEXT     NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (record_id),
+  KEY idx_records_ws_log (workspace_id, log_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS roster_techtrack (
+  member_id    VARCHAR(128) NOT NULL,
+  workspace_id VARCHAR(32)  NOT NULL,
+  name         VARCHAR(255) NULL,
+  title        VARCHAR(255) NULL,
+  role_group   VARCHAR(255) NULL,
+  shift_area   VARCHAR(255) NULL,
+  notes        TEXT         NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (member_id),
+  KEY idx_roster_ws (workspace_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS reviews_techtrack (
+  review_id    VARCHAR(128) NOT NULL,
+  workspace_id VARCHAR(32)  NOT NULL,
+  member_id    VARCHAR(128) NULL,
+  period_start VARCHAR(32)  NULL,
+  period_end   VARCHAR(32)  NULL,
+  strengths    TEXT         NULL,
+  improve      TEXT         NULL,
+  actions      TEXT         NULL,
+  focus        TEXT         NULL,
+  comments     TEXT         NULL,
+  reviewer     VARCHAR(255) NULL,
+  updated_at   VARCHAR(40)  NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (review_id),
+  KEY idx_reviews_ws (workspace_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
