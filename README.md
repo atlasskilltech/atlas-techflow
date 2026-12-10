@@ -62,13 +62,32 @@ npm run lint && npx tsc --noEmit && npm run build && npm run test
 
 ---
 
-## Demo accounts
+## Sign-in (Google only)
 
-On the login screen the three accounts appear as **clickable chips** — click one to fill
-the form, then **Sign in**.
+There are no passwords. Everyone signs in with **Continue with Google**, and only emails
+that already exist in `users_techtrack` are let in (anyone else sees "no access").
 
-| Email | Password | Role | Can do |
-| --- | --- | --- | --- |
+- **Existing users** sign in with the Google account for their email.
+- **New users**: an Admin (any role) or a Manager (own employees) adds the email on the
+  **Users** page and picks the role — that person can then sign in with Google straight away.
+- The first admin is seeded from `ADMIN_EMAIL` (no password needed).
+
+Server `.env`:
+
+```
+GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
+APP_URL=https://techtrack.atlasskilltech.app
+# optional: GOOGLE_REDIRECT_URI (defaults to ${APP_URL}/auth/google/callback)
+# optional: GOOGLE_ALLOWED_DOMAIN=atlasuniversity.edu.in
+ADMIN_EMAIL=you@example.com
+AUTH_SECRET=<long random string>
+COOKIE_SECURE=true
+```
+
+Authorized redirect URI in Google Cloud: `https://techtrack.atlasskilltech.app/auth/google/callback`.
+
+--- | --- | --- | --- |
 | `admin@atlas.test` | `Admin@123` | **Admin** | Everything |
 | `manager@atlas.test` | `Manager@123` | **Manager** | Edit logs, roster, targets & settings |
 | `member@atlas.test` | `Member@123` | **Member** | Add own entries, view everything |
@@ -127,13 +146,11 @@ No page or component imports localStorage directly — they all go through the
 
 ### Identity → auth layer (`lib/auth`)
 
-- `lib/auth/types.ts` — the `AuthProvider` interface (`signIn` / `signOut` / `currentUser`).
-- `lib/auth/test-provider.ts` — `TestAuthProvider`, the demo (sessions in localStorage).
-- `lib/auth/google.ts` — `GoogleAuthProvider` stub behind `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH`.
-
-To enable **real Google sign-in**: implement `AuthProvider` against your OAuth client in
-`google.ts`, set `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH=true`, and export it from `lib/auth/index.ts`.
-The login page, route guard and user menu already consume the interface.
+- `lib/auth/google.ts` — Google OAuth (authorization-code flow): builds the consent URL,
+  exchanges the code and validates the ID token.
+- `app/auth/google/route.ts` → starts sign-in; `app/auth/google/callback/route.ts` → looks the
+  email up in MySQL and sets the signed session cookie (`lib/auth/session.ts`).
+- `lib/auth/api-provider.ts` — client side: `signIn()` redirects to Google, `currentUser()` reads `/api/auth/me`.
 
 ---
 

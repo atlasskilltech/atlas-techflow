@@ -4,13 +4,14 @@
  */
 import type { RowDataPacket } from "mysql2";
 import type { Role, User } from "@/lib/auth/types";
-import { hashPassword } from "@/lib/auth/password";
 import { uid } from "@/lib/utils";
 import { ensureSchema, getPool } from "./mysql";
 
-export interface DbUser extends User {
-  passwordHash: string;
-}
+/**
+ * Sign-in is Google-only, so no password is stored. The legacy NOT NULL
+ * password_hash column gets this marker, which can never match a password.
+ */
+const NO_PASSWORD = "!google-sso";
 
 function rowToUser(r: RowDataPacket): User {
   return {
@@ -22,15 +23,14 @@ function rowToUser(r: RowDataPacket): User {
   };
 }
 
-/** Ensure the bootstrap admin (from env) exists. Idempotent. */
+/** Ensure the bootstrap admin (ADMIN_EMAIL from env) exists. Idempotent. */
 let adminReady: Promise<void> | null = null;
 export function ensureAdmin(): Promise<void> {
   if (!adminReady) {
     adminReady = (async () => {
       await ensureSchema();
       const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-      const password = process.env.ADMIN_PASSWORD;
-      if (!email || !password) return; // no bootstrap configured
+      if (!email) return; // no bootstrap configured
       const pool = getPool();
       const [rows] = await pool.query<RowDataPacket[]>(
         "SELECT id FROM users_techtrack WHERE email = ? LIMIT 1",
@@ -39,7 +39,7 @@ export function ensureAdmin(): Promise<void> {
       if (rows.length > 0) return; // already seeded; never overwrite
       await pool.query(
         "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, 'Admin', NULL)",
-        [uid("u"), email, hashPassword(password), "Administrator"],
+        [uid("u"), email, NO_PASSWORD, ""],
       );
     })().catch((err) => {
       adminReady = null;
@@ -49,14 +49,13 @@ export function ensureAdmin(): Promise<void> {
   return adminReady;
 }
 
-export async function findByEmail(email: string): Promise<DbUser | null> {
+export async function findByEmail(email: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, password_hash, name, role, manager_id FROM users_techtrack WHERE email = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id FROM users_techtrack WHERE email = ? LIMIT 1",
     [email.trim().toLowerCase()],
   );
-  if (rows.length === 0) return null;
-  return { ...rowToUser(rows[0]), passwordHash: rows[0].password_hash };
+  return rows.length ? rowToUser(rows[0]) : null;
 }
 
 export async function findById(id: string): Promise<User | null> {
@@ -90,7 +89,6 @@ export interface CreateUserInput {
   name: string;
   role: Role;
   managerId?: string | null;
-  passwordHash: string;
 }
 
 export async function createUser(input: CreateUserInput): Promise<User> {
@@ -101,7 +99,7 @@ export async function createUser(input: CreateUserInput): Promise<User> {
     [
       id,
       input.email.trim().toLowerCase(),
-      input.passwordHash,
+      NO_PASSWORD,
       input.name,
       input.role,
       input.role === "Member" ? (input.managerId ?? null) : null,

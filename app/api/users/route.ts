@@ -1,8 +1,7 @@
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { createUser, emailExists, listAll, listByManager } from "@/lib/db/users";
-import { generatePassword, hashPassword } from "@/lib/auth/password";
-import { sendCredentialsEmail } from "@/lib/email/sendgrid";
+import { sendInviteEmail } from "@/lib/email/sendgrid";
 import type { Role } from "@/lib/auth/types";
 
 export const runtime = "nodejs";
@@ -19,7 +18,7 @@ export async function GET() {
   return Response.json({ error: "Forbidden" }, { status: 403 });
 }
 
-/** POST — create a user; password is generated and emailed. */
+/** POST — create a user. They sign in with Google using this email (no password). */
 export async function POST(req: NextRequest) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -49,9 +48,8 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "A user with this email already exists." }, { status: 409 });
   }
 
-  const password = generatePassword();
-  const user = await createUser({ email, name, role, managerId, passwordHash: hashPassword(password) });
-  const emailResult = await sendCredentialsEmail({ to: email, name, password, role });
+  const user = await createUser({ email, name, role, managerId });
+  const emailResult = await sendInviteEmail({ to: email, name, role });
 
   return Response.json({
     user,

@@ -6,16 +6,14 @@ import { authProvider, type User } from "@/lib/auth";
 interface AuthApi {
   user: User | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<User>;
+  signIn: () => void;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthApi>({
   user: null,
   loading: true,
-  signIn: async () => {
-    throw new Error("not ready");
-  },
+  signIn: () => {},
   signOut: async () => {},
 });
 
@@ -30,10 +28,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const u = await authProvider.signIn(email, password);
-    setUser(u);
-    return u;
+  const signIn = useCallback(() => {
+    authProvider.signIn();
   }, []);
 
   const signOut = useCallback(async () => {

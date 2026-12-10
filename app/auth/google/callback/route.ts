@@ -1,0 +1,49 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { STATE_COOKIE, appBaseUrl, exchangeCode } from "@/lib/auth/google";
+import { ensureAdmin, findByEmail, updateUser } from "@/lib/db/users";
+import { setSessionCookie } from "@/lib/auth/session";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /auth/google/callback — Google redirects here after the user picks an
+ * account. Signs in ONLY users that already exist in users_techtrack.
+ */
+export async function GET(req: NextRequest) {
+  const base = appBaseUrl(req);
+  const fail = (error: string) => {
+    const res = NextResponse.redirect(`${base}/login?error=${error}`);
+    res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });
+    return res;
+  };
+
+  const url = new URL(req.url);
+  if (url.searchParams.get("error")) return fail("cancelled");
+
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const expected = req.cookies.get(STATE_COOKIE)?.value;
+  if (!code || !state || !expected || state !== expected) return fail("state");
+
+  try {
+    await ensureAdmin(); // seed the bootstrap admin (ADMIN_EMAIL) on first use
+    const profile = await exchangeCode(req, code);
+    const user = await findByEmail(profile.email);
+    if (!user) return fail("not_registered");
+
+    // Fill in the name from Google if the admin left it blank.
+    if (!user.name && profile.name) {
+      await updateUser(user.id, { name: profile.name });
+      user.name = profile.name;
+    }
+
+    await setSessionCookie(user);
+    const res = NextResponse.redirect(`${base}/it/dashboard`);
+    res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });
+    return res;
+  } catch (err) {
+    console.error("[auth:google]", err);
+    return fail("google");
+  }
+}

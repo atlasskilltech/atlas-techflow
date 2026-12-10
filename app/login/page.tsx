@@ -1,39 +1,46 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { BarChart3, CheckCircle2, LogIn } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { BarChart3, CheckCircle2 } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
-import { Spinner, Tooltip } from "@/components/ui/misc";
+import { Spinner } from "@/components/ui/misc";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAuth } from "@/components/providers/auth";
-import { GOOGLE_AUTH_ENABLED } from "@/lib/auth";
+
+const ERRORS: Record<string, string> = {
+  not_registered:
+    "This Google account doesn't have access to TechTrack. Ask an admin to add your email, then try again.",
+  cancelled: "Google sign-in was cancelled.",
+  state: "Your sign-in session expired. Please try again.",
+  google: "Google sign-in failed. Please try again.",
+  not_configured: "Google sign-in is not configured on the server yet.",
+};
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginView />
+    </Suspense>
+  );
+}
+
+function LoginView() {
   const { user, loading, signIn } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const params = useSearchParams();
+  const errorKey = params.get("error");
+  const error = errorKey ? (ERRORS[errorKey] ?? ERRORS.google) : "";
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!loading && user) router.replace("/it/dashboard");
   }, [loading, user, router]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  const start = () => {
     setBusy(true);
-    try {
-      await signIn(email, password);
-      router.replace("/it/dashboard");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed.");
-      setBusy(false);
-    }
+    signIn();
   };
 
   return (
@@ -77,64 +84,21 @@ export default function LoginPage() {
         <div className="flex flex-1 items-center justify-center px-6 py-6">
           <div className="w-full max-w-sm">
             <h2 className="text-2xl font-semibold text-foreground">Sign in</h2>
-            <p className="mt-1 text-sm text-muted">Enter your email and password to continue.</p>
+            <p className="mt-1 text-sm text-muted">Use your Google account to continue.</p>
 
-            <form onSubmit={submit} className="mt-6 space-y-4">
-              <Field label="Email">
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@atlas.test"
-                    required
-                  />
-                )}
-              </Field>
-              <Field label="Password">
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                  />
-                )}
-              </Field>
-              {error ? (
-                <p className="rounded-lg bg-red-soft px-3 py-2 text-sm text-red" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? <Spinner /> : <LogIn className="h-4 w-4" />}
-                Sign in
-              </Button>
-            </form>
+            {error ? (
+              <p className="mt-6 rounded-lg bg-red-soft px-3 py-2 text-sm text-red" role="alert">
+                {error}
+              </p>
+            ) : null}
 
-            <div className="my-5 flex items-center gap-3 text-xs text-muted">
-              <span className="h-px flex-1 bg-border" />
-              OR
-              <span className="h-px flex-1 bg-border" />
-            </div>
+            <Button variant="outline" className="mt-6 w-full" onClick={start} disabled={busy}>
+              {busy ? <Spinner /> : <GoogleGlyph />} Continue with Google
+            </Button>
 
-            {GOOGLE_AUTH_ENABLED ? (
-              <Button variant="outline" className="w-full" onClick={() => setError("Google sign-in is not configured in this demo.")}>
-                <GoogleGlyph /> Continue with Google
-              </Button>
-            ) : (
-              <Tooltip label="Coming soon — enable NEXT_PUBLIC_ENABLE_GOOGLE_AUTH">
-                <Button variant="outline" className="w-full" disabled>
-                  <GoogleGlyph /> Continue with Google
-                </Button>
-              </Tooltip>
-            )}
-
+            <p className="mt-4 text-xs text-muted">
+              Only accounts added by an administrator can sign in.
+            </p>
           </div>
         </div>
       </div>

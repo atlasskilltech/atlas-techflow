@@ -1,18 +1,11 @@
-/** Real auth provider backed by the /api/auth endpoints (server session cookie). */
+/** Auth provider backed by Google sign-in + the /api/auth endpoints (server session cookie). */
 import type { AuthProvider, User } from "./types";
 
 export class ApiAuthProvider implements AuthProvider {
-  async signIn(email: string, password: string): Promise<User> {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error || "Sign-in failed.");
-    }
-    return (await res.json()) as User;
+  signIn(): void {
+    // /auth/google is a Route Handler that redirects to Google: needs a full page load.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = "/auth/google";
   }
 
   async signOut(): Promise<void> {

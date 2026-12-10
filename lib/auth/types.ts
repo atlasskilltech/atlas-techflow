@@ -9,12 +9,10 @@ export interface User {
   managerId?: string | null;
 }
 
-/**
- * Auth is behind this interface so the demo provider can be swapped for a real
- * one (e.g. Google / an identity service) without touching the UI.
- */
+/** Auth is behind this interface so the UI doesn't depend on the identity provider. */
 export interface AuthProvider {
-  signIn(email: string, password: string): Promise<User>;
+  /** Start sign-in (redirects the browser to Google). */
+  signIn(): void;
   signOut(): Promise<void>;
   currentUser(): Promise<User | null>;
 }

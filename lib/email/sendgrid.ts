@@ -41,26 +41,22 @@ async function sendViaSendgrid(to: string, subject: string, text: string): Promi
   }
 }
 
-/** Email a newly created user their sign-in credentials. */
-export async function sendCredentialsEmail(params: {
-  to: string;
-  name: string;
-  password: string;
-  role: string;
-}): Promise<SendResult> {
+/** Tell a newly created user they can now sign in with Google. */
+export async function sendInviteEmail(params: { to: string; name: string; role: string }): Promise<SendResult> {
   const loginUrl = `${(process.env.APP_URL || "").replace(/\/$/, "")}/login`;
   const text = [
     `Hi ${params.name || "there"},`,
     "",
     "An account has been created for you on ATLAS TechTrack.",
     "",
-    `Email:    ${params.to}`,
-    `Password: ${params.password}`,
-    `Role:     ${params.role}`,
+    `Email: ${params.to}`,
+    `Role:  ${params.role}`,
     "",
-    process.env.APP_URL ? `Sign in: ${loginUrl}` : "Sign in to ATLAS TechTrack with the details above.",
+    process.env.APP_URL
+      ? `Sign in with your Google account (${params.to}): ${loginUrl}`
+      : `Sign in to ATLAS TechTrack with your Google account (${params.to}).`,
     "",
-    "For your security, please change your password after signing in.",
+    "There is no password — just click \"Continue with Google\".",
   ].join("\n");
   return sendViaSendgrid(params.to, "Your ATLAS TechTrack account", text);
 }

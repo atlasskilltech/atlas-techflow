@@ -80,9 +80,9 @@ export default function UsersPage() {
         return;
       }
       if (data.emailed) {
-        toast.success(`User created — password emailed to ${form.email.trim()}.`);
+        toast.success(`User created — ${form.email.trim()} can now sign in with Google.`);
       } else {
-        toast.info(`User created. Email NOT sent: ${data.emailError ?? "email not configured"}.`);
+        toast.info(`User created — they can sign in with Google. (Invite email not sent: ${data.emailError ?? "email not configured"}.)`);
       }
       setForm({ name: "", email: "", role: "Member", managerId: "" });
       await load();
@@ -166,7 +166,7 @@ export default function UsersPage() {
         <p className="mt-1 text-sm text-muted">
           {isAdmin
             ? "Create, edit and remove users. Assign roles and build managers' teams."
-            : "Add and manage the employees on your team. New users get their password by email."}
+            : "Add and manage the employees on your team. New users sign in with their Google account."}
         </p>
       </div>
 
@@ -248,7 +248,7 @@ export default function UsersPage() {
             ) : null}
           </form>
           <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-            <Mail className="h-3.5 w-3.5" /> A password is generated automatically and emailed to the new user.
+            <Mail className="h-3.5 w-3.5" /> No password — the user signs in with Google using this email.
           </p>
         </CardBody>
       </Card>
