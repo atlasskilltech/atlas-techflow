@@ -54,7 +54,9 @@ function setInput(cell: Cell, field: LogDef["fields"][number], value: LogValue |
 }
 
 function writeLog(ws: ExcelJS.Worksheet, log: LogDef, records: WorkspaceState["records"][string]) {
-  const inputCount = log.fields.length;
+  // App-only fields have no column in the workbook template.
+  const fields = log.fields.filter((f) => !f.appOnly);
+  const inputCount = fields.length;
   const lastRow = Math.max(ws.rowCount, DATA_START + records.length - 1);
   // Clear all input cells (removes example rows); formula/auto columns untouched.
   for (let r = DATA_START; r <= lastRow; r++) {
@@ -64,7 +66,7 @@ function writeLog(ws: ExcelJS.Worksheet, log: LogDef, records: WorkspaceState["r
   }
   records.forEach((rec, i) => {
     const row = DATA_START + i;
-    log.fields.forEach((f, ci) => setInput(ws.getCell(row, ci + 1), f, rec[f.key]));
+    fields.forEach((f, ci) => setInput(ws.getCell(row, ci + 1), f, rec[f.key]));
   });
 }
 

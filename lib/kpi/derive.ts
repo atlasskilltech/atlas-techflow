@@ -82,6 +82,14 @@ export function workItemOnTime(rec: LogRecord, today: Date): Flag {
   return completed.getTime() <= committed.getTime() ? 1 : 0;
 }
 
+/** Hours from "Started at" to "Resolved at" (null until both are set). */
+export function workItemHours(rec: LogRecord): number | null {
+  const a = toDate(rec.startedAt);
+  const b = toDate(rec.doneAt);
+  if (!a || !b || b.getTime() < a.getTime()) return null;
+  return round(hoursBetween(a, b), 1);
+}
+
 /* ------------------------------- Release Log ----------------------------- */
 
 export function releaseSuccess(rec: LogRecord): Flag {
@@ -145,7 +153,7 @@ export function deriveFields(logKey: string, rec: LogRecord, env: DeriveEnv): Re
       };
     }
     case "workItems":
-      return { onTime: workItemOnTime(rec, env.today) };
+      return { timeTaken: workItemHours(rec), onTime: workItemOnTime(rec, env.today) };
     case "releases":
       return { success: releaseSuccess(rec) };
     case "bugs":
