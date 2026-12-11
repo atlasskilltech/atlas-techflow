@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { currentUser } from "@/lib/auth/guard";
+import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
 import { can } from "@/lib/auth/permissions";
 import { getWorkspaceConfig } from "@/lib/config";
 import {
@@ -29,6 +29,7 @@ export const dynamic = "force-dynamic";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const forbidden = (msg = "You don't have permission to do that.") => json({ error: msg }, 403);
+const otherWorkspace = () => forbidden("You can only open your own team's workspace.");
 
 /** GET /api/workspace/[id] — the stored WorkspaceState (null if none). Signed-in users only. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -36,6 +37,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
+  if (!canOpenWorkspace(me, id)) return otherWorkspace();
   try {
     return json(await loadWorkspace(id));
   } catch (err) {
@@ -57,6 +59,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!config) return json({ error: "Unknown workspace" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
+  if (!canOpenWorkspace(me, id)) return otherWorkspace();
 
   let op: WorkspaceOp;
   try {
@@ -164,6 +167,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
+  if (!canOpenWorkspace(me, id)) return otherWorkspace();
   if (!can(me.role, "resetDemo")) return forbidden();
   try {
     await clearWorkspace(id);

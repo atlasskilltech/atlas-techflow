@@ -3,11 +3,8 @@ import { currentUser } from "@/lib/auth/guard";
 import { createUser, emailExists, listAll, listByManager } from "@/lib/db/users";
 import { sendInviteEmail } from "@/lib/email/sendgrid";
 import type { Role } from "@/lib/auth/types";
-import { getWorkspaceConfig } from "@/lib/config";
-import { initWorkspace, insertMember, listRoster } from "@/lib/db/workspace";
-import { emptyState } from "@/lib/seed/seed";
-import { uid } from "@/lib/utils";
-import { defaultRoleGroup } from "@/lib/repo/ops";
+import { isWorkspaceId } from "@/lib/config";
+import { addToRoster } from "@/lib/db/roster-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +33,7 @@ export async function POST(req: NextRequest) {
     name?: string;
     role?: string;
     managerId?: string | null;
-    /** Workspace roster ("it" / "internal") to add the user to, so they can log their own work. */
+    /** The team workspace ("it" / "internal") a Manager/Member works in; they're added to its roster. */
     workspace?: string | null;
   };
   const email = String(body.email ?? "").trim().toLowerCase();
@@ -47,40 +44,28 @@ export async function POST(req: NextRequest) {
 
   let role: Role;
   let managerId: string | null;
+  let workspace: "it" | "internal" | null;
   if (me.role === "Admin") {
     role = ROLES.includes(body.role as Role) ? (body.role as Role) : "Member";
     managerId = role === "Member" ? (body.managerId ?? null) : null;
+    workspace = body.workspace && isWorkspaceId(body.workspace) ? body.workspace : null;
+    if (role !== "Admin" && !workspace) {
+      return Response.json({ error: "Choose the team workspace for this user." }, { status: 400 });
+    }
   } else {
-    // Manager: may only create employees on their own team.
+    // Manager: may only create employees on their own team, in their own workspace.
     role = "Member";
     managerId = me.id;
+    workspace = me.workspace ?? null;
   }
 
   if (await emailExists(email)) {
     return Response.json({ error: "A user with this email already exists." }, { status: 409 });
   }
 
-  const user = await createUser({ email, name, role, managerId });
-
-  // Put them on the chosen workspace's roster, linked by email.
-  const wsConfig = body.workspace ? getWorkspaceConfig(body.workspace) : null;
-  let rostered = false;
-  if (wsConfig) {
-    await initWorkspace(wsConfig.id, emptyState(wsConfig));
-    const roster = await listRoster(wsConfig.id);
-    const memberName = name || email.split("@")[0];
-    const sameName = roster.find((m) => m.name.trim().toLowerCase() === memberName.toLowerCase());
-    if (!sameName && !roster.some((m) => (m.email ?? "").toLowerCase() === email)) {
-      await insertMember(wsConfig.id, {
-        id: uid("m"),
-        name: memberName,
-        email,
-        title: "",
-        roleGroup: defaultRoleGroup(wsConfig),
-      });
-      rostered = true;
-    }
-  }
+  const user = await createUser({ email, name, role, managerId, workspace });
+  // On their workspace's roster, linked by email, so they can log their own work.
+  const rostered = workspace ? await addToRoster(workspace, { name, email }) : false;
   const emailResult = await sendInviteEmail({ to: email, name, role });
 
   return Response.json({

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, Download, FileSpreadsheet, Info } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
+import { useAuth } from "@/components/providers/auth";
 import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
 import { repository } from "@/lib/repo";
 import { emptyState } from "@/lib/seed/seed";
@@ -20,6 +21,8 @@ async function loadState(id: WorkspaceId): Promise<WorkspaceState> {
 
 export default function ExportPage() {
   const { config, state } = useWorkspace();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "Admin";
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -78,25 +81,27 @@ export default function ExportPage() {
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader title="Both workspaces" subtitle="IT Team + Internal Tech Team" />
-          <CardBody className="space-y-4">
-            <div className="flex items-center gap-3 rounded-lg bg-surface-2 p-3">
-              <div className="flex -space-x-2">
-                <FileSpreadsheet className="h-8 w-8 text-green" />
-                <FileSpreadsheet className="h-8 w-8 text-primary" />
+        {isAdmin && (
+          <Card>
+            <CardHeader title="Both workspaces" subtitle="IT Team + Internal Tech Team" />
+            <CardBody className="space-y-4">
+              <div className="flex items-center gap-3 rounded-lg bg-surface-2 p-3">
+                <div className="flex -space-x-2">
+                  <FileSpreadsheet className="h-8 w-8 text-green" />
+                  <FileSpreadsheet className="h-8 w-8 text-primary" />
+                </div>
+                <div className="text-sm">
+                  <p className="font-medium text-foreground">Download both</p>
+                  <p className="text-xs text-muted">Generates two files, one per workspace.</p>
+                </div>
               </div>
-              <div className="text-sm">
-                <p className="font-medium text-foreground">Download both</p>
-                <p className="text-xs text-muted">Generates two files, one per workspace.</p>
-              </div>
-            </div>
-            <Button variant="secondary" onClick={downloadBoth} disabled={busy !== null} className="w-full">
-              {busy === "both" ? <Spinner /> : <Download className="h-4 w-4" />}
-              Download both workbooks
-            </Button>
-          </CardBody>
-        </Card>
+              <Button variant="secondary" onClick={downloadBoth} disabled={busy !== null} className="w-full">
+                {busy === "both" ? <Spinner /> : <Download className="h-4 w-4" />}
+                Download both workbooks
+              </Button>
+            </CardBody>
+          </Card>
+        )}
       </div>
 
       <Card className="mt-5">

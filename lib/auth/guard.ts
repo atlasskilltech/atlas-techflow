@@ -3,12 +3,38 @@
  * Re-reads the user from the DB so role changes and deletions take effect
  * immediately (a stale cookie can't keep elevated access).
  */
-import { findById } from "@/lib/db/users";
+import { findById, updateUser } from "@/lib/db/users";
+import { memberByEmail } from "@/lib/db/workspace";
 import { readSession } from "./session";
 import type { User } from "./types";
 
 export async function currentUser(): Promise<User | null> {
   const session = await readSession();
   if (!session) return null;
-  return findById(session.sub);
+  const user = await findById(session.sub);
+  if (user && user.role !== "Admin" && !user.workspace) {
+    user.workspace = await resolveWorkspace(user);
+    await updateUser(user.id, { workspace: user.workspace }); // remember it
+  }
+  return user;
+}
+
+/**
+ * Workspace for a Manager/Member created before workspaces were assigned:
+ * the roster they're on, else their manager's workspace, else IT.
+ */
+async function resolveWorkspace(user: User): Promise<"it" | "internal"> {
+  for (const ws of ["it", "internal"] as const) {
+    if (await memberByEmail(ws, user.email)) return ws;
+  }
+  if (user.managerId) {
+    const mgr = await findById(user.managerId);
+    if (mgr?.workspace) return mgr.workspace;
+  }
+  return "it";
+}
+
+/** Admins open every workspace; everyone else only their own. */
+export function canOpenWorkspace(user: User, workspace: string): boolean {
+  return user.role === "Admin" || user.workspace === workspace;
 }

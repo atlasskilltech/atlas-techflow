@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { countAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
-import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import { WORKSPACE_IDS, WORKSPACES, isWorkspaceId } from "@/lib/config";
+import { addToRoster } from "@/lib/db/roster-link";
 import { listRoster, renameInRecords, writeMember } from "@/lib/db/workspace";
 import { ownerFields } from "@/lib/repo/ops";
 
@@ -34,7 +35,13 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
   const target = await findById(id);
   if (!target) return Response.json({ error: "User not found" }, { status: 404 });
 
-  const body = (await req.json()) as { name?: string; email?: string; role?: string; managerId?: string | null };
+  const body = (await req.json()) as {
+    name?: string;
+    email?: string;
+    role?: string;
+    managerId?: string | null;
+    workspace?: string | null;
+  };
   if (typeof body.name === "string") body.name = body.name.trim();
 
   if (me.role === "Admin") {
@@ -55,11 +62,20 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     }
     if (ROLES.includes(body.role as Role)) patch.role = body.role as Role;
     if (body.managerId !== undefined) patch.managerId = body.managerId ?? null;
+    if (body.workspace !== undefined) {
+      if (body.workspace !== null && !isWorkspaceId(body.workspace)) {
+        return Response.json({ error: "Unknown workspace." }, { status: 400 });
+      }
+      patch.workspace = body.workspace;
+    }
     if (patch.role && target.role === "Admin" && patch.role !== "Admin" && (await countAdmins()) <= 1) {
       return Response.json({ error: "Cannot change the role of the only admin." }, { status: 400 });
     }
     await updateUser(id, patch);
     await syncRoster(target.email, patch);
+    if (patch.workspace && patch.workspace !== target.workspace) {
+      await addToRoster(patch.workspace, { name: patch.name ?? target.name, email: patch.email ?? target.email });
+    }
   } else if (me.role === "Manager") {
     if (target.managerId !== me.id) return Response.json({ error: "Forbidden" }, { status: 403 });
     const patch: UpdateUserInput = {};

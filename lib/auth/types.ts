@@ -9,6 +9,11 @@ export interface User {
   managerId?: string | null;
   /** Google profile photo URL, saved at each sign-in. */
   picture?: string | null;
+  /**
+   * The one workspace ("it" / "internal") a Manager or Member works in. They
+   * can only open that workspace; Admins can open every workspace.
+   */
+  workspace?: "it" | "internal" | null;
 }
 
 /** Auth is behind this interface so the UI doesn't depend on the identity provider. */

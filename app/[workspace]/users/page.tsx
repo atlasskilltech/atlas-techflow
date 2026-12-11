@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import type { Role, User } from "@/lib/auth/types";
+import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
 
 const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
   Admin: "primary",
@@ -74,7 +75,7 @@ export default function UsersPage() {
           email: form.email.trim(),
           role: isAdmin ? form.role : "Member",
           managerId: isAdmin ? (form.role === "Member" ? form.managerId || null : null) : undefined,
-          workspace: form.workspace || null,
+          workspace: isAdmin && form.role !== "Admin" ? form.workspace : undefined,
         }),
       });
       const data = (await res.json()) as { error?: string; emailed?: boolean; emailError?: string; rostered?: boolean };
@@ -119,6 +120,21 @@ export default function UsersPage() {
       toast.error("Could not reassign manager.");
       return;
     }
+    await load();
+  };
+
+  const changeWorkspace = async (u: User, workspace: string) => {
+    const res = await fetch(`/api/users/${u.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace }),
+    });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      toast.error(d.error || "Could not change workspace.");
+      return;
+    }
+    toast.success(`${u.name || u.email} now works in ${WORKSPACES[workspace as "it" | "internal"].name}.`);
     await load();
   };
 
@@ -221,19 +237,23 @@ export default function UsersPage() {
                 />
               )}
             </Field>
-            <Field label="Logs work in">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={form.workspace}
-                  onChange={(e) => setForm({ ...form, workspace: e.target.value })}
-                >
-                  <option value="it">IT Team roster</option>
-                  <option value="internal">Internal Tech roster</option>
-                  <option value="">— Not on a roster —</option>
-                </Select>
-              )}
-            </Field>
+            {isAdmin && form.role !== "Admin" ? (
+              <Field label="Team workspace">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={form.workspace}
+                    onChange={(e) => setForm({ ...form, workspace: e.target.value })}
+                  >
+                    {WORKSPACE_IDS.map((w) => (
+                      <option key={w} value={w}>
+                        {WORKSPACES[w].name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            ) : null}
             {isAdmin ? (
               <Field label="Role">
                 {(id) => (
@@ -257,7 +277,10 @@ export default function UsersPage() {
                   <Select
                     id={id}
                     value={form.managerId}
-                    onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+                    onChange={(e) => {
+                      const mgr = managers.find((m) => m.id === e.target.value);
+                      setForm({ ...form, managerId: e.target.value, workspace: mgr?.workspace ?? form.workspace });
+                    }}
                   >
                     <option value="">— Unassigned —</option>
                     {managers.map((m) => (
@@ -306,6 +329,7 @@ export default function UsersPage() {
           onManager={changeManager}
           onDelete={removeUser}
           onEdit={editUser}
+          onWorkspace={changeWorkspace}
           meId={me.id}
           managers={managers}
         />
@@ -321,6 +345,7 @@ export default function UsersPage() {
             onManager={changeManager}
             onDelete={removeUser}
           onEdit={editUser}
+          onWorkspace={changeWorkspace}
           meId={me.id}
             managers={managers}
           />
@@ -338,6 +363,7 @@ export default function UsersPage() {
               onManager={changeManager}
               onDelete={removeUser}
           onEdit={editUser}
+          onWorkspace={changeWorkspace}
           meId={me.id}
               managers={managers}
             />
@@ -353,6 +379,7 @@ export default function UsersPage() {
               onManager={changeManager}
               onDelete={removeUser}
           onEdit={editUser}
+          onWorkspace={changeWorkspace}
           meId={me.id}
               managers={managers}
             />
@@ -375,6 +402,7 @@ function TeamList({
   onManager,
   onDelete,
   onEdit,
+  onWorkspace,
   meId,
 }: {
   title: string;
@@ -389,6 +417,7 @@ function TeamList({
   onManager: (u: User, managerId: string) => void;
   onDelete: (u: User) => void;
   onEdit: (u: User, patch: { name: string; email?: string }) => Promise<boolean>;
+  onWorkspace: (u: User, workspace: string) => void;
   meId: string;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -416,9 +445,24 @@ function TeamList({
         subtitle={subtitle}
         action={
           headerUser && isAdmin ? (
-            <Button variant="outline" onClick={() => onDelete(headerUser)}>
-              <Trash2 className="h-4 w-4" /> Delete team
-            </Button>
+            <div className="flex items-center gap-2">
+              <Select
+                value={headerUser.workspace ?? ""}
+                onChange={(e) => onWorkspace(headerUser, e.target.value)}
+                className="h-9 w-44"
+                aria-label="Manager's workspace"
+              >
+                {!headerUser.workspace ? <option value="">— Workspace not set —</option> : null}
+                {WORKSPACE_IDS.map((w) => (
+                  <option key={w} value={w}>
+                    {WORKSPACES[w].name}
+                  </option>
+                ))}
+              </Select>
+              <Button variant="outline" onClick={() => onDelete(headerUser)}>
+                <Trash2 className="h-4 w-4" /> Delete team
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -437,6 +481,7 @@ function TeamList({
                   <th className="py-2 pr-3 font-medium">Name</th>
                   <th className="py-2 pr-3 font-medium">Email</th>
                   <th className="py-2 pr-3 font-medium">Role</th>
+                  {isAdmin ? <th className="py-2 pr-3 font-medium">Workspace</th> : null}
                   {showManagerCol ? <th className="py-2 pr-3 font-medium">Manager</th> : null}
                   <th className="py-2 pl-3 text-right font-medium">Actions</th>
                 </tr>
@@ -500,6 +545,27 @@ function TeamList({
                         <Badge tone={ROLE_TONE[u.role]}>{u.role === "Member" ? "Employee" : u.role}</Badge>
                       )}
                     </td>
+                    {isAdmin ? (
+                      <td className="py-2.5 pr-3">
+                        {u.role === "Admin" ? (
+                          <span className="text-xs text-muted">All workspaces</span>
+                        ) : (
+                          <Select
+                            value={u.workspace ?? ""}
+                            onChange={(e) => onWorkspace(u, e.target.value)}
+                            className="h-8 w-40"
+                            aria-label="Change workspace"
+                          >
+                            {!u.workspace ? <option value="">— Not set —</option> : null}
+                            {WORKSPACE_IDS.map((w) => (
+                              <option key={w} value={w}>
+                                {WORKSPACES[w].name}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </td>
+                    ) : null}
                     {showManagerCol ? (
                       <td className="py-2.5 pr-3">
                         {isAdmin && u.role === "Member" ? (

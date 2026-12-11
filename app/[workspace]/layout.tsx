@@ -24,9 +24,16 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   const workspace = String(params.workspace);
   const config = getWorkspaceConfig(workspace);
 
+  // Managers and employees only ever see their own team's workspace.
+  const home = user && user.role !== "Admin" && user.workspace ? user.workspace : null;
+  const wrongWorkspace = !!home && home !== workspace;
+
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
-  }, [loading, user, router]);
+    else if (wrongWorkspace) router.replace(`/${home}/dashboard`);
+  }, [loading, user, router, wrongWorkspace, home]);
+
+  if (wrongWorkspace) return <Splash />;
 
   if (!config) {
     return (

@@ -21,6 +21,7 @@ function rowToUser(r: RowDataPacket): User {
     role: (r.role ?? "Member") as Role,
     managerId: r.manager_id ?? null,
     picture: r.picture ?? null,
+    workspace: r.workspace === "it" || r.workspace === "internal" ? r.workspace : null,
   };
 }
 
@@ -53,7 +54,7 @@ export function ensureAdmin(): Promise<void> {
 export async function findByEmail(email: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture FROM users_techtrack WHERE email = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE email = ? LIMIT 1",
     [email.trim().toLowerCase()],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -62,7 +63,7 @@ export async function findByEmail(email: string): Promise<User | null> {
 export async function findById(id: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture FROM users_techtrack WHERE id = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE id = ? LIMIT 1",
     [id],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -71,7 +72,7 @@ export async function findById(id: string): Promise<User | null> {
 export async function listAll(): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture FROM users_techtrack ORDER BY role, name",
+    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack ORDER BY role, name",
   );
   return rows.map(rowToUser);
 }
@@ -79,7 +80,7 @@ export async function listAll(): Promise<User[]> {
 export async function listByManager(managerId: string): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture FROM users_techtrack WHERE manager_id = ? ORDER BY name",
+    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE manager_id = ? ORDER BY name",
     [managerId],
   );
   return rows.map(rowToUser);
@@ -90,13 +91,14 @@ export interface CreateUserInput {
   name: string;
   role: Role;
   managerId?: string | null;
+  workspace?: "it" | "internal" | null;
 }
 
 export async function createUser(input: CreateUserInput): Promise<User> {
   await ensureSchema();
   const id = uid("u");
   await getPool().query(
-    "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id, workspace) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [
       id,
       input.email.trim().toLowerCase(),
@@ -104,15 +106,24 @@ export async function createUser(input: CreateUserInput): Promise<User> {
       input.name,
       input.role,
       input.role === "Member" ? (input.managerId ?? null) : null,
+      input.workspace ?? null,
     ],
   );
-  return { id, email: input.email.trim().toLowerCase(), name: input.name, role: input.role, managerId: input.managerId ?? null };
+  return {
+    id,
+    email: input.email.trim().toLowerCase(),
+    name: input.name,
+    role: input.role,
+    managerId: input.managerId ?? null,
+    workspace: input.workspace ?? null,
+  };
 }
 
 export interface UpdateUserInput {
   name?: string;
   email?: string;
   picture?: string | null;
+  workspace?: "it" | "internal" | null;
   role?: Role;
   managerId?: string | null;
 }
@@ -128,6 +139,10 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<vo
   if (patch.email !== undefined) {
     sets.push("email = ?");
     vals.push(patch.email.trim().toLowerCase());
+  }
+  if (patch.workspace !== undefined) {
+    sets.push("workspace = ?");
+    vals.push(patch.workspace);
   }
   if (patch.picture !== undefined) {
     sets.push("picture = ?");

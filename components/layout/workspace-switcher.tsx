@@ -6,11 +6,31 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
 import type { WorkspaceId } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/providers/auth";
 
 export function WorkspaceSwitcher({ current, onDark = false }: { current: WorkspaceId; onDark?: boolean }) {
   const router = useRouter();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const active = WORKSPACES[current];
+  // Only Admins move between teams; everyone else sees their own workspace, fixed.
+  const canSwitch = user?.role === "Admin";
+
+  if (!canSwitch) {
+    return (
+      <div
+        className={cn(
+          "rounded-lg border px-3 py-2 text-sm",
+          onDark ? "border-white/10 bg-white/5" : "border-border bg-surface-2",
+        )}
+      >
+        <span className={cn("block text-[10px] font-medium uppercase tracking-wide", onDark ? "text-slate-400" : "text-muted")}>
+          Workspace
+        </span>
+        <span className={cn("block truncate font-semibold", onDark ? "text-white" : "text-foreground")}>{active.name}</span>
+      </div>
+    );
+  }
 
   return (
     <div className="relative">

@@ -85,6 +85,7 @@ export function ensureSchema(): Promise<void> {
 const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "users_techtrack", column: "picture", ddl: "VARCHAR(1024) NULL AFTER manager_id" },
   { table: "roster_techtrack", column: "email", ddl: "VARCHAR(255) NULL AFTER notes" },
+  { table: "users_techtrack", column: "workspace", ddl: "VARCHAR(32) NULL AFTER picture" },
 ];
 
 /** Additive column migrations for tables created by an older schema.sql. */
