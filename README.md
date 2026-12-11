@@ -98,6 +98,90 @@ styled and wired to a stub provider behind the `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH` 
 
 ---
 
+## Portal sync (Software Development)
+
+TechTrack pulls the work the **Software Development** team does in the other
+ATLAS portals into the Software Development workspace, automatically, every
+2 minutes. It only ever **reads** other projects' data — no code or table of
+another project is changed.
+
+**What is read**
+
+| Portal | What | Who gets credit |
+| --- | --- | --- |
+| CRM (MongoDB) | Support tickets | assignee, agents who replied, who resolved |
+| Career Service | Support tickets | assignee, agents who replied, who resolved |
+| ATLAS International | Support tickets | assignee, agents who replied, who resolved |
+| HRMS | Support tickets | assignee, staff who commented, who resolved |
+| ATLAS Dashboard | Staff support tickets | who resolved / acted (status history, by name) |
+| GitHub | Commits & pull requests | the author — only people who commit from their own GitHub account |
+
+Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software
+Development roster (matched by email, then name, then the aliases set on the
+page) is kept. Everything else is ignored.
+
+**Where it shows**
+
+- **Portal Activity** page (Software Development menu): per-member totals and
+  every ticket / commit / PR, with everyone who worked it. Admins and Managers
+  also see the sync status of each portal and can link other names / GitHub
+  logins to a member.
+- Tickets also become rows in the **Bug & Incident Log** (bugs, errors,
+  access, untyped issues) or the **Work Item Log** (features, enhancements,
+  config, data, integration), badged **Portal sync**, so the existing KPIs,
+  scorecards and trends include them. A log row is credited to one person
+  (who resolved it, else the assignee, else the latest replier). Hand-entered
+  fields on a synced row (story points, ratings) are kept on re-sync.
+  Synced rows can't be deleted (they come from the portal).
+
+**Server `.env`**
+
+```
+# Turn the background sync on/off and pace it
+SYNC_ENABLED=true
+SYNC_INTERVAL_MIN=2
+SYNC_SINCE=2026-07-01
+
+# READ-ONLY MySQL user for the portals (same server). Falls back to DB_* if unset.
+SYNC_DB_HOST=127.0.0.1
+SYNC_DB_USER=techtrack_ro
+SYNC_DB_PASSWORD=...
+# Portal databases (defaults shown)
+SYNC_CAREER_DB=atlas_career
+SYNC_INTERNATIONAL_DB=diceapp_adobe
+SYNC_HR_DB=diceapp_adobe
+SYNC_DASHBOARD_DB=atlas
+
+# CRM (MongoDB) — a user with the `read` role on the CRM database
+SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
+SYNC_CRM_DB=atlas_crm
+
+# GitHub (read-only token; commits/PRs are read every 15 min)
+SYNC_GITHUB_TOKEN=...
+SYNC_GITHUB_ORG=atlasskilltech
+```
+
+Create the read-only MySQL user once (as a MySQL admin):
+
+```sql
+CREATE USER 'techtrack_ro'@'localhost' IDENTIFIED BY '<password>';
+GRANT SELECT ON atlas_career.* TO 'techtrack_ro'@'localhost';
+GRANT SELECT ON diceapp_adobe.* TO 'techtrack_ro'@'localhost';
+GRANT SELECT ON atlas.* TO 'techtrack_ro'@'localhost';
+```
+
+A portal whose settings are missing shows **Not connected** and is skipped;
+the others keep working. Every portal connection is also switched to
+`READ ONLY` and every query has a time limit (`SYNC_QUERY_MS`, 15 s).
+
+**After adding a team member or an alias**, press **Re-sync from start** on the
+Portal Activity page so their past work since 1 July is credited.
+
+Tables used (TechTrack's own): `activity_techtrack`, `sync_state_techtrack`,
+`sync_identity_techtrack` (plus `records_techtrack` rows with source `sync`).
+
+---
+
 ## The two workspaces
 
 A top-level switcher toggles between **IT Team** (`/it/...`) and **Internal Tech Team**

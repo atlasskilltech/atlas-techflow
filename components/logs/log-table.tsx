@@ -176,6 +176,7 @@ export function LogTable({ logKey }: { logKey: string }) {
             <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 w-auto" aria-label="Filter by source">
               <option value="all">All sources</option>
               <option value="claude">Claude</option>
+              <option value="sync">Portal sync</option>
               <option value="manual">Manual</option>
             </Select>
           )}

@@ -3,6 +3,7 @@ import {
   ClipboardList,
   Download,
   Grid3x3,
+  Network,
   LayoutDashboard,
   Settings,
   Sparkles,
@@ -38,6 +39,9 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
         { label: "Team Actuals", href: `${base}/actuals`, icon: Table2 },
         { label: "Individual Scorecard", href: `${base}/scorecard`, icon: UserCheck },
         { label: "Trends", href: `${base}/trends`, icon: TrendingUp },
+        ...(config.id === "internal"
+          ? [{ label: "Portal Activity", href: `${base}/activity`, icon: Network } as NavItem]
+          : []),
       ],
     },
     {

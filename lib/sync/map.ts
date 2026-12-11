@@ -1,0 +1,282 @@
+/**
+ * Pure rules of the portal sync: who on the team gets credit for an item, and
+ * how an item becomes a TechTrack log record. No DB, no network — unit tested.
+ */
+import type { LogRecord } from "@/lib/types";
+import type { SyncItem, SyncPerson, SyncRole, TeamPerson } from "./types";
+
+/** The TechTrack team type the sync feeds (Software Development). */
+export const SYNC_WORKSPACE = "internal";
+
+/** Portal names as they appear on the Platform dropdown. */
+export const SOURCE_LABELS: Record<string, string> = {
+  crm: "CRM",
+  career: "Career Service",
+  international: "ATLAS International",
+  hr: "HRMS",
+  dashboard: "ATLAS Dashboard",
+  github: "GitHub",
+};
+
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}
+
+/** Case, spaces and punctuation don't distinguish two spellings of a name or login. */
+export function foldName(value: unknown): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Alias lookup: `${source}|${foldedAlias}` or `*|${foldedAlias}` → member email. */
+export type AliasMap = Map<string, string>;
+
+export function aliasKey(source: string, alias: string): string {
+  return `${source}|${foldName(alias)}`;
+}
+
+/** The team member a person a source named is, or null if they're not on the team. */
+export function matchPerson(
+  person: SyncPerson,
+  source: string,
+  team: TeamPerson[],
+  aliases: AliasMap = new Map(),
+): TeamPerson | null {
+  const byEmail = (email: string | null | undefined) => {
+    const e = String(email ?? "").trim().toLowerCase();
+    return e ? (team.find((t) => t.email.toLowerCase() === e) ?? null) : null;
+  };
+  const viaAlias = (alias: string | null | undefined) => {
+    if (!alias || !foldName(alias)) return null;
+    const mail = aliases.get(aliasKey(source, alias)) ?? aliases.get(aliasKey("*", alias));
+    return mail ? byEmail(mail) : null;
+  };
+  const byName = (name: string | null | undefined) => {
+    const f = foldName(name);
+    if (!f) return null;
+    const hits = team.filter((t) => foldName(t.name) === f || foldName(t.email.split("@")[0]) === f);
+    return hits.length === 1 ? hits[0] : null; // never guess between two people
+  };
+  return (
+    byEmail(person.email) ??
+    viaAlias(person.email) ??
+    viaAlias(person.login) ??
+    viaAlias(person.name) ??
+    byName(person.login) ??
+    byName(person.name)
+  );
+}
+
+export interface Credit {
+  member: TeamPerson;
+  roles: Set<SyncRole>;
+  lastAt: Date | null;
+}
+
+/** Every team member who worked the item, with what they did. */
+export function creditsFor(item: SyncItem, team: TeamPerson[], aliases?: AliasMap): Credit[] {
+  const byEmail = new Map<string, Credit>();
+  for (const p of item.people) {
+    const m = matchPerson(p, item.source, team, aliases);
+    if (!m) continue;
+    const key = m.email.toLowerCase();
+    const c = byEmail.get(key) ?? { member: m, roles: new Set<SyncRole>(), lastAt: null };
+    c.roles.add(p.role);
+    if (p.at && (!c.lastAt || p.at > c.lastAt)) c.lastAt = p.at;
+    byEmail.set(key, c);
+  }
+  return [...byEmail.values()];
+}
+
+/**
+ * The one person a KPI record is credited to (a log row has one "Assigned to"):
+ * whoever resolved it, else the assignee, else the latest team member to reply,
+ * else the code author. Everyone else still shows on the Portal Activity page.
+ */
+export function primaryCredit(credits: Credit[]): Credit | null {
+  const order: SyncRole[] = ["resolved", "assignee", "replied", "author"];
+  for (const role of order) {
+    const hits = credits.filter((c) => c.roles.has(role));
+    if (hits.length) {
+      return hits.sort((a, b) => (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0))[0];
+    }
+  }
+  return null;
+}
+
+const WORK_TYPES: Record<string, string> = {
+  new_feature: "Feature",
+  enhancement: "Enhancement",
+  configuration: "Support",
+  data_correction: "Support",
+  data_request: "Support",
+  access: "Support",
+  integration: "Integration / API",
+  maintenance: "Infrastructure / DevOps",
+  query: "Support",
+};
+
+/** A ticket's type key, whatever spelling a portal uses ("BUG_FIX", "Bug Fixing", "bug_fix"). */
+export function typeKey(item: Pick<SyncItem, "itemType">): string {
+  const raw = String(item.itemType ?? "").trim().toLowerCase();
+  if (!raw) return "";
+  if (/bug/.test(raw)) return "bug_fix";
+  if (/feature/.test(raw)) return "new_feature";
+  if (/enhanc|change/.test(raw)) return "enhancement";
+  if (/config|setup/.test(raw)) return "configuration";
+  if (/data.*(correct|clean)/.test(raw)) return "data_correction";
+  if (/report|data/.test(raw)) return "data_request";
+  if (/access|user/.test(raw)) return "access";
+  if (/integrat/.test(raw)) return "integration";
+  if (/perform/.test(raw)) return "performance";
+  if (/mainten/.test(raw)) return "maintenance";
+  if (/secur|compl/.test(raw)) return "security";
+  if (/query|training|question/.test(raw)) return "query";
+  return raw.replace(/[^a-z0-9]+/g, "_");
+}
+
+/**
+ * Which TechTrack log a ticket feeds. Requests to build or change something
+ * are Work Items; everything else a portal user reports (bugs, errors, access,
+ * performance, untyped issues) is a Bug / Incident with an SLA.
+ */
+export function logKeyFor(item: SyncItem): "bugs" | "workItems" | null {
+  if (item.kind !== "ticket") return null;
+  const t = typeKey(item);
+  if (t && WORK_TYPES[t]) return "workItems";
+  if (t === "bug_fix" || t === "performance" || t === "security") return "bugs";
+  if (/feature|enhancement|change request/i.test(String(item.category ?? ""))) return "workItems";
+  return "bugs";
+}
+
+/** Portal priority → TechTrack severity (urgent→P1, high→P2, medium/normal→P3, low→P4). */
+export function severityFor(priority: unknown): string {
+  const p = String(priority ?? "").toLowerCase();
+  if (/urgent|critical|p1/.test(p)) return "P1 - Critical";
+  if (/high|p2/.test(p)) return "P2 - High";
+  if (/low|p4/.test(p)) return "P4 - Low";
+  return "P3 - Medium";
+}
+
+const TZ = "Asia/Kolkata";
+
+function parts(d: Date): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d)) {
+    out[p.type] = p.value;
+  }
+  return out;
+}
+
+/** "YYYY-MM-DDTHH:mm" in IST — the value a datetime field holds. */
+export function istDateTime(d: Date | null | undefined): string | null {
+  if (!d || isNaN(d.getTime())) return null;
+  const p = parts(d);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** "YYYY-MM-DD" in IST — the value a date field holds. */
+export function istDate(d: Date | null | undefined): string | null {
+  const s = istDateTime(d);
+  return s ? s.slice(0, 10) : null;
+}
+
+const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
+
+export function isDone(status: string): boolean {
+  return DONE.has(status);
+}
+
+/** Stable TechTrack record id for an item — re-syncing updates, never duplicates. */
+export function recordIdFor(item: Pick<SyncItem, "source" | "externalId">): string {
+  return `sync:${item.source}:${item.externalId}`.slice(0, 128);
+}
+
+/** Item key for the activity table. */
+export function itemKeyFor(item: Pick<SyncItem, "source" | "kind" | "externalId">): string {
+  return `${item.source}:${item.kind}:${item.externalId}`.slice(0, 160);
+}
+
+/** Fields the sync owns on a record. Anything else (story points, ratings typed by hand) is kept. */
+export const SYNC_OWNED_FIELDS = [
+  "reportedAt",
+  "platform",
+  "severity",
+  "assignedTo",
+  "resolvedAt",
+  "reopened",
+  "remarks",
+  "dateCreated",
+  "workItem",
+  "workType",
+  "completedDate",
+  "reworked",
+  "syncPortal",
+  "syncRef",
+  "syncStatus",
+  "syncUrl",
+] as const;
+
+/** The TechTrack log record for a ticket, credited to `owner`. Null for non-ticket items. */
+export function recordFor(item: SyncItem, owner: string): { logKey: "bugs" | "workItems"; record: LogRecord } | null {
+  const logKey = logKeyFor(item);
+  if (!logKey) return null;
+  const portal = sourceLabel(item.source);
+  const done = isDone(item.status);
+  const reopened = (item.reopenCount ?? 0) > 0 ? "Yes" : "No";
+  const by = [item.requester, item.requesterDept].filter(Boolean).join(", ");
+  const remarks = `[${portal} ${item.ref}] ${item.title}${by ? ` · Raised by ${by}` : ""} · ${item.status.replace(/_/g, " ")}`;
+  const common = {
+    id: recordIdFor(item),
+    source: "sync" as const,
+    platform: portal,
+    assignedTo: owner,
+    remarks: remarks.slice(0, 500),
+    syncPortal: portal,
+    syncRef: item.ref,
+    syncStatus: item.status,
+    syncUrl: item.url ?? null,
+  };
+  if (logKey === "bugs") {
+    return {
+      logKey,
+      record: {
+        ...common,
+        reportedAt: istDateTime(item.createdAt),
+        severity: severityFor(item.priority),
+        resolvedAt: done ? istDateTime(item.resolvedAt ?? item.updatedAt) : null,
+        reopened,
+      },
+    };
+  }
+  const record: LogRecord = {
+    ...common,
+    dateCreated: istDate(item.createdAt),
+    workItem: `${item.ref} — ${item.title}`.slice(0, 300),
+    workType: WORK_TYPES[typeKey(item)] ?? "Support",
+    completedDate: done ? istDate(item.resolvedAt ?? item.updatedAt) : null,
+    reworked: reopened,
+  };
+  if (item.csat && item.csat >= 1 && item.csat <= 5) record.stakeholderRating = item.csat;
+  return { logKey, record };
+}
+
+/** Merge a fresh sync record over what's stored: sync fields win, hand-entered fields stay. */
+export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRecord): LogRecord {
+  if (!stored) return fresh;
+  const out: Record<string, unknown> = { ...stored };
+  for (const k of SYNC_OWNED_FIELDS) out[k] = fresh[k] ?? null;
+  if (fresh.stakeholderRating != null) out.stakeholderRating = fresh.stakeholderRating;
+  out.id = fresh.id;
+  out.source = "sync";
+  return out as LogRecord;
+}

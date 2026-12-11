@@ -1,0 +1,11 @@
+/**
+ * Runs once when the Next.js server starts. Starts the background portal sync
+ * (Software Development work from the other ATLAS portals) on the Node.js
+ * runtime only.
+ */
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { startSyncScheduler } = await import("./lib/sync/scheduler");
+    startSyncScheduler();
+  }
+}

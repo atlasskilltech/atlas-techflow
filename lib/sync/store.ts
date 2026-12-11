@@ -1,0 +1,359 @@
+/**
+ * TechTrack side of the portal sync: team, aliases, sync state, and writing
+ * synced items into TechTrack's own `_techtrack` tables. SERVER-ONLY.
+ * Nothing here touches another project's tables.
+ */
+import type { RowDataPacket } from "mysql2";
+import { ensureSchema, getPool } from "@/lib/db/mysql";
+import { initWorkspace, listRoster, patchConfig } from "@/lib/db/workspace";
+import { resolveConfig } from "@/lib/db/team-types";
+import { emptyState } from "@/lib/seed/seed";
+import type { ConfigState, LogRecord } from "@/lib/types";
+import { uid } from "@/lib/utils";
+import {
+  SOURCE_LABELS,
+  SYNC_WORKSPACE,
+  aliasKey,
+  creditsFor,
+  itemKeyFor,
+  mergeRecord,
+  primaryCredit,
+  recordFor,
+  recordIdFor,
+  type AliasMap,
+} from "./map";
+import type { SyncItem, TeamPerson } from "./types";
+
+function parseJson<T>(value: unknown, fallback: T): T {
+  if (typeof value !== "string" || !value) return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Software Development roster members who have an email (the people the sync credits). */
+export async function listTeam(): Promise<TeamPerson[]> {
+  const roster = await listRoster(SYNC_WORKSPACE);
+  return roster
+    .filter((m) => m.email && m.name)
+    .map((m) => ({ email: String(m.email).trim().toLowerCase(), name: m.name.trim() }));
+}
+
+// ── Aliases ─────────────────────────────────────────────────────────────
+
+export interface Alias {
+  id: string;
+  source: string;
+  alias: string;
+  memberEmail: string;
+}
+
+export async function listAliases(): Promise<Alias[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT identity_id, source, alias, member_email FROM sync_identity_techtrack ORDER BY source, alias",
+  );
+  return rows.map((r) => ({
+    id: String(r.identity_id),
+    source: String(r.source),
+    alias: String(r.alias),
+    memberEmail: String(r.member_email),
+  }));
+}
+
+export function aliasMap(aliases: Alias[]): AliasMap {
+  const map: AliasMap = new Map();
+  for (const a of aliases) map.set(aliasKey(a.source, a.alias), a.memberEmail.toLowerCase());
+  return map;
+}
+
+export async function addAlias(source: string, alias: string, memberEmail: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query(
+    `INSERT INTO sync_identity_techtrack (identity_id, source, alias, member_email) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE member_email = VALUES(member_email)`,
+    [uid("alias"), source || "*", alias.trim(), memberEmail.trim().toLowerCase()],
+  );
+}
+
+export async function deleteAlias(id: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query("DELETE FROM sync_identity_techtrack WHERE identity_id = ?", [id]);
+}
+
+// ── Sync state ──────────────────────────────────────────────────────────
+
+export interface SourceState {
+  source: string;
+  cursor: string | null;
+  lastRunAt: Date | null;
+  lastOkAt: Date | null;
+  lastError: string | null;
+  lastCount: number;
+}
+
+export async function loadStates(): Promise<Map<string, SourceState>> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT source, cursor_value, last_run_at, last_ok_at, last_error, last_count FROM sync_state_techtrack",
+  );
+  const out = new Map<string, SourceState>();
+  for (const r of rows) {
+    out.set(String(r.source), {
+      source: String(r.source),
+      cursor: r.cursor_value ?? null,
+      lastRunAt: r.last_run_at ?? null,
+      lastOkAt: r.last_ok_at ?? null,
+      lastError: r.last_error ?? null,
+      lastCount: Number(r.last_count) || 0,
+    });
+  }
+  return out;
+}
+
+export async function saveState(
+  source: string,
+  patch: { cursor?: string | null; ok?: boolean; error?: string | null; count?: number },
+): Promise<void> {
+  await ensureSchema();
+  const now = new Date();
+  await getPool().query(
+    `INSERT INTO sync_state_techtrack (source, cursor_value, last_run_at, last_ok_at, last_error, last_count)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       cursor_value = IF(? , VALUES(cursor_value), cursor_value),
+       last_run_at = VALUES(last_run_at),
+       last_ok_at = IF(?, VALUES(last_ok_at), last_ok_at),
+       last_error = VALUES(last_error),
+       last_count = VALUES(last_count)`,
+    [
+      source,
+      patch.cursor ?? null,
+      now,
+      patch.ok ? now : null,
+      patch.error ? patch.error.slice(0, 2000) : null,
+      patch.count ?? 0,
+      patch.cursor !== undefined && patch.cursor !== null,
+      Boolean(patch.ok),
+    ],
+  );
+}
+
+/** Forget where every source got to, so the next run re-reads from the start date. */
+export async function resetStates(): Promise<void> {
+  await ensureSchema();
+  await getPool().query("UPDATE sync_state_techtrack SET cursor_value = NULL");
+}
+
+// ── Workspace prep ──────────────────────────────────────────────────────
+
+/** Make sure the Software Development workspace exists and its Platform list names every portal. */
+export async function prepareWorkspace(): Promise<void> {
+  const cfg = await resolveConfig(SYNC_WORKSPACE);
+  if (!cfg) throw new Error("Software Development team type not found");
+  await initWorkspace(cfg.id, emptyState(cfg));
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT config FROM workspaces_techtrack WHERE workspace_id = ?",
+    [cfg.id],
+  );
+  const config = parseJson<ConfigState>(rows[0]?.config, {} as ConfigState);
+  const lists = { ...(config.lists ?? cfg.defaultLists) };
+  const platforms = [...(lists.platform ?? cfg.defaultLists.platform ?? [])];
+  const missing = Object.entries(SOURCE_LABELS)
+    .filter(([id]) => id !== "github")
+    .map(([, label]) => label)
+    .filter((l) => !platforms.includes(l));
+  if (missing.length) {
+    lists.platform = [...platforms, ...missing];
+    await patchConfig(cfg.id, { lists });
+  }
+}
+
+// ── Writing items ───────────────────────────────────────────────────────
+
+export interface WriteResult {
+  items: number;
+  credited: number;
+  records: number;
+}
+
+/**
+ * Write one batch of items. Per item:
+ *  - activity rows: one per team member who worked it (replaced each time)
+ *  - a TechTrack log record (tickets only), credited to the main person;
+ *    removed again if no team member is on the item any more.
+ */
+export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases: AliasMap): Promise<WriteResult> {
+  const result: WriteResult = { items: items.length, credited: 0, records: 0 };
+  if (items.length === 0) return result;
+  await ensureSchema();
+  const pool = getPool();
+
+  // Latest version of each item only (a batch can see the same item twice).
+  const latest = new Map<string, SyncItem>();
+  for (const it of items) latest.set(itemKeyFor(it), it);
+  const list = [...latest.values()];
+
+  const keys = list.map(itemKeyFor);
+  await pool.query("DELETE FROM activity_techtrack WHERE item_key IN (?)", [keys]);
+
+  const recIds = list.filter((i) => i.kind === "ticket").map(recordIdFor);
+  const stored = new Map<string, Record<string, unknown>>();
+  if (recIds.length) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT record_id, data FROM records_techtrack WHERE workspace_id = ? AND record_id IN (?)",
+      [SYNC_WORKSPACE, recIds],
+    );
+    for (const r of rows) stored.set(String(r.record_id), parseJson<Record<string, unknown>>(r.data, {}));
+  }
+
+  const activityRows: unknown[][] = [];
+  for (const item of list) {
+    const credits = creditsFor(item, team, aliases);
+    const key = itemKeyFor(item);
+    if (credits.length) result.credited++;
+    for (const c of credits) {
+      activityRows.push([
+        `${key}|${c.member.email}`.slice(0, 191),
+        key,
+        SYNC_WORKSPACE,
+        item.source,
+        item.kind,
+        item.ref.slice(0, 120),
+        item.title.slice(0, 500),
+        item.itemType?.slice(0, 64) ?? null,
+        item.category?.slice(0, 120) ?? null,
+        item.priority?.slice(0, 32) ?? null,
+        item.status.slice(0, 32),
+        c.member.email,
+        c.member.name,
+        [...c.roles].join(","),
+        item.requester?.slice(0, 255) ?? null,
+        item.url?.slice(0, 600) ?? null,
+        item.createdAt,
+        c.lastAt ?? item.updatedAt,
+        item.resolvedAt ?? null,
+      ]);
+    }
+
+    if (item.kind !== "ticket") continue;
+    const recId = recordIdFor(item);
+    const primary = primaryCredit(credits);
+    const built = primary ? recordFor(item, primary.member.name) : null;
+    const prev = stored.get(recId);
+    if (!built) {
+      if (prev) await pool.query("DELETE FROM records_techtrack WHERE workspace_id = ? AND record_id = ?", [SYNC_WORKSPACE, recId]);
+      continue;
+    }
+    const merged = mergeRecord(prev ?? null, built.record);
+    const { id: _id, source: _source, ...fields } = merged as LogRecord;
+    void _id;
+    void _source;
+    if (prev) {
+      await pool.query(
+        "UPDATE records_techtrack SET log_key = ?, source = 'sync', data = ? WHERE workspace_id = ? AND record_id = ?",
+        [built.logKey, JSON.stringify(fields), SYNC_WORKSPACE, recId],
+      );
+    } else {
+      await pool.query(
+        "INSERT INTO records_techtrack (record_id, workspace_id, log_key, source, data) VALUES (?, ?, ?, 'sync', ?)",
+        [recId, SYNC_WORKSPACE, built.logKey, JSON.stringify(fields)],
+      );
+    }
+    result.records++;
+  }
+
+  if (activityRows.length) {
+    await pool.query(
+      `INSERT INTO activity_techtrack
+         (activity_id, item_key, workspace_id, source, kind, ref, title, item_type, category, priority, status,
+          member_email, member_name, roles, requester, url, event_at, acted_at, resolved_at)
+       VALUES ?`,
+      [activityRows],
+    );
+  }
+  return result;
+}
+
+// ── Reading activity ────────────────────────────────────────────────────
+
+export interface ActivityRow {
+  id: string;
+  itemKey: string;
+  source: string;
+  kind: string;
+  ref: string;
+  title: string;
+  itemType: string | null;
+  category: string | null;
+  priority: string | null;
+  status: string;
+  memberEmail: string;
+  memberName: string;
+  roles: string[];
+  requester: string | null;
+  url: string | null;
+  eventAt: string | null;
+  actedAt: string | null;
+  resolvedAt: string | null;
+}
+
+const iso = (d: unknown) => (d instanceof Date && !isNaN(d.getTime()) ? d.toISOString() : null);
+
+/** Activity of the Software Development team touched between two dates (by created or acted date). */
+export async function listActivity(opts: { from: Date; to: Date; memberEmail?: string | null; limit?: number }): Promise<ActivityRow[]> {
+  await ensureSchema();
+  const params: unknown[] = [SYNC_WORKSPACE, opts.from, opts.to, opts.from, opts.to];
+  let where = "workspace_id = ? AND ((event_at BETWEEN ? AND ?) OR (acted_at BETWEEN ? AND ?))";
+  if (opts.memberEmail) {
+    where += " AND member_email = ?";
+    params.push(opts.memberEmail.toLowerCase());
+  }
+  params.push(Math.min(opts.limit ?? 5000, 20000));
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT activity_id, item_key, source, kind, ref, title, item_type, category, priority, status,
+            member_email, member_name, roles, requester, url, event_at, acted_at, resolved_at
+       FROM activity_techtrack WHERE ${where}
+      ORDER BY COALESCE(acted_at, event_at) DESC LIMIT ?`,
+    params,
+  );
+  return rows.map((r) => ({
+    id: String(r.activity_id),
+    itemKey: String(r.item_key),
+    source: String(r.source),
+    kind: String(r.kind),
+    ref: r.ref ?? "",
+    title: r.title ?? "",
+    itemType: r.item_type ?? null,
+    category: r.category ?? null,
+    priority: r.priority ?? null,
+    status: r.status ?? "",
+    memberEmail: String(r.member_email),
+    memberName: r.member_name ?? "",
+    roles: String(r.roles ?? "").split(",").filter(Boolean),
+    requester: r.requester ?? null,
+    url: r.url ?? null,
+    eventAt: iso(r.event_at),
+    actedAt: iso(r.acted_at),
+    resolvedAt: iso(r.resolved_at),
+  }));
+}
+
+/** Short-lived MySQL named lock so only one server process syncs at a time. */
+export async function withSyncLock<T>(fn: () => Promise<T>): Promise<{ ran: boolean; value?: T }> {
+  await ensureSchema();
+  const conn = await getPool().getConnection();
+  try {
+    const [rows] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK('techtrack_portal_sync', 0) AS ok");
+    if (Number(rows[0]?.ok) !== 1) return { ran: false };
+    try {
+      return { ran: true, value: await fn() };
+    } finally {
+      await conn.query("SELECT RELEASE_LOCK('techtrack_portal_sync')");
+    }
+  } finally {
+    conn.release();
+  }
+}

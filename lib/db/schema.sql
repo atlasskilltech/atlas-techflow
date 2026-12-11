@@ -100,3 +100,56 @@ CREATE TABLE IF NOT EXISTS reviews_techtrack (
   PRIMARY KEY (review_id),
   KEY idx_reviews_ws (workspace_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── Portal sync (Software Development) ─────────────────────────────────
+-- Work the Software Development team did in other ATLAS portals (support
+-- tickets) and on GitHub, pulled READ-ONLY by lib/sync. One row per
+-- (item, team member) — everyone who worked an item is credited here.
+CREATE TABLE IF NOT EXISTS activity_techtrack (
+  activity_id  VARCHAR(191) NOT NULL,
+  item_key     VARCHAR(160) NOT NULL,
+  workspace_id VARCHAR(32)  NOT NULL,
+  source       VARCHAR(32)  NOT NULL,
+  kind         VARCHAR(16)  NOT NULL,
+  ref          VARCHAR(120) NULL,
+  title        VARCHAR(500) NULL,
+  item_type    VARCHAR(64)  NULL,
+  category     VARCHAR(120) NULL,
+  priority     VARCHAR(32)  NULL,
+  status       VARCHAR(32)  NULL,
+  member_email VARCHAR(255) NOT NULL,
+  member_name  VARCHAR(255) NULL,
+  roles        VARCHAR(120) NULL,
+  requester    VARCHAR(255) NULL,
+  url          VARCHAR(600) NULL,
+  event_at     DATETIME     NULL,
+  acted_at     DATETIME     NULL,
+  resolved_at  DATETIME     NULL,
+  synced_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (activity_id),
+  KEY idx_activity_item (item_key),
+  KEY idx_activity_member (workspace_id, member_email, event_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One row per portal / source: where the last sync got to and how it went.
+CREATE TABLE IF NOT EXISTS sync_state_techtrack (
+  source       VARCHAR(32)  NOT NULL,
+  cursor_value VARCHAR(64)  NULL,
+  last_run_at  DATETIME     NULL,
+  last_ok_at   DATETIME     NULL,
+  last_error   TEXT         NULL,
+  last_count   INT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (source)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Extra names a team member appears under in a portal (a GitHub login, a
+-- display name on the Dashboard) → the member's TechTrack email.
+CREATE TABLE IF NOT EXISTS sync_identity_techtrack (
+  identity_id  VARCHAR(128) NOT NULL,
+  source       VARCHAR(32)  NOT NULL DEFAULT '*',
+  alias        VARCHAR(255) NOT NULL,
+  member_email VARCHAR(255) NOT NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (identity_id),
+  UNIQUE KEY uq_identity_alias (source, alias)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4

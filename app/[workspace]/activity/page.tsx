@@ -1,0 +1,528 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ExternalLink, Network, RefreshCw, Trash2 } from "lucide-react";
+import { useWorkspace } from "@/components/providers/workspace-store";
+import { useAuth } from "@/components/providers/auth";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input, Select } from "@/components/ui/field";
+import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
+import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
+import { fmtDate } from "@/lib/utils";
+
+interface Activity {
+  id: string;
+  itemKey: string;
+  source: string;
+  kind: string;
+  ref: string;
+  title: string;
+  itemType: string | null;
+  category: string | null;
+  priority: string | null;
+  status: string;
+  memberEmail: string;
+  memberName: string;
+  roles: string[];
+  requester: string | null;
+  url: string | null;
+  eventAt: string | null;
+  actedAt: string | null;
+  resolvedAt: string | null;
+}
+
+interface SyncStatus {
+  enabled: boolean;
+  intervalMin: number;
+  since: string;
+  running: boolean;
+  sources: {
+    id: string;
+    label: string;
+    configured: boolean;
+    lastRunAt: string | null;
+    lastOkAt: string | null;
+    lastError: string | null;
+    lastCount: number;
+  }[];
+  team: { email: string; name: string }[];
+  aliases: { id: string; source: string; alias: string; memberEmail: string }[];
+}
+
+const PORTALS: Record<string, string> = {
+  crm: "CRM",
+  career: "Career Service",
+  international: "International",
+  hr: "HRMS",
+  dashboard: "ATLAS Dashboard",
+  github: "GitHub",
+};
+
+const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
+
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function ago(iso: string | null): string {
+  if (!iso) return "never";
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return fmtDate(iso);
+}
+
+function statusTone(status: string): "green" | "amber" | "red" | "slate" {
+  if (DONE.has(status)) return "green";
+  if (status === "reopened") return "red";
+  if (status === "in_progress" || status === "open") return "amber";
+  return "slate";
+}
+
+export default function PortalActivityPage() {
+  const { config } = useWorkspace();
+  const { user } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const canSeeSync = user?.role === "Admin" || user?.role === "Manager";
+  const isAdmin = user?.role === "Admin";
+
+  const [from, setFrom] = useState("2026-07-01");
+  const [to, setTo] = useState(todayIso());
+  const [member, setMember] = useState("all");
+  const [portal, setPortal] = useState("all");
+  const [kind, setKind] = useState("all");
+  const [search, setSearch] = useState("");
+  const [rows, setRows] = useState<Activity[] | null>(null);
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+
+  const loadRows = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/workspace/${config.id}/activity?from=${from}&to=${to}`, { cache: "no-store" });
+      const data = await res.json();
+      setRows(Array.isArray(data) ? data : []);
+    } catch {
+      setRows([]);
+    }
+  }, [config.id, from, to]);
+
+  const loadStatus = useCallback(async () => {
+    if (!canSeeSync) return;
+    try {
+      const res = await fetch("/api/sync", { cache: "no-store" });
+      if (res.ok) setStatus(await res.json());
+    } catch {
+      /* status is optional */
+    }
+  }, [canSeeSync]);
+
+  useEffect(() => {
+    // Async data load; setState happens only after the fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadRows();
+  }, [loadRows]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadStatus();
+    const t = setInterval(() => {
+      void loadStatus();
+      void loadRows();
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [loadStatus, loadRows]);
+
+  const members = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of rows ?? []) m.set(r.memberEmail, r.memberName || r.memberEmail);
+    for (const t of status?.team ?? []) m.set(t.email, t.name);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows, status]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (rows ?? []).filter(
+      (r) =>
+        (member === "all" || r.memberEmail === member) &&
+        (portal === "all" || r.source === portal) &&
+        (kind === "all" || r.kind === kind) &&
+        (!q || `${r.ref} ${r.title} ${r.category ?? ""} ${r.requester ?? ""}`.toLowerCase().includes(q)),
+    );
+  }, [rows, member, portal, kind, search]);
+
+  /** Per-member totals for the current filter. */
+  const summary = useMemo(() => {
+    const out = new Map<
+      string,
+      { name: string; tickets: Set<string>; resolved: Set<string>; open: Set<string>; commits: number; prs: number; byPortal: Map<string, number> }
+    >();
+    for (const r of filtered) {
+      const s = out.get(r.memberEmail) ?? {
+        name: r.memberName || r.memberEmail,
+        tickets: new Set<string>(),
+        resolved: new Set<string>(),
+        open: new Set<string>(),
+        commits: 0,
+        prs: 0,
+        byPortal: new Map<string, number>(),
+      };
+      if (r.kind === "ticket") {
+        s.tickets.add(r.itemKey);
+        if (DONE.has(r.status)) s.resolved.add(r.itemKey);
+        else s.open.add(r.itemKey);
+      } else if (r.kind === "commit") s.commits++;
+      else if (r.kind === "pr") s.prs++;
+      s.byPortal.set(r.source, (s.byPortal.get(r.source) ?? 0) + 1);
+      out.set(r.memberEmail, s);
+    }
+    return [...out.entries()].sort((a, b) => b[1].tickets.size + b[1].commits - (a[1].tickets.size + a[1].commits));
+  }, [filtered]);
+
+  /** One row per item, with everyone on the team who worked it. */
+  const items = useMemo(() => {
+    const byItem = new Map<string, { row: Activity; people: { name: string; roles: string[] }[] }>();
+    for (const r of filtered) {
+      const it = byItem.get(r.itemKey) ?? { row: r, people: [] };
+      it.people.push({ name: r.memberName, roles: r.roles });
+      byItem.set(r.itemKey, it);
+    }
+    return [...byItem.values()];
+  }, [filtered]);
+
+  const runNow = async (resync: boolean) => {
+    if (resync) {
+      const ok = await confirm({
+        title: "Re-sync from the start?",
+        message: "Every portal is read again from the start date. Use this after adding a new team member or an alias.",
+        confirmLabel: "Re-sync",
+      });
+      if (!ok) return;
+    }
+    const res = await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: resync ? "resync" : "run" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return toast.error(data.error ?? "Could not start the sync.");
+    if (!data.started) return toast.info(data.reason ?? "A sync is already running.");
+    toast.success("Sync started. New work appears here in a minute or two.");
+    setTimeout(() => {
+      void loadStatus();
+      void loadRows();
+    }, 15_000);
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Portal Activity"
+        description="Work the Software Development team did in the other ATLAS portals (support tickets) and on GitHub, synced automatically and read-only."
+        action={
+          isAdmin ? (
+            <Button onClick={() => runNow(false)}>
+              <RefreshCw className="h-4 w-4" /> Sync now
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <Card className="mb-5">
+        <CardBody className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-muted">
+            From
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="mt-1 h-9" />
+          </label>
+          <label className="text-xs text-muted">
+            To
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="mt-1 h-9" />
+          </label>
+          <Select value={member} onChange={(e) => setMember(e.target.value)} className="h-9 w-auto" aria-label="Team member">
+            <option value="all">All team members</option>
+            {members.map(([email, name]) => (
+              <option key={email} value={email}>
+                {name}
+              </option>
+            ))}
+          </Select>
+          <Select value={portal} onChange={(e) => setPortal(e.target.value)} className="h-9 w-auto" aria-label="Portal">
+            <option value="all">All portals</option>
+            {Object.entries(PORTALS).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          <Select value={kind} onChange={(e) => setKind(e.target.value)} className="h-9 w-auto" aria-label="Type">
+            <option value="all">Tickets & code</option>
+            <option value="ticket">Tickets</option>
+            <option value="commit">Commits</option>
+            <option value="pr">Pull requests</option>
+          </Select>
+          <Input
+            placeholder="Search ticket no, subject…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-56"
+          />
+        </CardBody>
+      </Card>
+
+      <Card className="mb-5">
+        <CardHeader title="By team member" subtitle="A ticket counts for everyone who was assigned to it, replied on it or resolved it." />
+        {rows === null ? (
+          <div className="flex justify-center p-8">
+            <Spinner />
+          </div>
+        ) : summary.length === 0 ? (
+          <EmptyState icon={<Network className="h-6 w-6" />} title="No portal work in this period yet" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs text-muted">
+                  <th className="px-4 py-2 text-left font-medium">Team member</th>
+                  <th className="px-3 py-2 text-right font-medium">Tickets worked</th>
+                  <th className="px-3 py-2 text-right font-medium">Resolved / closed</th>
+                  <th className="px-3 py-2 text-right font-medium">Still open</th>
+                  <th className="px-3 py-2 text-right font-medium">Commits</th>
+                  <th className="px-3 py-2 text-right font-medium">PRs</th>
+                  <th className="px-4 py-2 text-left font-medium">By portal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {summary.map(([email, s]) => (
+                  <tr key={email} className="hover:bg-surface-2">
+                    <td className="px-4 py-2 font-medium text-foreground">
+                      <button className="hover:underline" onClick={() => setMember(email)}>
+                        {s.name}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2 text-right">{s.tickets.size}</td>
+                    <td className="px-3 py-2 text-right text-green">{s.resolved.size}</td>
+                    <td className="px-3 py-2 text-right text-amber">{s.open.size}</td>
+                    <td className="px-3 py-2 text-right">{s.commits}</td>
+                    <td className="px-3 py-2 text-right">{s.prs}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex flex-wrap gap-1">
+                        {[...s.byPortal.entries()].map(([p, n]) => (
+                          <Badge key={p} tone="slate">
+                            {PORTALS[p] ?? p}: {n}
+                          </Badge>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card className="mb-5">
+        <CardHeader title="Work items" subtitle={`${items.length} item${items.length === 1 ? "" : "s"}${items.length > 300 ? " · showing the latest 300" : ""}`} />
+        {items.length === 0 ? (
+          <EmptyState title="Nothing matches these filters" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs text-muted">
+                  <th className="px-4 py-2 text-left font-medium">Portal</th>
+                  <th className="px-3 py-2 text-left font-medium">Ref</th>
+                  <th className="px-3 py-2 text-left font-medium">Title</th>
+                  <th className="px-3 py-2 text-left font-medium">Status</th>
+                  <th className="px-3 py-2 text-left font-medium">Worked by</th>
+                  <th className="px-3 py-2 text-left font-medium">Raised</th>
+                  <th className="px-4 py-2 text-left font-medium">Resolved</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {items.slice(0, 300).map(({ row, people }) => (
+                  <tr key={row.itemKey} className="align-top hover:bg-surface-2">
+                    <td className="px-4 py-2 whitespace-nowrap text-muted">{PORTALS[row.source] ?? row.source}</td>
+                    <td className="px-3 py-2 whitespace-nowrap font-mono text-xs">
+                      {row.url ? (
+                        <a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline">
+                          {row.ref} <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        row.ref
+                      )}
+                    </td>
+                    <td className="max-w-md px-3 py-2">
+                      <p className="text-foreground">{row.title}</p>
+                      <p className="text-[11px] text-muted">
+                        {[row.itemType, row.category, row.priority, row.requester ? `by ${row.requester}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </td>
+                    <td className="px-3 py-2">
+                      <Badge tone={statusTone(row.status)}>{row.status.replace(/_/g, " ")}</Badge>
+                    </td>
+                    <td className="px-3 py-2">
+                      {people.map((p) => (
+                        <p key={p.name} className="whitespace-nowrap text-xs">
+                          <span className="text-foreground">{p.name}</span>{" "}
+                          <span className="text-muted">({p.roles.join(", ")})</span>
+                        </p>
+                      ))}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{fmtDate(row.eventAt)}</td>
+                    <td className="px-4 py-2 whitespace-nowrap text-xs text-muted">{row.resolvedAt ? fmtDate(row.resolvedAt) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {canSeeSync && status && (
+        <SyncPanel status={status} isAdmin={isAdmin} onRun={runNow} onChanged={loadStatus} />
+      )}
+    </div>
+  );
+}
+
+function SyncPanel({
+  status,
+  isAdmin,
+  onRun,
+  onChanged,
+}: {
+  status: SyncStatus;
+  isAdmin: boolean;
+  onRun: (resync: boolean) => void;
+  onChanged: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const [source, setSource] = useState("*");
+  const [alias, setAlias] = useState("");
+  const [email, setEmail] = useState("");
+
+  const post = async (body: Record<string, unknown>) => {
+    const res = await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(data.error ?? "Could not save.");
+      return false;
+    }
+    await onChanged();
+    return true;
+  };
+
+  const nameOf = (mail: string) => status.team.find((t) => t.email === mail)?.name ?? mail;
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card>
+        <CardHeader
+          title="Sync status"
+          subtitle={`${status.enabled ? `Every ${status.intervalMin} min` : "Automatic sync is OFF"} · from ${fmtDate(status.since)} · ${status.team.length} team member${status.team.length === 1 ? "" : "s"}`}
+          action={
+            isAdmin ? (
+              <Button variant="outline" size="sm" onClick={() => onRun(true)}>
+                Re-sync from start
+              </Button>
+            ) : undefined
+          }
+        />
+        <div className="divide-y divide-border">
+          {status.sources.map((s) => (
+            <div key={s.id} className="flex items-start justify-between gap-3 px-4 py-2.5 sm:px-5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">{s.label}</p>
+                {s.lastError ? (
+                  <p className="text-[11px] text-red">{s.lastError}</p>
+                ) : (
+                  <p className="text-[11px] text-muted">
+                    Last sync {ago(s.lastOkAt)}
+                    {s.lastCount ? ` · ${s.lastCount} read` : ""}
+                  </p>
+                )}
+              </div>
+              {!s.configured ? (
+                <Badge tone="slate">Not connected</Badge>
+              ) : s.lastError ? (
+                <Badge tone="red">Error</Badge>
+              ) : s.lastOkAt ? (
+                <Badge tone="green">OK</Badge>
+              ) : (
+                <Badge tone="amber">Waiting</Badge>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Other names & GitHub logins"
+          subtitle="If a team member shows up under a different name in a portal, or commits from a personal GitHub login, link it here."
+        />
+        <CardBody className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Select value={source} onChange={(e) => setSource(e.target.value)} className="h-9 w-auto" aria-label="Portal">
+              <option value="*">Any portal</option>
+              {status.sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+            <Input placeholder="Name or GitHub login" value={alias} onChange={(e) => setAlias(e.target.value)} className="h-9 w-48" />
+            <Select value={email} onChange={(e) => setEmail(e.target.value)} className="h-9 w-auto" aria-label="Team member">
+              <option value="">Team member…</option>
+              {status.team.map((t) => (
+                <option key={t.email} value={t.email}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+            <Button
+              size="sm"
+              className="h-9"
+              onClick={async () => {
+                if (await post({ action: "alias.add", source, alias, email })) {
+                  setAlias("");
+                  toast.success("Linked. Use “Re-sync from start” to credit their past work.");
+                }
+              }}
+            >
+              Link
+            </Button>
+          </div>
+          {status.aliases.length === 0 ? (
+            <p className="text-xs text-muted">No links yet. Team members are matched by their email and name automatically.</p>
+          ) : (
+            <div className="divide-y divide-border rounded-lg border border-border">
+              {status.aliases.map((a) => (
+                <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <span>
+                    <span className="font-mono text-xs">{a.alias}</span>{" "}
+                    <span className="text-muted">({a.source === "*" ? "any portal" : (PORTALS[a.source] ?? a.source)})</span> →{" "}
+                    <span className="text-foreground">{nameOf(a.memberEmail)}</span>
+                  </span>
+                  <Button variant="ghost" size="icon" aria-label="Remove link" onClick={() => post({ action: "alias.delete", id: a.id })}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { githubSource } from "./sources/github";
+import { creditsFor } from "./map";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.SYNC_GITHUB_TOKEN;
+  delete process.env.SYNC_GITHUB_REPOS;
+});
+
+function respond(body: unknown) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+describe("github source", () => {
+  it("is off without a token", () => {
+    const saved = process.env.GITHUB_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    try {
+      expect(githubSource().configured()).toBe(false);
+    } finally {
+      if (saved !== undefined) process.env.GITHUB_TOKEN = saved;
+    }
+  });
+
+  it("reads commits and PRs with GET only and credits personal logins", async () => {
+    process.env.SYNC_GITHUB_TOKEN = "t";
+    process.env.SYNC_GITHUB_REPOS = "uat-crm";
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${url}`);
+        if (url.includes("/commits")) {
+          return respond([
+            {
+              sha: "abc1234def",
+              html_url: "https://github.com/x/uat-crm/commit/abc",
+              commit: { message: "Fix import\n\nbody", author: { name: "SumairaSaifee", email: "s@gmail.com", date: "2026-08-01T10:00:00Z" } },
+              author: { login: "SumairaSaifee" },
+            },
+            {
+              sha: "fff0000aaa",
+              html_url: "u",
+              commit: { message: "Shared account work", author: { name: "ATLAS SkillTech University", email: "tech@x.edu", date: "2026-08-02T10:00:00Z" } },
+              author: { login: "atlasskilltech" },
+            },
+          ]);
+        }
+        return respond([
+          {
+            number: 12,
+            title: "Add report",
+            html_url: "https://github.com/x/uat-crm/pull/12",
+            state: "closed",
+            created_at: "2026-08-03T10:00:00Z",
+            updated_at: "2026-08-04T10:00:00Z",
+            merged_at: "2026-08-04T10:00:00Z",
+            closed_at: "2026-08-04T10:00:00Z",
+            user: { login: "SumairaSaifee" },
+          },
+        ]);
+      }),
+    );
+    const res = await githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"));
+    expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
+    expect(res.items.map((i) => i.kind)).toEqual(["commit", "commit", "pr"]);
+    expect(res.items[2]).toMatchObject({ ref: "uat-crm#12", status: "merged" });
+    const team = [{ email: "sumaira.saifee@x.edu", name: "Sumaira Saifee" }];
+    expect(creditsFor(res.items[0], team)).toHaveLength(1);
+    expect(creditsFor(res.items[1], team)).toHaveLength(0); // shared account isn't anyone on the team
+    expect(res.cursor).toBeTruthy();
+  });
+});

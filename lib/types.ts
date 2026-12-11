@@ -3,7 +3,7 @@
 /** "it" / "internal" for the built-in team types, or a custom team type's id. */
 export type WorkspaceId = string;
 
-export type Source = "claude" | "manual";
+export type Source = "claude" | "manual" | "sync";
 
 /** A single stored value in a log record. */
 export type LogValue = string | number | null;

@@ -107,10 +107,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         break;
       }
 
-      case "record.delete":
+      case "record.delete": {
         if (!can(me.role, "deleteLogs")) return forbidden();
+        const target = await getRecord(id, op.id);
+        if (target?.record.source === "sync") {
+          return json({ error: "This entry is synced from a portal ticket — it updates itself and can't be deleted here." }, 409);
+        }
         await deleteRecord(id, op.id);
         break;
+      }
 
       case "member.add": {
         if (!can(me.role, "editRoster")) return forbidden();
