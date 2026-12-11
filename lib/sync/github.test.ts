@@ -72,3 +72,38 @@ describe("github source", () => {
     expect(res.cursor).toBeTruthy();
   });
 });
+
+describe("listOwnerRepos", () => {
+  it("falls back to the user listing when the owner is a user account (orgs answers 404)", async () => {
+    const { listOwnerRepos } = await import("./sources/github");
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        if (url.includes("/orgs/")) return new Response("{}", { status: 404 });
+        if (url.includes("/user/repos"))
+          return respond([
+            { name: "uat-crm", owner: { login: "atlasskilltech" } },
+            { name: "old", archived: true, owner: { login: "atlasskilltech" } },
+            { name: "someone-else", owner: { login: "other" } },
+          ]);
+        return respond([]);
+      }),
+    );
+    expect(await listOwnerRepos("t", "atlasskilltech")).toEqual(["uat-crm"]);
+    expect(calls.some((c) => c.includes("/users/"))).toBe(false);
+  });
+
+  it("uses the org listing when the owner is an organisation", async () => {
+    const { listOwnerRepos } = await import("./sources/github");
+    vi.stubGlobal("fetch", vi.fn(async () => respond([{ name: "a" }, { name: "b", archived: true }])));
+    expect(await listOwnerRepos("t", "some-org")).toEqual(["a"]);
+  });
+
+  it("does not hide a non-404 error", async () => {
+    const { listOwnerRepos } = await import("./sources/github");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(listOwnerRepos("bad", "atlasskilltech")).rejects.toThrow("GitHub 401");
+  });
+});

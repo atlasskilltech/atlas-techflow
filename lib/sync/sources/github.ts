@@ -29,12 +29,18 @@ function org(): string {
   return (saved.org || process.env.SYNC_GITHUB_ORG || "atlasskilltech").trim();
 }
 
-async function gh<T>(path: string): Promise<T> {
+class GhError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function ghWith<T>(key: string, path: string): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: "GET",
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token()}`,
+      Authorization: `Bearer ${key}`,
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "atlas-techtrack-sync",
     },
@@ -42,14 +48,55 @@ async function gh<T>(path: string): Promise<T> {
   });
   if (!res.ok) {
     const left = res.headers.get("x-ratelimit-remaining");
-    throw new Error(`GitHub ${res.status} on ${path.split("?")[0]}${left === "0" ? " (rate limit reached)" : ""}`);
+    throw new GhError(`GitHub ${res.status} on ${path.split("?")[0]}${left === "0" ? " (rate limit reached)" : ""}`, res.status);
   }
   return (await res.json()) as T;
+}
+
+async function gh<T>(path: string): Promise<T> {
+  return ghWith<T>(token(), path);
+}
+
+/**
+ * Every repository the token can read under `owner`. The owner may be an
+ * ORGANISATION (/orgs/:o/repos) or a USER account — "atlasskilltech" is a user
+ * account, where /orgs answers 404. For a user the authenticated listing is
+ * used (it includes private repos the token can read), keeping only repos the
+ * owner owns. Shared by the sync and the Connections "Test" button.
+ */
+export async function listOwnerRepos(key: string, owner: string, maxPages = 5): Promise<string[]> {
+  const out: string[] = [];
+  const o = encodeURIComponent(owner);
+  try {
+    for (let page = 1; page <= maxPages; page++) {
+      const batch = await ghWith<GhRepo[]>(key, `/orgs/${o}/repos?per_page=100&page=${page}`);
+      out.push(...batch.filter((r) => !r.archived).map((r) => r.name));
+      if (batch.length < 100) break;
+    }
+    return out;
+  } catch (e) {
+    if (!(e instanceof GhError) || e.status !== 404) throw e;
+  }
+  const want = owner.toLowerCase();
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await ghWith<GhRepo[]>(key, `/user/repos?affiliation=owner,organization_member,collaborator&per_page=100&page=${page}`);
+    out.push(...batch.filter((r) => !r.archived && (r.owner?.login ?? "").toLowerCase() === want).map((r) => r.name));
+    if (batch.length < 100) break;
+  }
+  if (out.length) return out;
+  // Token not tied to that account: fall back to its public repos.
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await ghWith<GhRepo[]>(key, `/users/${o}/repos?type=owner&per_page=100&page=${page}`);
+    out.push(...batch.filter((r) => !r.archived).map((r) => r.name));
+    if (batch.length < 100) break;
+  }
+  return out;
 }
 
 interface GhRepo {
   name: string;
   archived?: boolean;
+  owner?: { login?: string };
 }
 interface GhCommit {
   sha: string;
@@ -75,13 +122,7 @@ async function repos(): Promise<string[]> {
     .map((s) => s.trim())
     .filter(Boolean);
   if (listed.length) return listed;
-  const out: string[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const batch = await gh<GhRepo[]>(`/orgs/${org()}/repos?per_page=100&page=${page}`);
-    out.push(...batch.filter((r) => !r.archived).map((r) => r.name));
-    if (batch.length < 100) break;
-  }
-  return out;
+  return listOwnerRepos(token(), org());
 }
 
 async function fetchGithub(cursor: string | null, since: Date): Promise<SourceResult> {

@@ -5,6 +5,7 @@ import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { addAlias, deleteAlias, listAliases, listTeam, loadStates, resetStates } from "@/lib/sync/store";
 import { cleanBaseUrl, deleteConnection, loadConnections, saveConnection, viewOf } from "@/lib/sync/connections";
 import { fetchFeed } from "@/lib/sync/sources/portal-api";
+import { listOwnerRepos } from "@/lib/sync/sources/github";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,11 +115,16 @@ export async function POST(req: NextRequest) {
         if (!key) return json({ ok: false, message: "Enter the API key first." });
         if (source === "github") {
           const org = String(body.baseUrl ?? "").trim() || saved?.baseUrl || "atlasskilltech";
-          const res = await fetch(`https://api.github.com/orgs/${encodeURIComponent(org)}/repos?per_page=1`, {
-            headers: { Authorization: `Bearer ${key}`, Accept: "application/vnd.github+json", "User-Agent": "atlas-techtrack-sync" },
-            signal: AbortSignal.timeout(15_000),
-          });
-          return json(res.ok ? { ok: true, message: "GitHub token works." } : { ok: false, message: `GitHub answered ${res.status}.` });
+          try {
+            const found = await listOwnerRepos(key, org, 1);
+            return json(
+              found.length
+                ? { ok: true, message: `GitHub token works — ${found.length}${found.length >= 100 ? "+" : ""} repos readable under ${org}.` }
+                : { ok: false, message: `The token works but sees no repos under ${org}. Check the token's resource owner and repository access.` },
+            );
+          } catch (e) {
+            return json({ ok: false, message: e instanceof Error ? e.message : "GitHub could not be reached." });
+          }
         }
         const baseUrl = cleanBaseUrl(body.baseUrl ?? saved?.baseUrl ?? "");
         if (!baseUrl) return json({ ok: false, message: "Enter the portal's API address first." });
