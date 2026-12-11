@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import mysql, { type Pool } from "mysql2/promise";
+import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
 
 function num(value: string | undefined, fallback: number): number {
   const n = Number(value);
@@ -71,6 +71,7 @@ export function ensureSchema(): Promise<void> {
       for (const stmt of schemaStatements()) {
         await p.query(stmt);
       }
+      await migrate(p);
     })().catch((err) => {
       // Reset so a later request can retry after a transient DB outage.
       schemaReady = null;
@@ -78,4 +79,14 @@ export function ensureSchema(): Promise<void> {
     });
   }
   return schemaReady;
+}
+
+/** Additive column migrations for tables created by an older schema.sql. */
+async function migrate(p: Pool): Promise<void> {
+  const [rows] = await p.query<RowDataPacket[]>(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users_techtrack' AND COLUMN_NAME = 'picture' LIMIT 1",
+  );
+  if (rows.length === 0) {
+    await p.query("ALTER TABLE users_techtrack ADD COLUMN picture VARCHAR(1024) NULL AFTER manager_id");
+  }
 }

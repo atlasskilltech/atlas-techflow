@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Mail, ShieldAlert, Trash2, UserPlus, Users as UsersIcon } from "lucide-react";
+import { Check, Loader2, Mail, Pencil, ShieldAlert, Trash2, UserPlus, Users as UsersIcon, X } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
+import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import type { Role, User } from "@/lib/auth/types";
 
@@ -19,7 +20,7 @@ const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
 };
 
 export default function UsersPage() {
-  const { user: me } = useAuth();
+  const { user: me, refresh: refreshMe } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -117,6 +118,28 @@ export default function UsersPage() {
       return;
     }
     await load();
+  };
+
+  /** Save an edited name (and, for admins, email). Returns true on success. */
+  const editUser = async (u: User, patch: { name: string; email?: string }): Promise<boolean> => {
+    if (!patch.name.trim()) {
+      toast.error("Name is required.");
+      return false;
+    }
+    const res = await fetch(`/api/users/${u.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      toast.error(d.error || "Could not update user.");
+      return false;
+    }
+    toast.success("User updated.");
+    await load();
+    if (u.id === me?.id) await refreshMe();
+    return true;
   };
 
   const removeUser = async (u: User) => {
@@ -267,6 +290,8 @@ export default function UsersPage() {
           onRole={changeRole}
           onManager={changeManager}
           onDelete={removeUser}
+          onEdit={editUser}
+          meId={me.id}
           managers={managers}
         />
       ) : (
@@ -280,6 +305,8 @@ export default function UsersPage() {
             onRole={changeRole}
             onManager={changeManager}
             onDelete={removeUser}
+          onEdit={editUser}
+          meId={me.id}
             managers={managers}
           />
           {managers.map((m) => (
@@ -295,6 +322,8 @@ export default function UsersPage() {
               onRole={changeRole}
               onManager={changeManager}
               onDelete={removeUser}
+          onEdit={editUser}
+          meId={me.id}
               managers={managers}
             />
           ))}
@@ -308,6 +337,8 @@ export default function UsersPage() {
               onRole={changeRole}
               onManager={changeManager}
               onDelete={removeUser}
+          onEdit={editUser}
+          meId={me.id}
               managers={managers}
             />
           ) : null}
@@ -328,6 +359,8 @@ function TeamList({
   onRole,
   onManager,
   onDelete,
+  onEdit,
+  meId,
 }: {
   title: string;
   subtitle?: string;
@@ -340,7 +373,27 @@ function TeamList({
   onRole: (u: User, role: Role) => void;
   onManager: (u: User, managerId: string) => void;
   onDelete: (u: User) => void;
+  onEdit: (u: User, patch: { name: string; email?: string }) => Promise<boolean>;
+  meId: string;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ name: "", email: "" });
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = (u: User) => {
+    setEditing(u.id);
+    setDraft({ name: u.name, email: u.email });
+  };
+  const save = async (u: User) => {
+    setSaving(true);
+    try {
+      const ok = await onEdit(u, isAdmin ? { name: draft.name.trim(), email: draft.email.trim() } : { name: draft.name.trim() });
+      if (ok) setEditing(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Card>
       <CardHeader
@@ -376,8 +429,46 @@ function TeamList({
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id} className="border-b border-border/60">
-                    <td className="py-2.5 pr-3 font-medium text-foreground">{u.name || "—"}</td>
-                    <td className="py-2.5 pr-3 text-muted">{u.email}</td>
+                    <td className="py-2.5 pr-3 font-medium text-foreground">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={u.name} email={u.email} picture={u.picture} size={30} />
+                        {editing === u.id ? (
+                          <Input
+                            value={draft.name}
+                            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void save(u);
+                              if (e.key === "Escape") setEditing(null);
+                            }}
+                            className="h-8 w-44"
+                            aria-label="Name"
+                            autoFocus
+                          />
+                        ) : (
+                          <span>
+                            {u.name || "—"}
+                            {u.id === meId ? <span className="ml-1.5 text-xs font-normal text-muted">(you)</span> : null}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-muted">
+                      {editing === u.id && isAdmin ? (
+                        <Input
+                          type="email"
+                          value={draft.email}
+                          onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void save(u);
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                          className="h-8 w-64"
+                          aria-label="Email"
+                        />
+                      ) : (
+                        u.email
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3">
                       {isAdmin ? (
                         <Select
@@ -416,9 +507,29 @@ function TeamList({
                       </td>
                     ) : null}
                     <td className="py-2.5 pl-3 text-right">
-                      <Button variant="outline" onClick={() => onDelete(u)} aria-label="Delete user">
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="inline-flex gap-2">
+                        {editing === u.id ? (
+                          <>
+                            <Button onClick={() => void save(u)} disabled={saving} aria-label="Save">
+                              {saving ? <Spinner /> : <Check className="h-4 w-4" />}
+                            </Button>
+                            <Button variant="outline" onClick={() => setEditing(null)} disabled={saving} aria-label="Cancel">
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            {u.id !== meId ? (
+                              <Button variant="outline" onClick={() => onDelete(u)} aria-label="Delete user">
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

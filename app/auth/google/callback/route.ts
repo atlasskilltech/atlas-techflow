@@ -32,10 +32,14 @@ export async function GET(req: NextRequest) {
     const user = await findByEmail(profile.email);
     if (!user) return fail("not_registered");
 
-    // Fill in the name from Google if the admin left it blank.
-    if (!user.name && profile.name) {
-      await updateUser(user.id, { name: profile.name });
-      user.name = profile.name;
+    // Fill in the name from Google if the admin left it blank, and keep the
+    // Google profile photo up to date so it shows as the user's avatar.
+    const patch: { name?: string; picture?: string } = {};
+    if (!user.name && profile.name) patch.name = profile.name;
+    if (profile.picture && profile.picture !== user.picture) patch.picture = profile.picture;
+    if (patch.name || patch.picture) {
+      await updateUser(user.id, patch);
+      Object.assign(user, patch);
     }
 
     await setSessionCookie(user);

@@ -7,6 +7,8 @@ export interface User {
   role: Role;
   /** For a Member (employee): the id of the Manager who owns them. */
   managerId?: string | null;
+  /** Google profile photo URL, saved at each sign-in. */
+  picture?: string | null;
 }
 
 /** Auth is behind this interface so the UI doesn't depend on the identity provider. */

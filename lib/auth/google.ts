@@ -20,6 +20,7 @@ export const STATE_COOKIE = "att_oauth_state";
 export interface GoogleProfile {
   email: string;
   name: string;
+  picture: string;
 }
 
 const clientId = () => clean(process.env.GOOGLE_CLIENT_ID);
@@ -93,6 +94,7 @@ interface IdTokenClaims {
   email?: string;
   email_verified?: boolean | string;
   name?: string;
+  picture?: string;
   hd?: string;
 }
 
@@ -135,5 +137,5 @@ export async function exchangeCode(req: Request, code: string): Promise<GooglePr
   const domain = clean(process.env.GOOGLE_ALLOWED_DOMAIN);
   if (domain && claims.hd !== domain) throw new Error("Account is outside the allowed domain.");
 
-  return { email: claims.email.trim().toLowerCase(), name: claims.name ?? "" };
+  return { email: claims.email.trim().toLowerCase(), name: claims.name ?? "", picture: claims.picture ?? "" };
 }

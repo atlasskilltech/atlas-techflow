@@ -8,6 +8,8 @@ interface AuthApi {
   loading: boolean;
   signIn: () => void;
   signOut: () => Promise<void>;
+  /** Re-read the signed-in user (e.g. after editing your own name). */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthApi>({
@@ -15,6 +17,7 @@ const AuthContext = createContext<AuthApi>({
   loading: true,
   signIn: () => {},
   signOut: async () => {},
+  refresh: async () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -37,7 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, signIn, signOut }}>{children}</AuthContext.Provider>;
+  const refresh = useCallback(async () => {
+    setUser(await authProvider.currentUser());
+  }, []);
+
+  return <AuthContext.Provider value={{ user, loading, signIn, signOut, refresh }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
