@@ -21,6 +21,17 @@ import { CsvImport } from "./csv-import";
 
 const PAGE_SIZE = 15;
 
+function StatusPill({ status, done }: { status: string; done: string[] }) {
+  const tone = done.includes(status)
+    ? "bg-green-soft text-green"
+    : status === "In progress" || status === "In review"
+      ? "bg-info-soft text-info"
+      : status === "On hold"
+        ? "bg-amber-soft text-amber"
+        : "bg-surface-2 text-muted";
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{status}</span>;
+}
+
 function cellText(field: LogDef["fields"][number], v: LogValue | undefined): string {
   if (v === null || v === undefined || v === "") return "";
   if (field.type === "datetime") return fmtDateTime(v);
@@ -48,11 +59,18 @@ export function LogTable({ logKey }: { logKey: string }) {
   const toast = useToast();
 
   const log = config.logs.find((l) => l.key === logKey)!;
-  const records = state.records[logKey] ?? [];
   const canEdit = can(user?.role, "editLogs");
   const canDelete = can(user?.role, "deleteLogs");
   // Employees add and edit only their own entries, and must be on the roster.
   const ownerField = ownerFieldOf(config, logKey);
+  // Employees (Members) only see their own entries; Managers/Admins see the whole team.
+  const onlyMine = !canEdit && !!ownerField;
+  const allRecords = state.records[logKey] ?? [];
+  const records = onlyMine
+    ? myMember
+      ? allRecords.filter((rec) => rec[ownerField] === myMember.name)
+      : []
+    : allRecords;
   const canAdd = canEdit || (can(user?.role, "addOwnEntries") && !!myMember);
   const canEditRow = (rec: LogRecord) =>
     canEdit || (!!myMember && !!ownerField && rec[ownerField] === myMember.name);
@@ -211,6 +229,11 @@ export function LogTable({ logKey }: { logKey: string }) {
           on the Roster page.
         </p>
       )}
+      {onlyMine && myMember && (
+        <p className="mb-3 text-xs text-muted">
+          Showing only your entries ({myMember.name}).
+        </p>
+      )}
 
       <Card className="overflow-hidden">
         {sorted.length === 0 ? (
@@ -253,8 +276,16 @@ export function LogTable({ logKey }: { logKey: string }) {
                         </td>
                       )}
                       {log.fields.map((f) => (
-                        <td key={f.key} className="max-w-[220px] truncate px-3 py-2 text-foreground">
-                          {cellText(f, rec[f.key])}
+                        <td
+                          key={f.key}
+                          className="max-w-[220px] truncate px-3 py-2 text-foreground"
+                          title={f.multiline ? cellText(f, rec[f.key]) : undefined}
+                        >
+                          {f.key === log.statusFlow?.field && rec[f.key] ? (
+                            <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                          ) : (
+                            cellText(f, rec[f.key])
+                          )}
                         </td>
                       ))}
                       {log.derived.map((d) => (
@@ -336,6 +367,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           lists={state.config.lists}
           record={editing}
           lockedOwner={lockedOwner}
+          actor={myMember?.name ?? user?.name ?? undefined}
         />
       )}
       <CsvImport

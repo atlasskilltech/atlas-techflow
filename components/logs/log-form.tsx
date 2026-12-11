@@ -1,15 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { Clock } from "lucide-react";
 import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig, Member } from "@/lib/types";
-import { toDateInput, toDateTimeInput } from "@/lib/utils";
+import { fmtDateTime, toDateInput, toDateTimeInput } from "@/lib/utils";
+import { parseStatusLog, stampStatus } from "@/lib/log/status";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
   if (field.listKey === "members") return roster.map((m) => m.name);
-  if (field.listKey) return lists[field.listKey] ?? [];
+  if (field.listKey) {
+    // Lists added after a team was created fall back to the built-in defaults.
+    const saved = lists[field.listKey];
+    return saved && saved.length ? saved : (config.defaultLists[field.listKey] ?? []);
+  }
   if (field.type === "yesno") return config.defaultLists.yesNo ?? ["Yes", "No"];
   return [];
 }
@@ -29,6 +35,12 @@ function initialForm(log: LogDef, record?: LogRecord, lockedOwner?: string): Rec
     }
     if (lockedOwner && f.listKey === "members") out[f.key] = lockedOwner;
   }
+  if (!record) {
+    // New entry: today's date and the starting status are filled in for you.
+    const dateField = log.fields.find((f) => f.key === log.dateKey);
+    if (dateField?.type === "date" && !out[dateField.key]) out[dateField.key] = toDateInput(new Date());
+    if (log.statusFlow && !out[log.statusFlow.field]) out[log.statusFlow.field] = log.statusFlow.initial;
+  }
   return out;
 }
 
@@ -42,6 +54,7 @@ export function LogEntryForm({
   lists,
   record,
   lockedOwner,
+  actor,
 }: {
   open: boolean;
   onClose: () => void;
@@ -53,6 +66,8 @@ export function LogEntryForm({
   record?: LogRecord;
   /** Employee view: the "Assigned to"-style field is fixed to this name. */
   lockedOwner?: string;
+  /** who is saving: recorded against each status change. */
+  actor?: string;
 }) {
   const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -88,6 +103,7 @@ export function LogEntryForm({
       else if (f.type === "number" || f.type === "rating") values[f.key] = Number(raw);
       else values[f.key] = raw;
     }
+    if (log.statusFlow) Object.assign(values, stampStatus(log.statusFlow, record, values, new Date(), actor));
     onSubmit(values);
   };
 
@@ -111,9 +127,24 @@ export function LogEntryForm({
         {log.fields.map((f) => {
           const opts = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
           return (
-            <Field key={f.key} label={f.label} required={f.required} error={errors[f.key]} help={f.help}>
+            <Field
+              key={f.key}
+              label={f.label}
+              required={f.required}
+              error={errors[f.key]}
+              help={f.help}
+              className={f.multiline ? "sm:col-span-2" : undefined}
+            >
               {(id) =>
-                f.type === "select" || f.type === "yesno" ? (
+                f.multiline ? (
+                  <Textarea
+                    id={id}
+                    rows={4}
+                    value={form[f.key]}
+                    onChange={(e) => set(f.key, e.target.value)}
+                    placeholder="What was done, blockers, links…"
+                  />
+                ) : f.type === "select" || f.type === "yesno" ? (
                   <Select
                     id={id}
                     value={form[f.key]}
@@ -150,6 +181,30 @@ export function LogEntryForm({
           );
         })}
       </div>
+      {log.statusFlow && record ? <StatusTimeline value={record[log.statusFlow.historyKey]} /> : null}
     </Modal>
+  );
+}
+
+/** Read-only list of every status change with its time. */
+function StatusTimeline({ value }: { value: LogValue | undefined }) {
+  const history = parseStatusLog(value);
+  if (history.length === 0) return null;
+  return (
+    <div className="mt-5 rounded-lg border border-border bg-surface-2/40 p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-muted">
+        <Clock className="h-3.5 w-3.5" /> Status history
+      </div>
+      <ol className="space-y-1.5">
+        {history.map((h, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-x-2 text-xs">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+            <span className="font-medium text-foreground">{h.status}</span>
+            <span className="text-muted">{fmtDateTime(h.at)}</span>
+            {h.by ? <span className="text-muted">· {h.by}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

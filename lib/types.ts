@@ -60,6 +60,35 @@ export interface LogField {
   min?: number;
   max?: number;
   help?: string;
+  /** Long text: shown as a full-width multi-line box. */
+  multiline?: boolean;
+  /** App-only field: kept in TechTrack but not written into the Excel workbook template. */
+  appOnly?: boolean;
+}
+
+/**
+ * A status workflow on a log: when `field` changes, the time is stamped
+ * automatically into `historyKey` (JSON list), and into the start / done
+ * fields the first time the status reaches one of their values.
+ */
+export interface StatusFlow {
+  field: string;
+  /** status given to a brand-new entry. */
+  initial: string;
+  historyKey: string;
+  startKey: string;
+  startOn: string[];
+  doneKey: string;
+  doneOn: string[];
+  /** date-only field also filled when the entry is done (drives KPIs). */
+  completedDateKey?: string;
+}
+
+/** One stamped status change. */
+export interface StatusChange {
+  status: string;
+  at: string; // "YYYY-MM-DDTHH:mm" local
+  by?: string;
 }
 
 export interface DerivedField {
@@ -80,6 +109,8 @@ export interface LogDef {
   dateKey: string;
   /** whether records carry a claude/manual source badge. */
   hasSource: boolean;
+  /** optional status workflow with automatic time stamps. */
+  statusFlow?: StatusFlow;
 }
 
 export type KpiUnit = "count" | "ratio" | "rating";
