@@ -182,8 +182,8 @@ export default function TargetsPage() {
           <div className="flex items-start gap-2">
             <TriangleAlert className="mt-0.5 h-4 w-4 text-red" />
             <div>
-              <p className="text-sm font-medium text-foreground">Reset demo data</p>
-              <p className="text-xs text-muted">Restores the example roster, logs, targets and lists for this workspace.</p>
+              <p className="text-sm font-medium text-foreground">Clear all data</p>
+              <p className="text-xs text-muted">Deletes every entry, roster member and review in this workspace and resets targets to defaults. Login users are not affected.</p>
             </div>
           </div>
           <Button
@@ -191,18 +191,18 @@ export default function TargetsPage() {
             disabled={!canReset}
             onClick={async () => {
               const ok = await confirm({
-                title: "Reset demo data?",
-                message: "This replaces all current data in this workspace with the original seed data.",
+                title: "Clear all data in this workspace?",
+                message: "Every log entry, roster member and review here will be permanently deleted. Download an Excel export first if you need a copy.",
                 danger: true,
-                confirmLabel: "Reset",
+                confirmLabel: "Delete everything",
               });
               if (ok) {
                 await resetDemo();
-                toast.success("Demo data reset.");
+                toast.success("Workspace cleared.");
               }
             }}
           >
-            <RotateCcw className="h-4 w-4" /> Reset demo data
+            <RotateCcw className="h-4 w-4" /> Clear all data
           </Button>
         </CardBody>
       </Card>

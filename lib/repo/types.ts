@@ -1,15 +1,16 @@
 /**
  * Data-access interface. Everything the app persists goes through a Repository.
- * The localStorage implementation is swappable for a real database later:
- * only this layer changes (see README → "Swapping in a database").
+ * Writes are single operations (see ./ops), never a whole-workspace overwrite,
+ * so concurrent users can't clobber each other's data.
  */
 import type { WorkspaceId, WorkspaceState } from "@/lib/types";
+import type { WorkspaceOp } from "./ops";
 
 export interface Repository {
   /** Load the full state for a workspace, or null if nothing is stored yet. */
   load(workspace: WorkspaceId): Promise<WorkspaceState | null>;
-  /** Persist the full state for a workspace. */
-  save(workspace: WorkspaceId, state: WorkspaceState): Promise<void>;
-  /** Remove stored state for a workspace (used by "Reset demo data"). */
+  /** Apply one change. Rejects with a readable message if the server refuses it. */
+  apply(workspace: WorkspaceId, op: WorkspaceOp): Promise<void>;
+  /** Remove all stored data for a workspace (Admin "Clear all data"). */
   clear(workspace: WorkspaceId): Promise<void>;
 }

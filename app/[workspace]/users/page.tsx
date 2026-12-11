@@ -26,11 +26,12 @@ export default function UsersPage() {
 
   const [users, setUsers] = useState<User[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ name: string; email: string; role: Role; managerId: string }>({
+  const [form, setForm] = useState<{ name: string; email: string; role: Role; managerId: string; workspace: string }>({
     name: "",
     email: "",
-    role: me?.role === "Admin" ? "Member" : "Member",
+    role: "Member",
     managerId: "",
+    workspace: "it",
   });
 
   const isAdmin = me?.role === "Admin";
@@ -73,9 +74,10 @@ export default function UsersPage() {
           email: form.email.trim(),
           role: isAdmin ? form.role : "Member",
           managerId: isAdmin ? (form.role === "Member" ? form.managerId || null : null) : undefined,
+          workspace: form.workspace || null,
         }),
       });
-      const data = (await res.json()) as { error?: string; emailed?: boolean; emailError?: string };
+      const data = (await res.json()) as { error?: string; emailed?: boolean; emailError?: string; rostered?: boolean };
       if (!res.ok) {
         toast.error(data.error || "Could not create user.");
         return;
@@ -85,7 +87,7 @@ export default function UsersPage() {
       } else {
         toast.info(`User created — they can sign in with Google. (Invite email not sent: ${data.emailError ?? "email not configured"}.)`);
       }
-      setForm({ name: "", email: "", role: "Member", managerId: "" });
+      setForm({ name: "", email: "", role: "Member", managerId: "", workspace: form.workspace });
       await load();
     } finally {
       setBusy(false);
@@ -217,6 +219,19 @@ export default function UsersPage() {
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="jane@atlasuniversity.edu.in"
                 />
+              )}
+            </Field>
+            <Field label="Logs work in">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={form.workspace}
+                  onChange={(e) => setForm({ ...form, workspace: e.target.value })}
+                >
+                  <option value="it">IT Team roster</option>
+                  <option value="internal">Internal Tech roster</option>
+                  <option value="">— Not on a roster —</option>
+                </Select>
               )}
             </Field>
             {isAdmin ? (

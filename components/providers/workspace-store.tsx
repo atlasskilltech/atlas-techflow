@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   ConfigState,
   LogRecord,
@@ -11,14 +19,20 @@ import type {
   WorkspaceConfig,
   WorkspaceState,
 } from "@/lib/types";
-import { repository } from "@/lib/repo";
+import { repository, type WorkspaceOp } from "@/lib/repo";
+import { ownerFieldOf } from "@/lib/repo/ops";
 import { emptyState } from "@/lib/seed/seed";
+import { can } from "@/lib/auth";
 import { uid } from "@/lib/utils";
+import { useAuth } from "@/components/providers/auth";
+import { useToast } from "@/components/ui/toast";
 
 interface Store {
   config: WorkspaceConfig;
   state: WorkspaceState;
   now: Date;
+  /** The roster entry linked to the signed-in user's email (null if not on the roster). */
+  myMember: Member | null;
   addRecord: (logKey: string, rec: Partial<LogRecord>) => LogRecord;
   updateRecord: (logKey: string, id: string, patch: Partial<LogRecord>) => void;
   deleteRecord: (logKey: string, id: string) => void;
@@ -32,20 +46,58 @@ interface Store {
   setTrendFirstMonth: (m: string) => void;
   saveReview: (r: Omit<Review, "id" | "updatedAt"> & { id?: string }) => void;
   getReview: (memberId: string, start: string, end: string) => Review | undefined;
+  /** Admin: delete every entry, roster member and review in this workspace. */
   resetDemo: () => Promise<void>;
+  /** Re-read the workspace from the server (picks up other people's entries). */
+  reload: () => Promise<void>;
 }
 
 const WorkspaceStoreContext = createContext<Store | null>(null);
 
-function LoadingScreen() {
+/** Changes still on their way to the server, per workspace. */
+const pendingOps: Record<string, number> = {};
+
+function LoadingScreen({ error, onRetry }: { error?: string; onRetry?: () => void }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="flex flex-col items-center gap-3">
-        <span className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        <p className="text-sm text-muted">Loading workspace…</p>
+      <div className="flex flex-col items-center gap-3 text-center">
+        {error ? (
+          <>
+            <p className="text-sm text-foreground">{error}</p>
+            <button onClick={onRetry} className="text-sm font-medium text-primary hover:underline">
+              Try again
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            <p className="text-sm text-muted">Loading workspace…</p>
+          </>
+        )}
       </div>
     </div>
   );
+}
+
+/** Period / scorecard / trend pickers are per person, so they live in this browser only. */
+type ViewState = Pick<WorkspaceState, "period" | "scorecard" | "trendFirstMonth">;
+const viewKey = (ws: string) => `atlas-techflow:view:${ws}`;
+
+function readView(ws: string): Partial<ViewState> {
+  try {
+    return JSON.parse(window.localStorage.getItem(viewKey(ws)) ?? "{}") as Partial<ViewState>;
+  } catch {
+    return {};
+  }
+}
+
+function writeView(ws: string, s: WorkspaceState) {
+  try {
+    const v: ViewState = { period: s.period, scorecard: s.scorecard, trendFirstMonth: s.trendFirstMonth };
+    window.localStorage.setItem(viewKey(ws), JSON.stringify(v));
+  } catch {
+    /* storage full / disabled: the pickers just won't be remembered */
+  }
 }
 
 export function WorkspaceStoreProvider({
@@ -55,132 +107,220 @@ export function WorkspaceStoreProvider({
   config: WorkspaceConfig;
   children: ReactNode;
 }) {
+  const { user } = useAuth();
+  const toast = useToast();
   const [state, setState] = useState<WorkspaceState | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [now] = useState(() => new Date());
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const existing = await repository.load(config.id);
-      if (existing) {
-        if (active) setState(existing);
-        return;
-      }
-      const seeded = emptyState(config);
-      await repository.save(config.id, seeded);
-      if (active) setState(seeded);
-    })();
-    return () => {
-      active = false;
+  /** Fetch from the server, keeping this person's own pickers. */
+  const fetchState = useCallback(async (): Promise<WorkspaceState> => {
+    let server = await repository.load(config.id);
+    if (!server) {
+      server = emptyState(config);
+      await repository.apply(config.id, { op: "init", state: server });
+    }
+    const base = emptyState(config);
+    return {
+      ...server,
+      records: { ...base.records, ...server.records },
+      config: { ...base.config, ...server.config },
+      period: server.period?.start ? server.period : base.period,
+      scorecard: server.scorecard ?? base.scorecard,
+      trendFirstMonth: server.trendFirstMonth || base.trendFirstMonth,
+      ...readView(config.id),
     };
   }, [config]);
 
-  const mutate = useCallback(
+  const reload = useCallback(async () => {
+    try {
+      const next = await fetchState();
+      setLoadError("");
+      // Don't overwrite optimistic changes that are still on their way.
+      if (!pendingOps[config.id]) setState(next);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load workspace.");
+    }
+  }, [fetchState, config.id]);
+
+  useEffect(() => {
+    // Initial load; setState runs only after the fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload();
+  }, [reload]);
+
+  // Pick up other people's entries when the tab comes back into focus.
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [reload]);
+
+  /** Apply a change locally right away, then send it; on failure, show why and resync. */
+  const commit = useCallback(
+    (producer: (prev: WorkspaceState) => WorkspaceState, op: WorkspaceOp) => {
+      setState((prev) => (prev ? producer(prev) : prev));
+      pendingOps[config.id] = (pendingOps[config.id] ?? 0) + 1;
+      repository
+        .apply(config.id, op)
+        .catch((err: unknown) => {
+          toast.error(err instanceof Error ? err.message : "Could not save your change.");
+        })
+        .finally(() => {
+          pendingOps[config.id] -= 1;
+          if (!pendingOps[config.id]) void reload();
+        });
+    },
+    [config.id, reload, toast],
+  );
+
+  /** View-only changes (period pickers etc.): local to this browser. */
+  const setView = useCallback(
     (producer: (prev: WorkspaceState) => WorkspaceState) => {
       setState((prev) => {
         if (!prev) return prev;
         const next = producer(prev);
-        void repository.save(config.id, next);
+        writeView(config.id, next);
         return next;
       });
     },
     [config.id],
   );
 
+  const myMember = useMemo(() => {
+    const email = user?.email?.toLowerCase();
+    if (!email || !state) return null;
+    return state.roster.find((m) => (m.email ?? "").toLowerCase() === email) ?? null;
+  }, [state, user?.email]);
+
   const api = useMemo<Store | null>(() => {
     if (!state) return null;
+    const isManager = can(user?.role, "editLogs");
+
+    /** Employees can only log work for themselves. */
+    const asMine = (logKey: string, rec: Partial<LogRecord>): Partial<LogRecord> => {
+      const field = ownerFieldOf(config, logKey);
+      return !isManager && field && myMember ? { ...rec, [field]: myMember.name } : rec;
+    };
 
     const addRecord: Store["addRecord"] = (logKey, rec) => {
-      const created: LogRecord = { id: uid(logKey), source: "manual", ...rec } as LogRecord;
-      mutate((prev) => ({
-        ...prev,
-        records: { ...prev.records, [logKey]: [created, ...(prev.records[logKey] ?? [])] },
-      }));
+      const created = { source: "manual", ...asMine(logKey, rec), id: uid(logKey) } as LogRecord;
+      commit(
+        (prev) => ({ ...prev, records: { ...prev.records, [logKey]: [created, ...(prev.records[logKey] ?? [])] } }),
+        { op: "record.add", logKey, record: created },
+      );
       return created;
     };
 
-    const updateRecord: Store["updateRecord"] = (logKey, id, patch) =>
-      mutate((prev) => ({
-        ...prev,
-        records: {
-          ...prev.records,
-          [logKey]: (prev.records[logKey] ?? []).map((r) => (r.id === id ? { ...r, ...patch } : r)),
-        },
-      }));
+    const updateRecord: Store["updateRecord"] = (logKey, id, patch) => {
+      const clean = asMine(logKey, patch);
+      commit(
+        (prev) => ({
+          ...prev,
+          records: {
+            ...prev.records,
+            [logKey]: (prev.records[logKey] ?? []).map((r) => (r.id === id ? ({ ...r, ...clean } as LogRecord) : r)),
+          },
+        }),
+        { op: "record.update", id, patch: clean },
+      );
+    };
 
     const deleteRecord: Store["deleteRecord"] = (logKey, id) =>
-      mutate((prev) => ({
-        ...prev,
-        records: { ...prev.records, [logKey]: (prev.records[logKey] ?? []).filter((r) => r.id !== id) },
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          records: { ...prev.records, [logKey]: (prev.records[logKey] ?? []).filter((r) => r.id !== id) },
+        }),
+        { op: "record.delete", id },
+      );
 
     const importRecords: Store["importRecords"] = (logKey, recs) => {
-      const created = recs.map((rec) => ({ id: uid(logKey), source: "manual", ...rec }) as LogRecord);
-      mutate((prev) => ({
-        ...prev,
-        records: { ...prev.records, [logKey]: [...created, ...(prev.records[logKey] ?? [])] },
-      }));
+      const created = recs.map((rec) => ({ source: "manual", ...rec, id: uid(logKey) }) as LogRecord);
+      commit(
+        (prev) => ({ ...prev, records: { ...prev.records, [logKey]: [...created, ...(prev.records[logKey] ?? [])] } }),
+        { op: "record.import", logKey, records: created },
+      );
       return created.length;
     };
 
-    const addMember: Store["addMember"] = (m) =>
-      mutate((prev) => ({ ...prev, roster: [...prev.roster, { id: uid("m"), ...m }] }));
+    const addMember: Store["addMember"] = (m) => {
+      const member: Member = { ...m, id: uid("m") };
+      commit((prev) => ({ ...prev, roster: [...prev.roster, member] }), { op: "member.add", member });
+    };
 
     const updateMember: Store["updateMember"] = (id, patch) =>
-      mutate((prev) => ({ ...prev, roster: prev.roster.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
+      commit(
+        (prev) => ({ ...prev, roster: prev.roster.map((m) => (m.id === id ? { ...m, ...patch } : m)) }),
+        { op: "member.update", id, patch },
+      );
 
     const deleteMember: Store["deleteMember"] = (id) =>
-      mutate((prev) => ({ ...prev, roster: prev.roster.filter((m) => m.id !== id) }));
+      commit((prev) => ({ ...prev, roster: prev.roster.filter((m) => m.id !== id) }), { op: "member.delete", id });
 
     const updateConfig: Store["updateConfig"] = (patch) =>
-      mutate((prev) => ({ ...prev, config: { ...prev.config, ...patch } }));
+      commit((prev) => ({ ...prev, config: { ...prev.config, ...patch } }), { op: "config.patch", patch });
 
-    const setPeriod: Store["setPeriod"] = (p) => mutate((prev) => ({ ...prev, period: p }));
+    const setPeriod: Store["setPeriod"] = (p) => setView((prev) => ({ ...prev, period: p }));
 
     const setScorecard: Store["setScorecard"] = (patch) =>
-      mutate((prev) => ({ ...prev, scorecard: { ...prev.scorecard, ...patch } }));
+      setView((prev) => ({ ...prev, scorecard: { ...prev.scorecard, ...patch } }));
 
-    const setTrendFirstMonth: Store["setTrendFirstMonth"] = (m) =>
-      mutate((prev) => ({ ...prev, trendFirstMonth: m }));
+    const setTrendFirstMonth: Store["setTrendFirstMonth"] = (m) => setView((prev) => ({ ...prev, trendFirstMonth: m }));
 
-    const saveReview: Store["saveReview"] = (r) =>
-      mutate((prev) => {
-        const existingIdx = prev.reviews.findIndex(
-          (x) => x.memberId === r.memberId && x.periodStart === r.periodStart && x.periodEnd === r.periodEnd,
-        );
-        const review: Review = {
-          id: r.id ?? (existingIdx >= 0 ? prev.reviews[existingIdx].id : uid("rev")),
-          memberId: r.memberId,
-          periodStart: r.periodStart,
-          periodEnd: r.periodEnd,
-          strengths: r.strengths,
-          improve: r.improve,
-          actions: r.actions,
-          focus: r.focus,
-          comments: r.comments,
-          reviewer: r.reviewer,
-          updatedAt: new Date().toISOString(),
-        };
-        const reviews = [...prev.reviews];
-        if (existingIdx >= 0) reviews[existingIdx] = review;
-        else reviews.push(review);
-        return { ...prev, reviews };
-      });
+    const saveReview: Store["saveReview"] = (r) => {
+      const existing = state.reviews.find(
+        (x) => x.memberId === r.memberId && x.periodStart === r.periodStart && x.periodEnd === r.periodEnd,
+      );
+      const review: Review = {
+        id: r.id ?? existing?.id ?? uid("rev"),
+        memberId: r.memberId,
+        periodStart: r.periodStart,
+        periodEnd: r.periodEnd,
+        strengths: r.strengths,
+        improve: r.improve,
+        actions: r.actions,
+        focus: r.focus,
+        comments: r.comments,
+        reviewer: r.reviewer,
+        updatedAt: new Date().toISOString(),
+      };
+      commit(
+        (prev) => {
+          const reviews = prev.reviews.filter((x) => x.id !== review.id);
+          reviews.push(review);
+          return { ...prev, reviews };
+        },
+        { op: "review.save", review },
+      );
+    };
 
     const getReview: Store["getReview"] = (memberId, start, end) =>
       state.reviews.find((x) => x.memberId === memberId && x.periodStart === start && x.periodEnd === end);
 
     const resetDemo: Store["resetDemo"] = async () => {
-      await repository.clear(config.id);
-      const seeded = emptyState(config);
-      await repository.save(config.id, seeded);
-      setState(seeded);
+      try {
+        await repository.clear(config.id);
+        window.localStorage.removeItem(viewKey(config.id));
+        const fresh = emptyState(config);
+        await repository.apply(config.id, { op: "init", state: fresh });
+        setState(fresh);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not clear the workspace.");
+      }
     };
 
     return {
       config,
       state,
       now,
+      myMember,
       addRecord,
       updateRecord,
       deleteRecord,
@@ -195,10 +335,11 @@ export function WorkspaceStoreProvider({
       saveReview,
       getReview,
       resetDemo,
+      reload,
     };
-  }, [state, config, now, mutate]);
+  }, [state, config, now, myMember, user?.role, commit, setView, toast, reload]);
 
-  if (!api) return <LoadingScreen />;
+  if (!api) return <LoadingScreen error={loadError || undefined} onRetry={() => void reload()} />;
 
   return <WorkspaceStoreContext.Provider value={api}>{children}</WorkspaceStoreContext.Provider>;
 }

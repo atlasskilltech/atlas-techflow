@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link2, Pencil, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
 import type { Member } from "@/lib/types";
+import type { User } from "@/lib/auth/types";
+import { defaultRoleGroup } from "@/lib/repo/ops";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -16,6 +18,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 
 interface FormState {
+  email: string;
   name: string;
   title: string;
   roleGroup: string;
@@ -23,7 +26,7 @@ interface FormState {
   notes: string;
 }
 
-const empty = (roleGroup: string): FormState => ({ name: "", title: "", roleGroup, shiftArea: "", notes: "" });
+const empty = (roleGroup: string): FormState => ({ email: "", name: "", title: "", roleGroup, shiftArea: "", notes: "" });
 
 export default function RosterPage() {
   const { config, state, addMember, updateMember, deleteMember } = useWorkspace();
@@ -37,6 +40,45 @@ export default function RosterPage() {
   const [form, setForm] = useState<FormState>(empty(config.roleGroups[0]));
   const [error, setError] = useState("");
 
+  // Login users (from the Users page) — a roster entry is linked to one by email,
+  // which is how an employee's own entries are credited to them.
+  const [users, setUsers] = useState<User[]>([]);
+  useEffect(() => {
+    if (!canEdit) return;
+    let active = true;
+    fetch("/api/users", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<User[]>) : []))
+      .then((list) => {
+        if (active) setUsers(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canEdit]);
+  const linked = useMemo(
+    () => new Set(state.roster.map((m) => (m.email ?? "").toLowerCase()).filter(Boolean)),
+    [state.roster],
+  );
+  const notOnRoster = users.filter((u) => u.role !== "Admin" && !linked.has(u.email.toLowerCase()));
+
+  const addUsers = (list: User[]) => {
+    const names = new Set(state.roster.map((m) => m.name.trim().toLowerCase()));
+    let added = 0;
+    for (const u of list) {
+      const name = (u.name || u.email.split("@")[0]).trim();
+      const existing = state.roster.find((m) => m.name.trim().toLowerCase() === name.toLowerCase() && !m.email);
+      if (existing) {
+        updateMember(existing.id, { email: u.email }); // link an old entry with the same name
+      } else if (!names.has(name.toLowerCase())) {
+        addMember({ name, email: u.email, title: "", roleGroup: defaultRoleGroup(config) });
+      } else continue;
+      names.add(name.toLowerCase());
+      added += 1;
+    }
+    if (added) toast.success(`${added} user${added === 1 ? "" : "s"} added to the roster.`);
+  };
+
   const openAdd = () => {
     setEditingId(null);
     setForm(empty(config.roleGroups[0]));
@@ -45,7 +87,7 @@ export default function RosterPage() {
   };
   const openEdit = (m: Member) => {
     setEditingId(m.id);
-    setForm({ name: m.name, title: m.title, roleGroup: m.roleGroup, shiftArea: m.shiftArea ?? "", notes: m.notes ?? "" });
+    setForm({ email: m.email ?? "", name: m.name, title: m.title, roleGroup: m.roleGroup, shiftArea: m.shiftArea ?? "", notes: m.notes ?? "" });
     setError("");
     setOpen(true);
   };
@@ -56,6 +98,7 @@ export default function RosterPage() {
       return;
     }
     const payload = {
+      email: form.email || null,
       name: form.name.trim(),
       title: form.title.trim(),
       roleGroup: form.roleGroup,
@@ -99,6 +142,26 @@ export default function RosterPage() {
         }
       />
 
+      {canEdit && notOnRoster.length > 0 && (
+        <Card className="mb-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Users className="mt-0.5 h-5 w-5 shrink-0 text-amber" />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {notOnRoster.length} login user{notOnRoster.length === 1 ? " is" : "s are"} not on this roster
+              </p>
+              <p className="mt-0.5 text-xs text-muted">
+                {notOnRoster.map((u) => u.name || u.email).join(", ")}. They can&rsquo;t log their own work here until
+                they&rsquo;re added.
+              </p>
+            </div>
+          </div>
+          <Button size="sm" onClick={() => addUsers(notOnRoster)}>
+            <UserPlus className="h-4 w-4" /> Add {notOnRoster.length === 1 ? "them" : "all"}
+          </Button>
+        </Card>
+      )}
+
       <Card className="overflow-hidden">
         {state.roster.length === 0 ? (
           <EmptyState icon={<UserPlus className="h-6 w-6" />} title="No members yet" message="Add your first team member." />
@@ -118,7 +181,16 @@ export default function RosterPage() {
               <tbody>
                 {state.roster.map((m) => (
                   <tr key={m.id} className="border-b border-border last:border-0 hover:bg-surface-2/40">
-                    <td className="px-4 py-2.5 font-medium text-foreground">{m.name}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-foreground">{m.name}</div>
+                      {m.email ? (
+                        <div className="mt-0.5 flex items-center gap-1 text-xs text-muted">
+                          <Link2 className="h-3 w-3" /> {m.email}
+                        </div>
+                      ) : (
+                        <div className="mt-0.5 text-xs text-muted">No login linked</div>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-muted">{m.title || "—"}</td>
                     <td className="px-4 py-2.5">
                       <Badge tone="slate">{m.roleGroup}</Badge>
@@ -159,6 +231,32 @@ export default function RosterPage() {
         }
       >
         <div className="space-y-4">
+          {canEdit && (
+            <Field label="Login user" help="Links this member to a sign-in, so they can log their own work.">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={form.email}
+                  onChange={(e) => {
+                    const u = users.find((x) => x.email === e.target.value);
+                    setForm({ ...form, email: e.target.value, name: form.name || u?.name || "" });
+                  }}
+                >
+                  <option value="">— Not linked —</option>
+                  {users
+                    .filter((u) => u.email === form.email || !linked.has(u.email.toLowerCase()))
+                    .map((u) => (
+                      <option key={u.id} value={u.email}>
+                        {u.name ? `${u.name} (${u.email})` : u.email}
+                      </option>
+                    ))}
+                  {form.email && !users.some((u) => u.email === form.email) && (
+                    <option value={form.email}>{form.email}</option>
+                  )}
+                </Select>
+              )}
+            </Field>
+          )}
           <Field label="Team member" required error={error}>
             {(id) => <Input id={id} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
           </Field>

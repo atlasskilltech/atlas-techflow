@@ -1,56 +1,198 @@
 import type { NextRequest } from "next/server";
-import type { WorkspaceState } from "@/lib/types";
-import { clearWorkspace, loadWorkspace, saveWorkspace } from "@/lib/db/workspace";
+import { currentUser } from "@/lib/auth/guard";
+import { can } from "@/lib/auth/permissions";
+import { getWorkspaceConfig } from "@/lib/config";
+import {
+  clearWorkspace,
+  deleteMember,
+  deleteRecord,
+  getMember,
+  getRecord,
+  initWorkspace,
+  insertMember,
+  insertRecords,
+  listRoster,
+  loadWorkspace,
+  memberByEmail,
+  patchConfig,
+  renameInRecords,
+  upsertReview,
+  writeMember,
+  writeRecord,
+} from "@/lib/db/workspace";
+import { ownerFieldOf, ownerFields, type WorkspaceOp } from "@/lib/repo/ops";
+import type { LogRecord, Member } from "@/lib/types";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = new Set(["it", "internal"]);
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const forbidden = (msg = "You don't have permission to do that.") => json({ error: msg }, 403);
 
-function badWorkspace(id: string): Response | null {
-  return ALLOWED.has(id) ? null : Response.json({ error: "Unknown workspace" }, { status: 404 });
-}
-
-/** GET /api/workspace/[id] — returns the stored WorkspaceState, or null if none. */
+/** GET /api/workspace/[id] — the stored WorkspaceState (null if none). Signed-in users only. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const bad = badWorkspace(id);
-  if (bad) return bad;
+  if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
+  const me = await currentUser();
+  if (!me) return json({ error: "Unauthorized" }, 401);
   try {
-    const state = await loadWorkspace(id);
-    return Response.json(state);
+    return json(await loadWorkspace(id));
   } catch (err) {
     console.error(`[workspace:GET:${id}]`, err);
-    return Response.json({ error: "Failed to load workspace" }, { status: 500 });
+    return json({ error: "Failed to load workspace" }, 500);
   }
 }
 
-/** PUT /api/workspace/[id] — persists the full WorkspaceState. */
-export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+/**
+ * POST /api/workspace/[id] — apply ONE change (see WorkspaceOp). Each change
+ * touches only its own row, so people working at the same time never
+ * overwrite each other. Permissions are enforced here, not just in the UI:
+ *   Admin/Manager — everything except clearing the workspace (Admin only)
+ *   Member        — add entries credited to themselves, edit their own entries
+ */
+export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const bad = badWorkspace(id);
-  if (bad) return bad;
+  const config = getWorkspaceConfig(id);
+  if (!config) return json({ error: "Unknown workspace" }, 404);
+  const me = await currentUser();
+  if (!me) return json({ error: "Unauthorized" }, 401);
+
+  let op: WorkspaceOp;
   try {
-    const state = (await req.json()) as WorkspaceState;
-    await saveWorkspace(id, state);
-    return Response.json({ ok: true });
+    op = (await req.json()) as WorkspaceOp;
+  } catch {
+    return json({ error: "Invalid request" }, 400);
+  }
+  const manager = can(me.role, "editLogs");
+
+  try {
+    switch (op.op) {
+      case "init":
+        await initWorkspace(id, op.state);
+        break;
+
+      case "record.add":
+      case "record.import": {
+        const field = ownerFieldOf(config, op.logKey);
+        if (!field) return json({ error: "Unknown log" }, 400);
+        const recs: LogRecord[] = op.op === "record.add" ? [op.record] : op.records;
+        if (op.op === "record.import" && !manager) return forbidden();
+        if (!manager) {
+          const mine = await memberByEmail(id, me.email);
+          if (!mine) return forbidden("You're not on this workspace's roster yet. Ask an admin to add you.");
+          for (const r of recs) r[field] = mine.name; // employees can only log their own work
+        }
+        for (const r of recs) if (!r.source) r.source = "manual";
+        await insertRecords(id, op.logKey, recs);
+        break;
+      }
+
+      case "record.update": {
+        const found = await getRecord(id, op.id);
+        if (!found) return json({ error: "Entry not found" }, 404);
+        const field = ownerFieldOf(config, found.logKey);
+        const next = { ...found.record, ...op.patch, id: found.record.id } as LogRecord;
+        if (!manager) {
+          const mine = await memberByEmail(id, me.email);
+          if (!mine || !field || found.record[field] !== mine.name) {
+            return forbidden("You can only edit your own entries.");
+          }
+          next[field] = mine.name;
+        }
+        await writeRecord(id, next);
+        break;
+      }
+
+      case "record.delete":
+        if (!can(me.role, "deleteLogs")) return forbidden();
+        await deleteRecord(id, op.id);
+        break;
+
+      case "member.add": {
+        if (!can(me.role, "editRoster")) return forbidden();
+        const m = cleanMember(op.member);
+        if (!m.name) return json({ error: "Name is required." }, 400);
+        const clash = await rosterClash(id, m);
+        if (clash) return json({ error: clash }, 409);
+        await insertMember(id, m);
+        break;
+      }
+
+      case "member.update": {
+        if (!can(me.role, "editRoster")) return forbidden();
+        const prev = await getMember(id, op.id);
+        if (!prev) return json({ error: "Member not found" }, 404);
+        const m = cleanMember({ ...prev, ...op.patch, id: prev.id });
+        if (!m.name) return json({ error: "Name is required." }, 400);
+        const clash = await rosterClash(id, m);
+        if (clash) return json({ error: clash }, 409);
+        await writeMember(id, m);
+        // Keep existing entries credited to them after a rename.
+        await renameInRecords(id, ownerFields(config), prev.name, m.name);
+        break;
+      }
+
+      case "member.delete":
+        if (!can(me.role, "editRoster")) return forbidden();
+        await deleteMember(id, op.id);
+        break;
+
+      case "config.patch":
+        if (!can(me.role, "editTargets")) return forbidden();
+        await patchConfig(id, op.patch);
+        break;
+
+      case "review.save":
+        if (!manager) return forbidden();
+        await upsertReview(id, op.review);
+        break;
+
+      default:
+        return json({ error: "Unknown operation" }, 400);
+    }
+    return json({ ok: true });
   } catch (err) {
-    console.error(`[workspace:PUT:${id}]`, err);
-    return Response.json({ error: "Failed to save workspace" }, { status: 500 });
+    console.error(`[workspace:POST:${id}:${(op as { op?: string }).op}]`, err);
+    return json({ error: "Failed to save" }, 500);
   }
 }
 
-/** DELETE /api/workspace/[id] — clears the stored state (used by "Reset demo data"). */
+/** DELETE /api/workspace/[id] — wipe the workspace ("Clear all data"). Admin only. */
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const bad = badWorkspace(id);
-  if (bad) return bad;
+  if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
+  const me = await currentUser();
+  if (!me) return json({ error: "Unauthorized" }, 401);
+  if (!can(me.role, "resetDemo")) return forbidden();
   try {
     await clearWorkspace(id);
-    return Response.json({ ok: true });
+    return json({ ok: true });
   } catch (err) {
     console.error(`[workspace:DELETE:${id}]`, err);
-    return Response.json({ error: "Failed to clear workspace" }, { status: 500 });
+    return json({ error: "Failed to clear workspace" }, 500);
   }
+}
+
+function cleanMember(m: Member): Member {
+  return {
+    id: String(m.id),
+    name: (m.name ?? "").trim(),
+    title: (m.title ?? "").trim(),
+    roleGroup: m.roleGroup ?? "",
+    shiftArea: m.shiftArea?.trim() || undefined,
+    notes: m.notes?.trim() || undefined,
+    email: m.email?.trim().toLowerCase() || null,
+  };
+}
+
+/** Names and linked emails must be unique within a roster (entries are credited by name). */
+async function rosterClash(workspaceId: string, m: Member): Promise<string | null> {
+  const roster = await listRoster(workspaceId);
+  for (const o of roster) {
+    if (o.id === m.id) continue;
+    if (o.name.trim().toLowerCase() === m.name.toLowerCase()) return `${m.name} is already on the roster.`;
+    if (m.email && (o.email ?? "").toLowerCase() === m.email) return `${m.email} is already linked to ${o.name}.`;
+  }
+  return null;
 }

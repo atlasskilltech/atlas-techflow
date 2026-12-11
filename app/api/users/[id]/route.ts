@@ -2,6 +2,24 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { countAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
+import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import { listRoster, renameInRecords, writeMember } from "@/lib/db/workspace";
+import { ownerFields } from "@/lib/repo/ops";
+
+/** Keep roster entries linked to this user in step with their name / email. */
+async function syncRoster(oldEmail: string, patch: UpdateUserInput) {
+  if (patch.name === undefined && patch.email === undefined) return;
+  for (const ws of WORKSPACE_IDS) {
+    const roster = await listRoster(ws);
+    const m = roster.find((x) => (x.email ?? "").toLowerCase() === oldEmail.toLowerCase());
+    if (!m) continue;
+    const name = patch.name && !roster.some((o) => o.id !== m.id && o.name.toLowerCase() === patch.name!.toLowerCase())
+      ? patch.name
+      : m.name;
+    await writeMember(ws, { ...m, name, email: patch.email ?? m.email });
+    await renameInRecords(ws, ownerFields(WORKSPACES[ws]), m.name, name);
+  }
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,11 +59,13 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
       return Response.json({ error: "Cannot change the role of the only admin." }, { status: 400 });
     }
     await updateUser(id, patch);
+    await syncRoster(target.email, patch);
   } else if (me.role === "Manager") {
     if (target.managerId !== me.id) return Response.json({ error: "Forbidden" }, { status: 403 });
     const patch: UpdateUserInput = {};
     if (typeof body.name === "string") patch.name = body.name;
     await updateUser(id, patch);
+    await syncRoster(target.email, patch);
   } else {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }

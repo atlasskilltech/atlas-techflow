@@ -14,7 +14,7 @@ function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], 
   return [];
 }
 
-function initialForm(log: LogDef, record?: LogRecord): Record<string, string> {
+function initialForm(log: LogDef, record?: LogRecord, lockedOwner?: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of log.fields) {
     const v = record?.[f.key];
@@ -27,6 +27,7 @@ function initialForm(log: LogDef, record?: LogRecord): Record<string, string> {
     } else {
       out[f.key] = String(v);
     }
+    if (lockedOwner && f.listKey === "members") out[f.key] = lockedOwner;
   }
   return out;
 }
@@ -40,6 +41,7 @@ export function LogEntryForm({
   roster,
   lists,
   record,
+  lockedOwner,
 }: {
   open: boolean;
   onClose: () => void;
@@ -49,15 +51,17 @@ export function LogEntryForm({
   roster: Member[];
   lists: Record<string, string[]>;
   record?: LogRecord;
+  /** Employee view: the "Assigned to"-style field is fixed to this name. */
+  lockedOwner?: string;
 }) {
-  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record));
+  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // re-init when the record identity changes
   const key = record?.id ?? "new";
   const [formKey, setFormKey] = useState(key);
   if (formKey !== key) {
     setFormKey(key);
-    setForm(initialForm(log, record));
+    setForm(initialForm(log, record, lockedOwner));
     setErrors({});
   }
 
@@ -110,7 +114,12 @@ export function LogEntryForm({
             <Field key={f.key} label={f.label} required={f.required} error={errors[f.key]} help={f.help}>
               {(id) =>
                 f.type === "select" || f.type === "yesno" ? (
-                  <Select id={id} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>
+                  <Select
+                    id={id}
+                    value={form[f.key]}
+                    onChange={(e) => set(f.key, e.target.value)}
+                    disabled={!!lockedOwner && f.listKey === "members"}
+                  >
                     <option value="">—</option>
                     {opts.map((o) => (
                       <option key={o} value={o}>

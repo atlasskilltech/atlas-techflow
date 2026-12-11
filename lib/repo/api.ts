@@ -2,73 +2,48 @@
  * Repository backed by the /api/workspace endpoints (MySQL on the server).
  *
  * Runs in the browser and only uses `fetch` — it never imports the DB driver.
- * Writes are debounced so a burst of edits collapses into one request, and a
- * localStorage fallback keeps the app usable if the API/DB is briefly
- * unreachable.
+ * Changes are sent one at a time, in order (an "add" then "edit" of the same
+ * entry must arrive in that order).
  */
 import type { WorkspaceId, WorkspaceState } from "@/lib/types";
 import type { Repository } from "./types";
+import type { WorkspaceOp } from "./ops";
 
-const SAVE_DEBOUNCE_MS = 400;
+async function errorOf(res: Response, fallback: string): Promise<Error> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  return new Error(body.error || fallback);
+}
 
 export class ApiRepository implements Repository {
-  private pending = new Map<WorkspaceId, { state: WorkspaceState; timer: ReturnType<typeof setTimeout> }>();
-
-  constructor(private readonly fallback?: Repository) {}
+  private queue: Promise<unknown> = Promise.resolve();
 
   private url(ws: WorkspaceId): string {
     return `/api/workspace/${encodeURIComponent(ws)}`;
   }
 
   async load(ws: WorkspaceId): Promise<WorkspaceState | null> {
-    try {
-      const res = await fetch(this.url(ws), { cache: "no-store" });
-      if (!res.ok) throw new Error(`load ${ws} -> HTTP ${res.status}`);
-      return (await res.json()) as WorkspaceState | null;
-    } catch (err) {
-      console.error("[repo] load failed, falling back to local cache:", err);
-      return this.fallback ? this.fallback.load(ws) : null;
-    }
+    const res = await fetch(this.url(ws), { cache: "no-store" });
+    if (!res.ok) throw await errorOf(res, `Could not load workspace (HTTP ${res.status}).`);
+    return (await res.json()) as WorkspaceState | null;
   }
 
-  async save(ws: WorkspaceId, state: WorkspaceState): Promise<void> {
-    // Keep a local cache immediately so nothing is lost if the tab closes.
-    void this.fallback?.save(ws, state);
-
-    const existing = this.pending.get(ws);
-    if (existing) clearTimeout(existing.timer);
-    const timer = setTimeout(() => void this.flush(ws), SAVE_DEBOUNCE_MS);
-    this.pending.set(ws, { state, timer });
-  }
-
-  private async flush(ws: WorkspaceId): Promise<void> {
-    const entry = this.pending.get(ws);
-    if (!entry) return;
-    this.pending.delete(ws);
-    try {
+  apply(ws: WorkspaceId, op: WorkspaceOp): Promise<void> {
+    const run = async () => {
       const res = await fetch(this.url(ws), {
-        method: "PUT",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(entry.state),
+        body: JSON.stringify(op),
       });
-      if (!res.ok) throw new Error(`save ${ws} -> HTTP ${res.status}`);
-    } catch (err) {
-      console.error("[repo] save failed (kept in local cache):", err);
-    }
+      if (!res.ok) throw await errorOf(res, `Could not save (HTTP ${res.status}).`);
+    };
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   async clear(ws: WorkspaceId): Promise<void> {
-    const existing = this.pending.get(ws);
-    if (existing) {
-      clearTimeout(existing.timer);
-      this.pending.delete(ws);
-    }
-    void this.fallback?.clear(ws);
-    try {
-      const res = await fetch(this.url(ws), { method: "DELETE" });
-      if (!res.ok) throw new Error(`clear ${ws} -> HTTP ${res.status}`);
-    } catch (err) {
-      console.error("[repo] clear failed:", err);
-    }
+    await this.queue;
+    const res = await fetch(this.url(ws), { method: "DELETE" });
+    if (!res.ok) throw await errorOf(res, `Could not clear workspace (HTTP ${res.status}).`);
   }
 }

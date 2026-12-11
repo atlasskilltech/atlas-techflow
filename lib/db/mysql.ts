@@ -81,12 +81,19 @@ export function ensureSchema(): Promise<void> {
   return schemaReady;
 }
 
+/** Columns added after the first release; created on tables from an older schema.sql. */
+const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
+  { table: "users_techtrack", column: "picture", ddl: "VARCHAR(1024) NULL AFTER manager_id" },
+  { table: "roster_techtrack", column: "email", ddl: "VARCHAR(255) NULL AFTER notes" },
+];
+
 /** Additive column migrations for tables created by an older schema.sql. */
 async function migrate(p: Pool): Promise<void> {
-  const [rows] = await p.query<RowDataPacket[]>(
-    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users_techtrack' AND COLUMN_NAME = 'picture' LIMIT 1",
-  );
-  if (rows.length === 0) {
-    await p.query("ALTER TABLE users_techtrack ADD COLUMN picture VARCHAR(1024) NULL AFTER manager_id");
+  for (const c of ADDED_COLUMNS) {
+    const [rows] = await p.query<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
+      [c.table, c.column],
+    );
+    if (rows.length === 0) await p.query(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.ddl}`);
   }
 }

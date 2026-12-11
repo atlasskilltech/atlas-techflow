@@ -241,7 +241,7 @@ lib/
   kpi/                       calc, derive, engine, periods, context (+ tests)
   config/                    it, internal, index (KPI + log schemas)
   seed/                      defaults, seed
-  repo/                      types (interface), local (localStorage impl)
+  repo/                      types (interface), api (MySQL via /api/workspace), ops (per-entry changes)
   auth/                      types, test-provider, google, permissions, accounts, index
   log/                       describe, csv
   export/                    excel (ExcelJS pipeline)

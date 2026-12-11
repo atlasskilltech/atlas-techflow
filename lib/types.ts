@@ -15,6 +15,8 @@ export interface Member {
   roleGroup: string;
   shiftArea?: string;
   notes?: string;
+  /** Login email of the user this roster entry belongs to (links Users ↔ Roster). */
+  email?: string | null;
 }
 
 /** A generic log record. Fields beyond id/source are defined per log. */

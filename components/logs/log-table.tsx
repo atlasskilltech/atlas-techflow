@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
+import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 
 const PAGE_SIZE = 15;
@@ -41,7 +42,7 @@ function sortValue(field: LogDef["fields"][number] | undefined, v: LogValue | un
 }
 
 export function LogTable({ logKey }: { logKey: string }) {
-  const { config, state, now, addRecord, updateRecord, deleteRecord, importRecords } = useWorkspace();
+  const { config, state, now, myMember, addRecord, updateRecord, deleteRecord, importRecords } = useWorkspace();
   const { user } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
@@ -50,7 +51,13 @@ export function LogTable({ logKey }: { logKey: string }) {
   const records = state.records[logKey] ?? [];
   const canEdit = can(user?.role, "editLogs");
   const canDelete = can(user?.role, "deleteLogs");
-  const canAdd = can(user?.role, "addOwnEntries") || canEdit;
+  // Employees add and edit only their own entries, and must be on the roster.
+  const ownerField = ownerFieldOf(config, logKey);
+  const canAdd = canEdit || (can(user?.role, "addOwnEntries") && !!myMember);
+  const canEditRow = (rec: LogRecord) =>
+    canEdit || (!!myMember && !!ownerField && rec[ownerField] === myMember.name);
+  const lockedOwner = !canEdit && myMember ? myMember.name : undefined;
+  const showActions = canEdit || canDelete || canAdd;
 
   const env = { slaHours: state.config.slaHours, now, today: today() };
 
@@ -197,6 +204,13 @@ export function LogTable({ logKey }: { logKey: string }) {
         </div>
       </div>
 
+      {!canEdit && !myMember && (
+        <p className="mb-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-foreground">
+          You&rsquo;re not on this workspace&rsquo;s roster yet, so you can&rsquo;t add entries here. Ask an admin to add you
+          on the Roster page.
+        </p>
+      )}
+
       <Card className="overflow-hidden">
         {sorted.length === 0 ? (
           <EmptyState
@@ -223,7 +237,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                       {d.label}
                     </th>
                   ))}
-                  {(canEdit || canDelete) && <th className="px-3 py-2.5 text-right font-medium text-muted">Actions</th>}
+                  {showActions && <th className="px-3 py-2.5 text-right font-medium text-muted">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -255,9 +269,9 @@ export function LogTable({ logKey }: { logKey: string }) {
                           )}
                         </td>
                       ))}
-                      {(canEdit || canDelete) && (
+                      {showActions && (
                         <td className="whitespace-nowrap px-3 py-2 text-right">
-                          {canEdit && (
+                          {canEditRow(rec) && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -320,6 +334,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           roster={state.roster}
           lists={state.config.lists}
           record={editing}
+          lockedOwner={lockedOwner}
         />
       )}
       <CsvImport
