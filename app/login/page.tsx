@@ -53,7 +53,7 @@ function LoginView() {
         <div className="relative z-10 max-w-md">
           <h1 className="text-3xl font-bold leading-tight">One home for every tech team&rsquo;s productivity.</h1>
           <p className="mt-3 text-slate-300">
-            Track the IT Team and the Internal Tech Team against clear, role-based KPIs — tickets, releases, bugs,
+            Track IT Support and Software Development teams against clear, role-based KPIs — tickets, releases, bugs,
             uptime and more — exactly as in the Atlas scorecards.
           </p>
           <ul className="mt-6 space-y-2.5 text-sm text-slate-200">

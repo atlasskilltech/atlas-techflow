@@ -253,7 +253,7 @@ const logs: LogDef[] = [
 
 export const internalConfig: WorkspaceConfig = {
   id: "internal",
-  name: "Internal Tech Team",
+  name: "Software Development",
   tagline: "In-house platforms: delivery, releases, quality, and infrastructure & cloud",
   description:
     "In-house platforms built and run for every department: delivery, releases, quality, and infrastructure & cloud.",

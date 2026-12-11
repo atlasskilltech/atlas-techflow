@@ -71,7 +71,7 @@ function LoadingScreen({ error, onRetry }: { error?: string; onRetry?: () => voi
         ) : (
           <>
             <span className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <p className="text-sm text-muted">Loading workspace…</p>
+            <p className="text-sm text-muted">Loading…</p>
           </>
         )}
       </div>
@@ -139,7 +139,7 @@ export function WorkspaceStoreProvider({
       // Don't overwrite optimistic changes that are still on their way.
       if (!pendingOps[config.id]) setState(next);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not load workspace.");
+      setLoadError(err instanceof Error ? err.message : "Could not load data.");
     }
   }, [fetchState, config.id]);
 
@@ -312,7 +312,7 @@ export function WorkspaceStoreProvider({
         await repository.apply(config.id, { op: "init", state: fresh });
         setState(fresh);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Could not clear the workspace.");
+        toast.error(err instanceof Error ? err.message : "Could not clear the data.");
       }
     };
 

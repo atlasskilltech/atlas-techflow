@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   const name = String(body.name ?? "").trim();
   if (!name) return Response.json({ error: "Team name is required." }, { status: 400 });
   if (!body.workspace || !isWorkspaceId(body.workspace)) {
-    return Response.json({ error: "Choose the team's workspace." }, { status: 400 });
+    return Response.json({ error: "Choose the team type." }, { status: 400 });
   }
   if ((await listTeams()).some((t) => t.name.toLowerCase() === name.toLowerCase())) {
     return Response.json({ error: "A team with this name already exists." }, { status: 409 });

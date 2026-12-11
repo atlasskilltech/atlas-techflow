@@ -158,9 +158,9 @@ export default function UsersPage() {
         <h1 className="text-2xl font-semibold text-foreground">{isAdmin ? "Users & Teams" : "My Team"}</h1>
         <p className="mt-1 text-sm text-muted">
           {isAdmin
-            ? "Create teams, add users and put them in a team. Everyone works in their team's workspace."
+            ? "Create teams, add users and put them in a team. A team's type decides which logs and KPIs its people use."
             : myTeam
-              ? `${myTeam.name} · ${WORKSPACES[myTeam.workspace].name}. Add and manage your team's employees.`
+              ? `${myTeam.name} (${WORKSPACES[myTeam.workspace].name}). Add and manage your team's employees.`
               : "Add and manage the employees on your team."}
         </p>
       </div>
@@ -199,7 +199,7 @@ export default function UsersPage() {
       ) : (
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Admins" subtitle="Admins can open every workspace." />
+            <CardHeader title="Admins" subtitle="Admins can see every team." />
             <CardBody>
               <UserTable users={admins} {...rowProps} showTeam={false} />
             </CardBody>
@@ -240,7 +240,7 @@ export default function UsersPage() {
 
           {unassigned.length > 0 ? (
             <Card>
-              <CardHeader title="Employees without a team" subtitle="Pick a team to give them a workspace." />
+              <CardHeader title="Employees without a team" subtitle="Pick a team so they can log their work." />
               <CardBody>
                 <UserTable users={unassigned} {...rowProps} showTeam />
               </CardBody>
@@ -291,7 +291,7 @@ function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDon
             {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Network team" />}
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Workspace">
+            <Field label="Team type" help="Decides which logs and KPIs the team uses.">
               {(id) => (
                 <Select id={id} value={workspace} onChange={(e) => setWorkspace(e.target.value as Ws)}>
                   {WORKSPACE_IDS.map((w) => (
@@ -416,7 +416,7 @@ function AddUserForm({
             {admin && form.role !== "Admin" ? (
               <Field
                 label={form.role === "Manager" ? "Manager of team" : "Team"}
-                help={chosen ? `Works in ${WORKSPACES[chosen.workspace].name}` : undefined}
+                help={chosen ? `Team type: ${WORKSPACES[chosen.workspace].name}` : undefined}
               >
                 {(id) => (
                   <Select id={id} value={form.teamId} onChange={(e) => setForm({ ...form, teamId: e.target.value })}>
@@ -552,7 +552,7 @@ function TeamCard({
             value={team.workspace}
             onChange={(e) => void onUpdate(team, { workspace: e.target.value as Ws })}
             className="h-9 w-52"
-            aria-label="Team workspace"
+            aria-label="Team type"
           >
             {WORKSPACE_IDS.map((w) => (
               <option key={w} value={w}>

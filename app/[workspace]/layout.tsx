@@ -38,10 +38,10 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   if (!config) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
-        <p className="text-lg font-semibold text-foreground">Workspace not found</p>
-        <p className="text-sm text-muted">&ldquo;{workspace}&rdquo; is not a valid workspace.</p>
+        <p className="text-lg font-semibold text-foreground">Page not found</p>
+        <p className="text-sm text-muted">&ldquo;{workspace}&rdquo; is not a valid team type.</p>
         <Link href="/it/dashboard">
-          <Button>Go to IT Team</Button>
+          <Button>Go to the dashboard</Button>
         </Link>
       </div>
     );

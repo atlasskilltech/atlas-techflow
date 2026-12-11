@@ -256,7 +256,7 @@ const logs: LogDef[] = [
 
 export const itConfig: WorkspaceConfig = {
   id: "it",
-  name: "IT Team",
+  name: "IT Support",
   tagline: "End-user support, hardware & software, network & Wi-Fi, accounts & M365, onboarding and assets",
   description:
     "End-user support, hardware & software, Windows, network & Wi-Fi, accounts & Microsoft 365, onboarding & exits, IT assets and antivirus.",

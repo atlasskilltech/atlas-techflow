@@ -114,7 +114,7 @@ export function LogTable({ logKey }: { logKey: string }) {
   const onDelete = async (rec: LogRecord) => {
     const ok = await confirm({
       title: `Delete ${log.singular}?`,
-      message: "This permanently removes the entry from this workspace.",
+      message: "This permanently removes the entry.",
       danger: true,
       confirmLabel: "Delete",
     });
@@ -206,7 +206,7 @@ export function LogTable({ logKey }: { logKey: string }) {
 
       {!canEdit && !myMember && (
         <p className="mb-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-foreground">
-          You&rsquo;re not on this workspace&rsquo;s roster yet, so you can&rsquo;t add entries here. Ask an admin to add you
+          You&rsquo;re not on the roster yet, so you can&rsquo;t add entries here. Ask an admin to add you
           on the Roster page.
         </p>
       )}

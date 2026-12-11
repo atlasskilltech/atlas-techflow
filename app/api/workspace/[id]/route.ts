@@ -29,7 +29,7 @@ export const dynamic = "force-dynamic";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const forbidden = (msg = "You don't have permission to do that.") => json({ error: msg }, 403);
-const otherWorkspace = () => forbidden("You can only open your own team's workspace.");
+const otherWorkspace = () => forbidden("You can only open your own team's data.");
 
 /** GET /api/workspace/[id] — the stored WorkspaceState (null if none). Signed-in users only. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (op.op === "record.import" && !manager) return forbidden();
         if (!manager) {
           const mine = await memberByEmail(id, me.email);
-          if (!mine) return forbidden("You're not on this workspace's roster yet. Ask an admin to add you.");
+          if (!mine) return forbidden("You're not on the roster yet. Ask an admin to add you.");
           for (const r of recs) r[field] = mine.name; // employees can only log their own work
         }
         for (const r of recs) if (!r.source) r.source = "manual";

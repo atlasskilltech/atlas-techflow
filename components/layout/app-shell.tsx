@@ -72,6 +72,8 @@ function Breadcrumbs({ config }: { config: WorkspaceConfig }) {
 
 export function AppShell({ config, children }: { config: WorkspaceConfig; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  const { user } = useAuth();
+  const isAdmin = user?.role === "Admin";
 
   return (
     <div className="min-h-screen bg-background">
@@ -82,9 +84,11 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
             <Wordmark />
           </Link>
         </div>
-        <div className="px-3 pb-3">
-          <WorkspaceSwitcher current={config.id} />
-        </div>
+        {isAdmin ? (
+          <div className="px-3 pb-3">
+            <WorkspaceSwitcher current={config.id} />
+          </div>
+        ) : null}
         <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-6">
           <NavLinks config={config} />
         </div>
@@ -101,9 +105,11 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="px-3 pb-3">
-              <WorkspaceSwitcher current={config.id} />
-            </div>
+            {isAdmin ? (
+              <div className="px-3 pb-3">
+                <WorkspaceSwitcher current={config.id} />
+              </div>
+            ) : null}
             <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-6">
               <NavLinks config={config} onNavigate={() => setDrawer(false)} />
             </div>

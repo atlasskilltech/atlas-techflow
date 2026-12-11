@@ -13,24 +13,11 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const active = WORKSPACES[current];
-  // Only Admins move between teams; everyone else sees their own workspace, fixed.
+  // Only Admins move between team types (IT Support / Software Development).
   const canSwitch = user?.role === "Admin";
 
-  if (!canSwitch) {
-    return (
-      <div
-        className={cn(
-          "rounded-lg border px-3 py-2 text-sm",
-          onDark ? "border-white/10 bg-white/5" : "border-border bg-surface-2",
-        )}
-      >
-        <span className={cn("block text-[10px] font-medium uppercase tracking-wide", onDark ? "text-slate-400" : "text-muted")}>
-          Workspace
-        </span>
-        <span className={cn("block truncate font-semibold", onDark ? "text-white" : "text-foreground")}>{active.name}</span>
-      </div>
-    );
-  }
+  // Managers and employees only ever see their own team's data: nothing to switch.
+  if (!canSwitch) return null;
 
   return (
     <div className="relative">
@@ -52,7 +39,7 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
               onDark ? "text-slate-400" : "text-muted",
             )}
           >
-            Workspace
+            Viewing
           </span>
           <span className={cn("block truncate font-semibold", onDark ? "text-white" : "text-foreground")}>
             {active.name}

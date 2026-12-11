@@ -83,7 +83,7 @@ export default function ExportPage() {
 
         {isAdmin && (
           <Card>
-            <CardHeader title="Both workspaces" subtitle="IT Team + Internal Tech Team" />
+            <CardHeader title="Both team types" subtitle="IT Support + Software Development" />
             <CardBody className="space-y-4">
               <div className="flex items-center gap-3 rounded-lg bg-surface-2 p-3">
                 <div className="flex -space-x-2">
@@ -92,7 +92,7 @@ export default function ExportPage() {
                 </div>
                 <div className="text-sm">
                   <p className="font-medium text-foreground">Download both</p>
-                  <p className="text-xs text-muted">Generates two files, one per workspace.</p>
+                  <p className="text-xs text-muted">Generates two files, one per team type.</p>
                 </div>
               </div>
               <Button variant="secondary" onClick={downloadBoth} disabled={busy !== null} className="w-full">

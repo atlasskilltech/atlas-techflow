@@ -25,7 +25,7 @@ export default function LogPage() {
   if (!log) {
     return (
       <Card>
-        <div className="p-8 text-center text-sm text-muted">This log does not exist in the {config.name} workspace.</div>
+        <div className="p-8 text-center text-sm text-muted">This log does not exist for {config.name}.</div>
       </Card>
     );
   }

@@ -23,7 +23,7 @@ export class ApiRepository implements Repository {
 
   async load(ws: WorkspaceId): Promise<WorkspaceState | null> {
     const res = await fetch(this.url(ws), { cache: "no-store" });
-    if (!res.ok) throw await errorOf(res, `Could not load workspace (HTTP ${res.status}).`);
+    if (!res.ok) throw await errorOf(res, `Could not load data (HTTP ${res.status}).`);
     return (await res.json()) as WorkspaceState | null;
   }
 
@@ -44,6 +44,6 @@ export class ApiRepository implements Repository {
   async clear(ws: WorkspaceId): Promise<void> {
     await this.queue;
     const res = await fetch(this.url(ws), { method: "DELETE" });
-    if (!res.ok) throw await errorOf(res, `Could not clear workspace (HTTP ${res.status}).`);
+    if (!res.ok) throw await errorOf(res, `Could not clear data (HTTP ${res.status}).`);
   }
 }
