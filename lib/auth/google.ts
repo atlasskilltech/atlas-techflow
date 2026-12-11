@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 export const STATE_COOKIE = "att_oauth_state";
 
 export interface GoogleProfile {
@@ -120,7 +121,7 @@ export async function exchangeCode(req: Request, code: string): Promise<GooglePr
     const body = await res.text().catch(() => "");
     throw new Error(`Google token exchange failed (${res.status}): ${body.slice(0, 200)}`);
   }
-  const data = (await res.json()) as { id_token?: string };
+  const data = (await res.json()) as { id_token?: string; access_token?: string };
   if (!data.id_token) throw new Error("Google did not return an id_token.");
 
   const payload = data.id_token.split(".")[1];
@@ -137,5 +138,21 @@ export async function exchangeCode(req: Request, code: string): Promise<GooglePr
   const domain = clean(process.env.GOOGLE_ALLOWED_DOMAIN);
   if (domain && claims.hd !== domain) throw new Error("Account is outside the allowed domain.");
 
-  return { email: claims.email.trim().toLowerCase(), name: claims.name ?? "", picture: claims.picture ?? "" };
+  // The id_token doesn't always carry the photo; ask the userinfo endpoint then.
+  let picture = claims.picture ?? "";
+  if (!picture && data.access_token) picture = await fetchPicture(data.access_token);
+
+  return { email: claims.email.trim().toLowerCase(), name: claims.name ?? "", picture };
+}
+
+/** The Google profile photo URL via the OpenID userinfo endpoint ("" on any failure). */
+async function fetchPicture(accessToken: string): Promise<string> {
+  try {
+    const res = await fetch(USERINFO_URL, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok) return "";
+    const info = (await res.json()) as { picture?: string };
+    return info.picture ?? "";
+  } catch {
+    return "";
+  }
 }

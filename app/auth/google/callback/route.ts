@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     const patch: { name?: string; picture?: string } = {};
     if (!user.name && profile.name) patch.name = profile.name;
     if (profile.picture && profile.picture !== user.picture) patch.picture = profile.picture;
+    if (!profile.picture) console.warn("[auth:google] no profile photo returned for", profile.email);
     if (patch.name || patch.picture) {
       await updateUser(user.id, patch);
       Object.assign(user, patch);
