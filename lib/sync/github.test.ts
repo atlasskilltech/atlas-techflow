@@ -107,3 +107,28 @@ describe("listOwnerRepos", () => {
     await expect(listOwnerRepos("bad", "atlasskilltech")).rejects.toThrow("GitHub 401");
   });
 });
+
+describe("github source — one bad repo", () => {
+  it("skips an empty repo (409) and still reads the others", async () => {
+    process.env.SYNC_GITHUB_TOKEN = "t";
+    process.env.SYNC_GITHUB_REPOS = "empty-repo,uat-crm";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/empty-repo/")) return new Response("{}", { status: 409 });
+        if (url.includes("/commits"))
+          return respond([{ sha: "abc1234def", html_url: "u", commit: { message: "x", author: { date: "2026-08-01T10:00:00Z" } }, author: null }]);
+        return respond([]);
+      }),
+    );
+    const res = await githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"));
+    expect(res.items.map((i) => i.ref)).toEqual(["uat-crm@abc1234"]);
+  });
+
+  it("still fails the run on a bad token (401)", async () => {
+    process.env.SYNC_GITHUB_TOKEN = "t";
+    process.env.SYNC_GITHUB_REPOS = "uat-crm";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"))).rejects.toThrow("GitHub 401");
+  });
+});

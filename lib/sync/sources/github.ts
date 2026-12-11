@@ -15,6 +15,7 @@ import { toDateOrNull } from "./portal-db";
 
 const API = "https://api.github.com";
 const MAX_PAGES = 10;
+const REPO_CONCURRENCY = 4;
 /** Re-read this far back each run so nothing landing out of order is missed. */
 const OVERLAP_MS = 10 * 60 * 1000;
 
@@ -131,59 +132,78 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
   const from = fromCursor && !isNaN(fromCursor.getTime()) && fromCursor > since ? fromCursor : since;
   const items: SyncItem[] = [];
 
-  for (const repo of await repos()) {
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const commits = await gh<GhCommit[]>(
-        `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}&per_page=100&page=${page}`,
-      );
-      for (const c of commits) {
-        const at = toDateOrNull(c.commit.author?.date);
-        items.push({
-          source: "github",
-          kind: "commit",
-          externalId: `${repo}@${c.sha}`,
-          ref: `${repo}@${c.sha.slice(0, 7)}`,
-          title: (c.commit.message.split("\n")[0] || "").slice(0, 300),
-          itemType: "commit",
-          category: repo,
-          status: "merged",
-          createdAt: at,
-          resolvedAt: at,
-          url: c.html_url,
-          people: [{ login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at }],
-          updatedAt: at,
-        });
+  const readRepo = async (repo: string): Promise<void> => {
+    try {
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const commits = await gh<GhCommit[]>(
+          `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}&per_page=100&page=${page}`,
+        );
+        for (const c of commits) {
+          const at = toDateOrNull(c.commit.author?.date);
+          items.push({
+            source: "github",
+            kind: "commit",
+            externalId: `${repo}@${c.sha}`,
+            ref: `${repo}@${c.sha.slice(0, 7)}`,
+            title: (c.commit.message.split("\n")[0] || "").slice(0, 300),
+            itemType: "commit",
+            category: repo,
+            status: "merged",
+            createdAt: at,
+            resolvedAt: at,
+            url: c.html_url,
+            people: [{ login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at }],
+            updatedAt: at,
+          });
+        }
+        if (commits.length < 100) break;
       }
-      if (commits.length < 100) break;
-    }
 
-    pulls: for (let page = 1; page <= MAX_PAGES; page++) {
-      const pulls = await gh<GhPull[]>(
-        `/repos/${org()}/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`,
-      );
-      for (const p of pulls) {
-        const updated = toDateOrNull(p.updated_at);
-        if (updated && updated < from) break pulls;
-        const created = toDateOrNull(p.created_at);
-        items.push({
-          source: "github",
-          kind: "pr",
-          externalId: `${repo}#${p.number}`,
-          ref: `${repo}#${p.number}`,
-          title: p.title.slice(0, 300),
-          itemType: "pull request",
-          category: repo,
-          status: p.merged_at ? "merged" : p.state === "closed" ? "closed" : "open",
-          createdAt: created,
-          resolvedAt: toDateOrNull(p.merged_at) ?? toDateOrNull(p.closed_at),
-          url: p.html_url,
-          people: [{ login: p.user?.login ?? null, role: "author", at: created }],
-          updatedAt: updated,
-        });
+      pulls: for (let page = 1; page <= MAX_PAGES; page++) {
+        const pulls = await gh<GhPull[]>(
+          `/repos/${org()}/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`,
+        );
+        for (const p of pulls) {
+          const updated = toDateOrNull(p.updated_at);
+          if (updated && updated < from) break pulls;
+          const created = toDateOrNull(p.created_at);
+          items.push({
+            source: "github",
+            kind: "pr",
+            externalId: `${repo}#${p.number}`,
+            ref: `${repo}#${p.number}`,
+            title: p.title.slice(0, 300),
+            itemType: "pull request",
+            category: repo,
+            status: p.merged_at ? "merged" : p.state === "closed" ? "closed" : "open",
+            createdAt: created,
+            resolvedAt: toDateOrNull(p.merged_at) ?? toDateOrNull(p.closed_at),
+            url: p.html_url,
+            people: [{ login: p.user?.login ?? null, role: "author", at: created }],
+            updatedAt: updated,
+          });
+        }
+        if (pulls.length < 100) break;
       }
-      if (pulls.length < 100) break;
+    } catch (e) {
+      // One repo must not stop the rest: an EMPTY repo answers 409 on
+      // /commits, a repo the token cannot see answers 404/403. A bad token
+      // (401) or the rate limit still fails the whole run.
+      if (e instanceof GhError && [403, 404, 409, 451].includes(e.status) && !/rate limit/.test(e.message)) {
+        skipped.push(repo);
+        return;
+      }
+      throw e;
     }
+  };
+
+  const list = await repos();
+  const skipped: string[] = [];
+  // A few repos at a time: 75 repos one by one takes minutes.
+  for (let i = 0; i < list.length; i += REPO_CONCURRENCY) {
+    await Promise.all(list.slice(i, i + REPO_CONCURRENCY).map(readRepo));
   }
+  if (skipped.length) console.warn(`[sync:github] skipped ${skipped.length} repo(s): ${skipped.join(", ")}`);
   return { items, cursor: new Date(startedAt.getTime() - OVERLAP_MS).toISOString(), more: false };
 }
 

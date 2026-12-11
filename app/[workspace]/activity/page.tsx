@@ -450,7 +450,7 @@ function SyncPanel({
       <Card>
         <CardHeader
           title="Sync status"
-          subtitle={`${status.enabled ? `Every ${status.intervalMin} min` : "Automatic sync is OFF"} · from ${fmtDate(status.since)} · ${status.team.length} team member${status.team.length === 1 ? "" : "s"}`}
+          subtitle={`${status.enabled ? `Every ${status.intervalMin} min` : "Automatic sync is OFF"} · from ${fmtDate(status.since)} · ${status.team.length} team member${status.team.length === 1 ? "" : "s"}${status.running ? " · sync running now…" : ""}`}
           action={
             isAdmin ? (
               <Button variant="outline" size="sm" onClick={() => onRun(true)}>
