@@ -21,7 +21,7 @@ function rowToUser(r: RowDataPacket): User {
     role: (r.role ?? "Member") as Role,
     managerId: r.manager_id ?? null,
     picture: r.picture ?? null,
-    workspace: r.workspace === "it" || r.workspace === "internal" ? r.workspace : null,
+    workspace: r.workspace ? String(r.workspace) : null,
     teamId: r.team_id ?? null,
   };
 }
@@ -101,7 +101,7 @@ export interface CreateUserInput {
   name: string;
   role: Role;
   managerId?: string | null;
-  workspace?: "it" | "internal" | null;
+  workspace?: string | null;
   teamId?: string | null;
 }
 
@@ -136,7 +136,7 @@ export interface UpdateUserInput {
   name?: string;
   email?: string;
   picture?: string | null;
-  workspace?: "it" | "internal" | null;
+  workspace?: string | null;
   teamId?: string | null;
   role?: Role;
   managerId?: string | null;

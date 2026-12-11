@@ -124,7 +124,14 @@ export function WorkspaceStoreProvider({
     return {
       ...server,
       records: { ...base.records, ...server.records },
-      config: { ...base.config, ...server.config },
+      // Defaults first, so KPIs / dropdowns added later (Team Type Builder) still have values.
+      config: {
+        ...base.config,
+        ...server.config,
+        targets: { ...base.config.targets, ...server.config?.targets },
+        weights: { ...base.config.weights, ...server.config?.weights },
+        lists: { ...base.config.lists, ...server.config?.lists },
+      },
       period: server.period?.start ? server.period : base.period,
       scorecard: server.scorecard ?? base.scorecard,
       trendFirstMonth: server.trendFirstMonth || base.trendFirstMonth,

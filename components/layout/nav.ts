@@ -1,4 +1,5 @@
 import {
+  Blocks,
   ClipboardList,
   Download,
   Grid3x3,
@@ -54,9 +55,10 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
           ? [{ label: "Users & Teams", href: `${base}/users`, icon: UserCog } as NavItem]
           : []),
         { label: "Team Roster", href: `${base}/roster`, icon: Users },
-        { label: "Claude Projects", href: `${base}/claude`, icon: Sparkles },
+        ...(config.custom ? [] : [{ label: "Claude Projects", href: `${base}/claude`, icon: Sparkles } as NavItem]),
         { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings },
         { label: "Export", href: `${base}/export`, icon: Download },
+        ...(role === "Admin" ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
       ],
     },
   ];

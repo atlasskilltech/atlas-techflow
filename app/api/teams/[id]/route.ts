@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
-import { isWorkspaceId } from "@/lib/config";
+import { typeExists } from "@/lib/db/team-types";
 import { deleteTeam, getTeam, listTeams, renameTeam, setTeamManager, setTeamWorkspace, teamOfManager } from "@/lib/db/teams";
 import { findById } from "@/lib/db/users";
 
@@ -26,7 +26,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     await renameTeam(id, name);
   }
   if (body.workspace !== undefined) {
-    if (!isWorkspaceId(body.workspace)) return Response.json({ error: "Unknown team type." }, { status: 400 });
+    if (!(await typeExists(body.workspace))) return Response.json({ error: "Unknown team type." }, { status: 400 });
     await setTeamWorkspace(id, body.workspace);
   }
   if (body.managerId !== undefined) {

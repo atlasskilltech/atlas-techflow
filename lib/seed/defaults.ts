@@ -67,11 +67,22 @@ function buildTargets(cfg: WorkspaceConfig, table: number[][]): Record<string, K
   return out;
 }
 
+/** Custom team types: the builder's target for everyone, and equal weights. */
+function customTables(cfg: WorkspaceConfig): { targets: number[][]; weights: number[][] } {
+  const cols = cfg.roleGroups.length + 1;
+  const w = cfg.kpis.length ? Math.round((1 / cfg.kpis.length) * 1000) / 1000 : 0;
+  return {
+    targets: cfg.kpis.map((k) => Array(cols).fill(k.defaultTarget ?? 0)),
+    weights: cfg.kpis.map(() => Array(cols).fill(w)),
+  };
+}
+
 export function defaultConfigState(cfg: WorkspaceConfig): ConfigState {
   const isIt = cfg.id === "it";
+  const custom = cfg.custom ? customTables(cfg) : null;
   return {
-    targets: buildTargets(cfg, isIt ? IT_TARGETS : IN_TARGETS),
-    weights: buildTargets(cfg, isIt ? IT_WEIGHTS : IN_WEIGHTS),
+    targets: buildTargets(cfg, custom ? custom.targets : isIt ? IT_TARGETS : IN_TARGETS),
+    weights: buildTargets(cfg, custom ? custom.weights : isIt ? IT_WEIGHTS : IN_WEIGHTS),
     slaHours: { ...cfg.defaultSlaHours },
     ratingThresholds: { excellent: 0.9, good: 0.75, needsImprovement: 0.6 },
     statusThresholds: { green: 0.9, amber: 0.7 },

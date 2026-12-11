@@ -1,15 +1,15 @@
 /**
  * Put a login user on a workspace roster, linked by email. SERVER-ONLY.
  */
-import { getWorkspaceConfig } from "@/lib/config";
 import { defaultRoleGroup } from "@/lib/repo/ops";
 import { emptyState } from "@/lib/seed/seed";
 import { uid } from "@/lib/utils";
 import { initWorkspace, insertMember, listRoster, writeMember } from "./workspace";
+import { resolveConfig } from "./team-types";
 
 /** Returns true if a roster entry was added or linked. */
 export async function addToRoster(workspace: string, user: { name: string; email: string }): Promise<boolean> {
-  const cfg = getWorkspaceConfig(workspace);
+  const cfg = await resolveConfig(workspace);
   if (!cfg) return false;
   await initWorkspace(cfg.id, emptyState(cfg));
   const roster = await listRoster(cfg.id);

@@ -6,6 +6,7 @@
 import { findById, updateUser } from "@/lib/db/users";
 import { memberByEmail } from "@/lib/db/workspace";
 import { ensureTeams } from "@/lib/db/teams";
+import { allConfigs } from "@/lib/db/team-types";
 import { readSession } from "./session";
 import type { User } from "./types";
 
@@ -28,9 +29,9 @@ export async function currentUser(): Promise<User | null> {
  * Workspace for a Manager/Member created before workspaces were assigned:
  * the roster they're on, else their manager's workspace, else IT.
  */
-async function resolveWorkspace(user: User): Promise<"it" | "internal"> {
-  for (const ws of ["it", "internal"] as const) {
-    if (await memberByEmail(ws, user.email)) return ws;
+async function resolveWorkspace(user: User): Promise<string> {
+  for (const { id } of await allConfigs()) {
+    if (await memberByEmail(id, user.email)) return id;
   }
   if (user.managerId) {
     const mgr = await findById(user.managerId);

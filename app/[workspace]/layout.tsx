@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { getWorkspaceConfig } from "@/lib/config";
+import { useTeamTypes } from "@/components/providers/team-types";
 import { useAuth } from "@/components/providers/auth";
 import { WorkspaceStoreProvider } from "@/components/providers/workspace-store";
 import { AppShell } from "@/components/layout/app-shell";
@@ -22,7 +22,8 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, loading } = useAuth();
   const workspace = String(params.workspace);
-  const config = getWorkspaceConfig(workspace);
+  const teamTypes = useTeamTypes();
+  const config = teamTypes.get(workspace);
 
   // Managers and employees only ever see their own team's workspace.
   const home = user && user.role !== "Admin" && user.workspace ? user.workspace : null;
@@ -33,7 +34,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
     else if (wrongWorkspace) router.replace(`/${home}/dashboard`);
   }, [loading, user, router, wrongWorkspace, home]);
 
-  if (wrongWorkspace) return <Splash />;
+  if (wrongWorkspace || (!config && teamTypes.loading)) return <Splash />;
 
   if (!config) {
     return (

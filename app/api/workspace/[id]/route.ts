@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
 import { can } from "@/lib/auth/permissions";
-import { getWorkspaceConfig } from "@/lib/config";
+import { resolveConfig } from "@/lib/db/team-types";
 import {
   clearWorkspace,
   deleteMember,
@@ -34,7 +34,7 @@ const otherWorkspace = () => forbidden("You can only open your own team's data."
 /** GET /api/workspace/[id] — the stored WorkspaceState (null if none). Signed-in users only. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
+  if (!(await resolveConfig(id))) return json({ error: "Unknown team type" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (!canOpenWorkspace(me, id)) return otherWorkspace();
@@ -55,8 +55,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const config = getWorkspaceConfig(id);
-  if (!config) return json({ error: "Unknown workspace" }, 404);
+  const config = await resolveConfig(id);
+  if (!config) return json({ error: "Unknown team type" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (!canOpenWorkspace(me, id)) return otherWorkspace();
@@ -164,7 +164,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 /** DELETE /api/workspace/[id] — wipe the workspace ("Clear all data"). Admin only. */
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  if (!getWorkspaceConfig(id)) return json({ error: "Unknown workspace" }, 404);
+  if (!(await resolveConfig(id))) return json({ error: "Unknown team type" }, 404);
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (!canOpenWorkspace(me, id)) return otherWorkspace();

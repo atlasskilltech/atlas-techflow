@@ -1,6 +1,7 @@
 /* Shared domain types for ATLAS TechFlow. */
 
-export type WorkspaceId = "it" | "internal";
+/** "it" / "internal" for the built-in team types, or a custom team type's id. */
+export type WorkspaceId = string;
 
 export type Source = "claude" | "manual";
 
@@ -105,6 +106,8 @@ export interface KpiDef {
   measure: string;
   /** true for count KPIs: blank when the period starts in the future. */
   isCount?: boolean;
+  /** Custom team types: the target the admin set in the builder. */
+  defaultTarget?: number;
   /** compute the raw actual value, or null when there is no data. */
   actual: (ctx: KpiContext) => number | null;
   /** classify a log record as a "red row" for this KPI's log (optional). */
@@ -133,6 +136,8 @@ export interface WorkspaceConfig {
   /** which logs feed the "projects" (source-aware) views. */
   projectLogKey: string;
   rosterHasShift: boolean;
+  /** True for team types made in the Team Type Builder (not code-defined). */
+  custom?: boolean;
 }
 
 /** Per-KPI targets/weights, whole-team plus by role group. */

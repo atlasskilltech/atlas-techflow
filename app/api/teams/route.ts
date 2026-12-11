@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
-import { isWorkspaceId } from "@/lib/config";
+import { typeExists } from "@/lib/db/team-types";
 import { createTeam, listTeams, teamOfManager } from "@/lib/db/teams";
 import { findById } from "@/lib/db/users";
 
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   const body = (await req.json()) as { name?: string; workspace?: string; managerId?: string | null };
   const name = String(body.name ?? "").trim();
   if (!name) return Response.json({ error: "Team name is required." }, { status: 400 });
-  if (!body.workspace || !isWorkspaceId(body.workspace)) {
+  if (!body.workspace || !(await typeExists(body.workspace))) {
     return Response.json({ error: "Choose the team type." }, { status: 400 });
   }
   if ((await listTeams()).some((t) => t.name.toLowerCase() === name.toLowerCase())) {

@@ -33,6 +33,14 @@ export function contextMetrics({ config, state, member, start, end, today, now }
   const slaHours = state.config.slaHours;
   const int = (n: number) => `${round(n, 0)}`;
 
+  if (config.custom) {
+    // Team Type Builder: entries logged per log (fixed "date" and "by" fields)
+    return config.logs.map((log) => ({
+      label: `${log.label} entries`,
+      display: int(count(r[log.key] ?? [], (x) => inPeriod(x.date, start, end) && ownedBy(x, "by", member))),
+    }));
+  }
+
   if (config.id === "it") {
     const tickets = r.tickets ?? [];
     const onboarding = r.onboarding ?? [];

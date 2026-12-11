@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronsUpDown } from "lucide-react";
-import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
 import type { WorkspaceId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth";
+import { useTeamTypes } from "@/components/providers/team-types";
 
 export function WorkspaceSwitcher({ current, onDark = false }: { current: WorkspaceId; onDark?: boolean }) {
   const router = useRouter();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  const active = WORKSPACES[current];
+  const { configs, get } = useTeamTypes();
+  const active = get(current) ?? configs[0];
   // Only Admins move between team types (IT Support / Software Development).
   const canSwitch = user?.role === "Admin";
 
@@ -54,7 +55,7 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
             className="animate-in absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-border bg-surface shadow-lg"
             role="listbox"
           >
-            {WORKSPACE_IDS.map((id) => (
+            {configs.map(({ id, name, tagline }) => (
               <li key={id}>
                 <button
                   role="option"
@@ -69,8 +70,8 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
                   )}
                 >
                   <span>
-                    <span className="block font-medium text-foreground">{WORKSPACES[id].name}</span>
-                    <span className="block text-[11px] text-muted">{WORKSPACES[id].tagline}</span>
+                    <span className="block font-medium text-foreground">{name}</span>
+                    <span className="block text-[11px] text-muted">{tagline}</span>
                   </span>
                   {id === current && <Check className="h-4 w-4 shrink-0 text-primary" />}
                 </button>

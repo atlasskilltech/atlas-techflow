@@ -22,7 +22,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
-import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import { useTeamTypes } from "@/components/providers/team-types";
 import type { Role, Team, User } from "@/lib/auth/types";
 
 const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
@@ -31,7 +31,13 @@ const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
   Member: "slate",
 };
 
-type Ws = "it" | "internal";
+type Ws = string;
+
+/** Team type name for an id. */
+function useTypeName(): (id: string) => string {
+  const { get } = useTeamTypes();
+  return (id) => get(id)?.name ?? "Unknown type";
+}
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const res = await fetch(url, {
@@ -44,6 +50,7 @@ async function send(url: string, method: string, body?: unknown): Promise<{ ok: 
 }
 
 export default function UsersPage() {
+  const typeName = useTypeName();
   const { user: me, refresh: refreshMe } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
@@ -160,7 +167,7 @@ export default function UsersPage() {
           {isAdmin
             ? "Create teams, add users and put them in a team. A team's type decides which logs and KPIs its people use."
             : myTeam
-              ? `${myTeam.name} (${WORKSPACES[myTeam.workspace].name}). Add and manage your team's employees.`
+              ? `${myTeam.name} (${typeName(myTeam.workspace)}). Add and manage your team's employees.`
               : "Add and manage the employees on your team."}
         </p>
       </div>
@@ -183,7 +190,7 @@ export default function UsersPage() {
           <Card>
             <CardHeader
               title={myTeam.name}
-              subtitle={WORKSPACES[myTeam.workspace].name}
+              subtitle={typeName(myTeam.workspace)}
             />
             <CardBody>
               <UserTable users={all} {...rowProps} showTeam={false} />
@@ -254,6 +261,7 @@ export default function UsersPage() {
 
 
 function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDone: () => Promise<void> }) {
+  const { configs } = useTeamTypes();
   const toast = useToast();
   const [name, setName] = useState("");
   const [workspace, setWorkspace] = useState<Ws>("it");
@@ -294,9 +302,9 @@ function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDon
             <Field label="Team type" help="Decides which logs and KPIs the team uses.">
               {(id) => (
                 <Select id={id} value={workspace} onChange={(e) => setWorkspace(e.target.value as Ws)}>
-                  {WORKSPACE_IDS.map((w) => (
-                    <option key={w} value={w}>
-                      {WORKSPACES[w].name}
+                  {configs.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
                 </Select>
@@ -334,6 +342,7 @@ function AddUserForm({
   teams: Team[];
   onDone: () => Promise<void>;
 }) {
+  const typeName = useTypeName();
   const toast = useToast();
   const [form, setForm] = useState<{ name: string; email: string; role: Role; teamId: string }>({
     name: "",
@@ -416,14 +425,14 @@ function AddUserForm({
             {admin && form.role !== "Admin" ? (
               <Field
                 label={form.role === "Manager" ? "Manager of team" : "Team"}
-                help={chosen ? `Team type: ${WORKSPACES[chosen.workspace].name}` : undefined}
+                help={chosen ? `Team type: ${typeName(chosen.workspace)}` : undefined}
               >
                 {(id) => (
                   <Select id={id} value={form.teamId} onChange={(e) => setForm({ ...form, teamId: e.target.value })}>
                     <option value="">— No team yet —</option>
                     {teamChoices.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name} ({WORKSPACES[t.workspace].name})
+                        {t.name} ({typeName(t.workspace)})
                       </option>
                     ))}
                   </Select>
@@ -473,6 +482,8 @@ function TeamCard({
   onDelete: (t: Team) => void;
   rowProps: RowProps;
 }) {
+  const typeName = useTypeName();
+  const { configs } = useTeamTypes();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(team.name);
   const saveName = async () => {
@@ -507,7 +518,7 @@ function TeamCard({
           ) : (
             <div className="flex items-center gap-2">
               <h3 className="truncate text-sm font-semibold text-foreground">{team.name}</h3>
-              <Badge tone={team.workspace === "it" ? "primary" : "amber"}>{WORKSPACES[team.workspace].name}</Badge>
+              <Badge tone={team.workspace === "it" ? "primary" : "amber"}>{typeName(team.workspace)}</Badge>
               <button
                 onClick={() => {
                   setName(team.name);
@@ -554,9 +565,9 @@ function TeamCard({
             className="h-9 w-52"
             aria-label="Team type"
           >
-            {WORKSPACE_IDS.map((w) => (
-              <option key={w} value={w}>
-                {WORKSPACES[w].name}
+            {configs.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </Select>
@@ -583,6 +594,7 @@ function UserTable({
   onEdit,
   onDelete,
 }: RowProps & { users: User[]; showTeam: boolean }) {
+  const typeName = useTypeName();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", email: "" });
   const [saving, setSaving] = useState(false);
@@ -693,7 +705,7 @@ function UserTable({
                           .filter((t) => u.role !== "Manager" || !t.managerId || t.managerId === u.id)
                           .map((t) => (
                             <option key={t.id} value={t.id}>
-                              {t.name} ({WORKSPACES[t.workspace].name})
+                              {t.name} ({typeName(t.workspace)})
                             </option>
                           ))}
                       </Select>

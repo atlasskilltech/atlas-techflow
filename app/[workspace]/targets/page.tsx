@@ -20,6 +20,7 @@ export default function TargetsPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const canEdit = can(user?.role, "editTargets");
+  const hasSla = Object.keys(config.defaultSlaHours).length > 0;
   const canReset = can(user?.role, "resetDemo");
   const cfg = state.config;
 
@@ -81,8 +82,9 @@ export default function TargetsPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         {/* SLA + thresholds */}
         <Card>
-          <CardHeader title={`SLA hours & thresholds`} />
+          <CardHeader title={hasSla ? "SLA hours & thresholds" : "Rating thresholds"} />
           <CardBody className="space-y-5">
+            {hasSla && (
             <div>
               <p className="mb-2 text-xs font-medium text-muted">{config.slaLabel} — resolution SLA (hours)</p>
               <div className="grid grid-cols-2 gap-2">
@@ -100,6 +102,7 @@ export default function TargetsPage() {
                 ))}
               </div>
             </div>
+            )}
             <div>
               <p className="mb-2 text-xs font-medium text-muted">Overall rating — minimum score</p>
               <div className="grid grid-cols-3 gap-2">

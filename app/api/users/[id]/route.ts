@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { countAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
-import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import { allConfigs } from "@/lib/db/team-types";
 import { getTeam, releaseManager, releaseMember, setMemberTeam, setTeamManager, teamOfManager } from "@/lib/db/teams";
 import { listRoster, renameInRecords, writeMember } from "@/lib/db/workspace";
 import { ownerFields } from "@/lib/repo/ops";
@@ -10,7 +10,8 @@ import { ownerFields } from "@/lib/repo/ops";
 /** Keep roster entries linked to this user in step with their name / email. */
 async function syncRoster(oldEmail: string, patch: UpdateUserInput) {
   if (patch.name === undefined && patch.email === undefined) return;
-  for (const ws of WORKSPACE_IDS) {
+  for (const cfg of await allConfigs()) {
+    const ws = cfg.id;
     const roster = await listRoster(ws);
     const m = roster.find((x) => (x.email ?? "").toLowerCase() === oldEmail.toLowerCase());
     if (!m) continue;
@@ -18,7 +19,7 @@ async function syncRoster(oldEmail: string, patch: UpdateUserInput) {
       ? patch.name
       : m.name;
     await writeMember(ws, { ...m, name, email: patch.email ?? m.email });
-    await renameInRecords(ws, ownerFields(WORKSPACES[ws]), m.name, name);
+    await renameInRecords(ws, ownerFields(cfg), m.name, name);
   }
 }
 

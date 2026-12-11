@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS teams_techtrack (
   UNIQUE KEY uq_teams_manager (manager_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Team types made by an Admin in the Team Type Builder (logs, fields, KPIs as JSON).
+CREATE TABLE IF NOT EXISTS team_types_techtrack (
+  type_id      VARCHAR(32)  NOT NULL,
+  name         VARCHAR(255) NOT NULL,
+  definition   LONGTEXT     NOT NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (type_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS reviews_techtrack (
   review_id    VARCHAR(128) NOT NULL,
   workspace_id VARCHAR(32)  NOT NULL,

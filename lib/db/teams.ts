@@ -13,13 +13,13 @@ import { ensureSchema, getPool } from "./mysql";
 import { findById } from "./users";
 import { addToRoster } from "./roster-link";
 
-type Ws = "it" | "internal";
+type Ws = string;
 
 function rowToTeam(r: RowDataPacket): Team {
   return {
     id: String(r.team_id),
     name: r.name ?? "",
-    workspace: r.workspace === "internal" ? "internal" : "it",
+    workspace: String(r.workspace || "it"),
     managerId: r.manager_id ?? null,
   };
 }

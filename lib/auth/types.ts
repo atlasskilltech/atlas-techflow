@@ -10,10 +10,10 @@ export interface User {
   /** Google profile photo URL, saved at each sign-in. */
   picture?: string | null;
   /**
-   * The one workspace ("it" / "internal") a Manager or Member works in. They
+   * The one team type ("it", "internal" or a custom type id) a Manager or Member works in. They
    * can only open that workspace; Admins can open every workspace.
    */
-  workspace?: "it" | "internal" | null;
+  workspace?: string | null;
   /** Employee: the team they belong to. */
   teamId?: string | null;
 }
@@ -22,7 +22,7 @@ export interface User {
 export interface Team {
   id: string;
   name: string;
-  workspace: "it" | "internal";
+  workspace: string;
   managerId: string | null;
 }
 

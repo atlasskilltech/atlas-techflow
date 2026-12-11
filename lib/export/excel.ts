@@ -6,6 +6,7 @@
 import ExcelJS from "exceljs";
 import type { LogDef, LogValue, WorkspaceConfig, WorkspaceState } from "@/lib/types";
 import { toDate } from "@/lib/utils";
+import { buildCustomWorkbook } from "./custom";
 
 const TEMPLATE_FILE: Record<string, string> = {
   it: "IT_Team_Productivity_Scorecard.xlsx",
@@ -173,7 +174,12 @@ export async function buildWorkbook(
 
 export function exportFilename(config: WorkspaceConfig): string {
   const date = new Date().toISOString().slice(0, 10);
-  const slug = config.id === "it" ? "IT_Team" : "Internal_Tech_Team";
+  const slug =
+    config.id === "it"
+      ? "IT_Team"
+      : config.id === "internal"
+        ? "Internal_Tech_Team"
+        : config.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "Team";
   return `ATLAS_TechFlow_${slug}_Scorecard_${date}.xlsx`;
 }
 
@@ -185,7 +191,7 @@ async function fetchTemplate(file: string): Promise<ArrayBuffer> {
 }
 
 export async function workspaceBlob(config: WorkspaceConfig, state: WorkspaceState): Promise<Blob> {
-  const wb = await buildWorkbook(config, state, fetchTemplate);
+  const wb = config.custom ? buildCustomWorkbook(config, state) : await buildWorkbook(config, state, fetchTemplate);
   const out = await wb.xlsx.writeBuffer();
   return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }

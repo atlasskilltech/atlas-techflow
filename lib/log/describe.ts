@@ -28,6 +28,16 @@ export function describeRecord(logKey: string, rec: LogRecord): RecordSummary {
     case "platformHealth":
       return { title: s(rec.platform) || "Platform check", who: s(rec.owner), dateKey: "month" };
     default:
-      return { title: s(rec.id), who: "", dateKey: "id" };
+      // Team Type Builder logs: "Done by" (by) and "Date" (date)
+      return {
+        title:
+          Object.entries(rec)
+            .filter(([k, v]) => !["id", "source", "date", "by"].includes(k) && typeof v === "string" && v && !/^\d{4}-\d\d-\d\d/.test(v))
+            .map(([, v]) => String(v))
+            .slice(0, 2)
+            .join(" · ") || "Entry",
+        who: s(rec.by),
+        dateKey: "date",
+      };
   }
 }

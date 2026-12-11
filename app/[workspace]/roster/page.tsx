@@ -132,7 +132,7 @@ export default function RosterPage() {
     <div>
       <PageHeader
         title="Team Roster"
-        description={`Up to ${config.id === "it" ? 12 : 40} members. The role group decides which targets and weights apply.`}
+        description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. The role group decides which targets and weights apply.`}
         action={
           canEdit ? (
             <Button onClick={openAdd}>
