@@ -82,6 +82,8 @@ const PORTALS: Record<string, string> = {
 };
 
 const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
+/** Work items shown per page. */
+const PAGE_SIZE = 10;
 
 function todayIso(): string {
   const d = new Date();
@@ -118,6 +120,9 @@ export default function PortalActivityPage() {
   const [portal, setPortal] = useState("all");
   const [kind, setKind] = useState("all");
   const [search, setSearch] = useState("");
+  const [itemStatus, setItemStatus] = useState("all");
+  const [itemType, setItemType] = useState("all");
+  const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Activity[] | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
 
@@ -202,16 +207,46 @@ export default function PortalActivityPage() {
     return [...out.entries()].sort((a, b) => b[1].tickets.size + b[1].commits - (a[1].tickets.size + a[1].commits));
   }, [filtered]);
 
-  /** One row per item, with everyone on the team who worked it. */
-  const items = useMemo(() => {
+  /** One row per item, with everyone on the team who worked it — newest first. */
+  const allItems = useMemo(() => {
     const byItem = new Map<string, { row: Activity; people: { name: string; roles: string[] }[] }>();
     for (const r of filtered) {
       const it = byItem.get(r.itemKey) ?? { row: r, people: [] };
       it.people.push({ name: r.memberName, roles: r.roles });
       byItem.set(r.itemKey, it);
     }
-    return [...byItem.values()];
+    return [...byItem.values()].sort((a, b) => (b.row.eventAt ?? "").localeCompare(a.row.eventAt ?? ""));
   }, [filtered]);
+
+  /** Item types present (bug_fix, enhancement, commit, …) for the Type filter. */
+  const itemTypes = useMemo(
+    () => [...new Set(allItems.map((i) => i.row.itemType).filter((t): t is string => Boolean(t)))].sort(),
+    [allItems],
+  );
+
+  /** Work-items table filters: status group and item type. */
+  const items = useMemo(
+    () =>
+      allItems.filter(
+        ({ row }) =>
+          (itemStatus === "all" ||
+            (itemStatus === "open" && !DONE.has(row.status)) ||
+            (itemStatus === "done" && DONE.has(row.status))) &&
+          (itemType === "all" || row.itemType === itemType),
+      ),
+    [allItems, itemStatus, itemType],
+  );
+
+  // Any filter change goes back to page 1.
+  const filterKey = `${from}|${to}|${member}|${portal}|${kind}|${search}|${itemStatus}|${itemType}`;
+  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
+  if (lastFilterKey !== filterKey) {
+    setLastFilterKey(filterKey);
+    setPage(0);
+  }
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = items.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
   const runNow = async (resync: boolean) => {
     if (resync) {
@@ -345,7 +380,37 @@ export default function PortalActivityPage() {
       </Card>
 
       <Card className="mb-5">
-        <CardHeader title="Work items" subtitle={`${items.length} item${items.length === 1 ? "" : "s"}${items.length > 300 ? " · showing the latest 300" : ""}`} />
+        <CardHeader
+          title="Work items"
+          subtitle={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first`}
+        />
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
+          <Select value={itemStatus} onChange={(e) => setItemStatus(e.target.value)} className="h-9 w-auto" aria-label="Status">
+            <option value="all">All statuses</option>
+            <option value="open">Open / in progress</option>
+            <option value="done">Resolved / closed / merged</option>
+          </Select>
+          <Select value={itemType} onChange={(e) => setItemType(e.target.value)} className="h-9 w-auto" aria-label="Item type">
+            <option value="all">All types</option>
+            {itemTypes.map((t) => (
+              <option key={t} value={t}>
+                {t.replace(/_/g, " ")}
+              </option>
+            ))}
+          </Select>
+          {(itemStatus !== "all" || itemType !== "all") && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setItemStatus("all");
+                setItemType("all");
+              }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
         {items.length === 0 ? (
           <EmptyState title="Nothing matches these filters" />
         ) : (
@@ -363,7 +428,7 @@ export default function PortalActivityPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {items.slice(0, 300).map(({ row, people }) => (
+                {pageItems.map(({ row, people }) => (
                   <tr key={row.itemKey} className="align-top hover:bg-surface-2">
                     <td className="px-4 py-2 whitespace-nowrap text-muted">{PORTALS[row.source] ?? row.source}</td>
                     <td className="px-3 py-2 whitespace-nowrap font-mono text-xs">
@@ -400,6 +465,32 @@ export default function PortalActivityPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
+            <span>
+              Showing {safePage * PAGE_SIZE + 1}–{Math.min(items.length, (safePage + 1) * PAGE_SIZE)} of {items.length}
+            </span>
+            {pageCount > 1 && (
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(0)}>
+                  First
+                </Button>
+                <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
+                  Prev
+                </Button>
+                <span>
+                  Page {safePage + 1} / {pageCount}
+                </span>
+                <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>
+                  Next
+                </Button>
+                <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(pageCount - 1)}>
+                  Last
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Card>
