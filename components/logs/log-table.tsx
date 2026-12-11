@@ -48,11 +48,18 @@ export function LogTable({ logKey }: { logKey: string }) {
   const toast = useToast();
 
   const log = config.logs.find((l) => l.key === logKey)!;
-  const records = state.records[logKey] ?? [];
   const canEdit = can(user?.role, "editLogs");
   const canDelete = can(user?.role, "deleteLogs");
   // Employees add and edit only their own entries, and must be on the roster.
   const ownerField = ownerFieldOf(config, logKey);
+  // Employees (Members) only see their own entries; Managers/Admins see the whole team.
+  const onlyMine = !canEdit && !!ownerField;
+  const allRecords = state.records[logKey] ?? [];
+  const records = onlyMine
+    ? myMember
+      ? allRecords.filter((rec) => rec[ownerField] === myMember.name)
+      : []
+    : allRecords;
   const canAdd = canEdit || (can(user?.role, "addOwnEntries") && !!myMember);
   const canEditRow = (rec: LogRecord) =>
     canEdit || (!!myMember && !!ownerField && rec[ownerField] === myMember.name);
@@ -209,6 +216,11 @@ export function LogTable({ logKey }: { logKey: string }) {
         <p className="mb-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-foreground">
           You&rsquo;re not on the roster yet, so you can&rsquo;t add entries here. Ask an admin to add you
           on the Roster page.
+        </p>
+      )}
+      {onlyMine && myMember && (
+        <p className="mb-3 text-xs text-muted">
+          Showing only your entries ({myMember.name}).
         </p>
       )}
 
