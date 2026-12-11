@@ -10,6 +10,8 @@ import { crmSource } from "./sources/crm";
 import { dashboardSource } from "./sources/dashboard";
 import { githubSource } from "./sources/github";
 import { careerSource, hrSource, internationalSource } from "./sources/tickets-mysql";
+import { apiSource } from "./sources/portal-api";
+import { loadConnections } from "./connections";
 import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, saveState, withSyncLock, writeItems } from "./store";
 import type { SyncSource } from "./types";
 
@@ -31,14 +33,38 @@ export function syncEnabled(): boolean {
   return String(process.env.SYNC_ENABLED ?? "true").toLowerCase() !== "false";
 }
 
-/** Every source, in run order. SYNC_SOURCES (comma list) narrows it. */
-export function allSources(): SyncSource[] {
-  const all = [crmSource(), careerSource(), internationalSource(), hrSource(), dashboardSource(), githubSource()];
+/** The portals, in run order, with their database (fallback) reader. */
+export const PORTALS: { id: string; label: string; db: () => SyncSource }[] = [
+  { id: "crm", label: "CRM", db: crmSource },
+  { id: "career", label: "Career Service", db: careerSource },
+  { id: "international", label: "ATLAS International", db: internationalSource },
+  { id: "hr", label: "HRMS", db: hrSource },
+  { id: "dashboard", label: "ATLAS Dashboard", db: dashboardSource },
+];
+
+export const SOURCE_IDS = [...PORTALS.map((p) => p.id), "github"];
+
+/**
+ * Every source, in run order. A portal with a saved connection (API address +
+ * key, set on the Portal Activity page) is read through its API; otherwise
+ * through its database if SYNC_DB / SYNC_CRM_MONGO_URI are set. GitHub uses
+ * the saved token, else the env token. SYNC_SOURCES (comma list) narrows it.
+ */
+export async function resolveSources(): Promise<SyncSource[]> {
+  const conns = await loadConnections().catch(() => new Map());
+  const out: SyncSource[] = [];
+  for (const p of PORTALS) {
+    const c = conns.get(p.id);
+    if (c?.enabled && c.baseUrl && c.secret) out.push(apiSource(p.id, p.label, c.baseUrl, c.secret));
+    else out.push({ ...p.db(), mode: "db" });
+  }
+  const gh = conns.get("github");
+  out.push(githubSource(gh?.enabled ? { token: gh.secret, org: gh.baseUrl } : {}));
   const only = (process.env.SYNC_SOURCES ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  return only.length ? all.filter((s) => only.includes(s.id)) : all;
+  return only.length ? out.filter((s) => only.includes(s.id)) : out;
 }
 
 export interface SourceRunReport {
@@ -83,14 +109,15 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
       const states = await loadStates();
       const since = syncSince();
 
-      for (const src of allSources()) {
+      for (const src of await resolveSources()) {
         const row: SourceRunReport = { source: src.id, status: "ok", items: 0, credited: 0, records: 0 };
         report.sources.push(row);
         if (!src.configured()) {
           row.status = "not_configured";
           continue;
         }
-        const st = states.get(src.id);
+        const stateKey = src.stateKey ?? src.id;
+        const st = states.get(stateKey);
         if (!opts.force && src.minIntervalMin && st?.lastRunAt) {
           const due = new Date(st.lastRunAt).getTime() + src.minIntervalMin * 60_000;
           if (Date.now() < due) {
@@ -107,15 +134,15 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
             row.credited += w.credited;
             row.records += w.records;
             if (res.cursor) cursor = res.cursor;
-            await saveState(src.id, { cursor, ok: !res.more, count: row.items });
+            await saveState(stateKey, { cursor, ok: !res.more, count: row.items });
             if (!res.more) break;
           }
-          await saveState(src.id, { cursor, ok: true, count: row.items });
+          await saveState(stateKey, { cursor, ok: true, count: row.items });
         } catch (err) {
           row.status = "error";
           row.error = err instanceof Error ? err.message : String(err);
           console.error(`[sync:${src.id}]`, err);
-          await saveState(src.id, { error: row.error, count: row.items }).catch(() => undefined);
+          await saveState(stateKey, { error: row.error, count: row.items }).catch(() => undefined);
         }
       }
     });

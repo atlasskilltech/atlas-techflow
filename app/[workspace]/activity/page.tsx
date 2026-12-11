@@ -42,6 +42,7 @@ interface SyncStatus {
   sources: {
     id: string;
     label: string;
+    mode: "api" | "db";
     configured: boolean;
     lastRunAt: string | null;
     lastOkAt: string | null;
@@ -50,7 +51,26 @@ interface SyncStatus {
   }[];
   team: { email: string; name: string }[];
   aliases: { id: string; source: string; alias: string; memberEmail: string }[];
+  connections: {
+    source: string;
+    baseUrl: string;
+    hasSecret: boolean;
+    secretHint: string;
+    enabled: boolean;
+    updatedAt: string | null;
+    updatedBy: string | null;
+  }[];
 }
+
+/** Where an admin gets each portal's API address and key. */
+const CONNECT_HELP: Record<string, { url: string; key: string }> = {
+  crm: { url: "https://<crm domain>/api/intos/v1", key: "CRM → Settings → IntelligenceOS Connector — copy the existing API key (do NOT regenerate it)" },
+  career: { url: "https://<career domain>/api/intos/v1", key: "Career Service → Admin → Settings → IntelligenceOS — copy the existing API key (do NOT regenerate it)" },
+  international: { url: "https://<international domain>/api/intos/v1", key: "International → Settings → VOYA → create a key with scope voya.read" },
+  hr: { url: "https://<hrms domain>/agent-api", key: "HRMS → Admin → Agent API → create a key with scope admin.read" },
+  dashboard: { url: "https://<dashboard domain>/agent-api", key: "ATLAS Dashboard → Agent API keys → create a key with scope tickets.read and 'Require user' OFF" },
+  github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents + Pull requests" },
+};
 
 const PORTALS: Record<string, string> = {
   crm: "CRM",
@@ -387,6 +407,7 @@ export default function PortalActivityPage() {
       {canSeeSync && status && (
         <SyncPanel status={status} isAdmin={isAdmin} onRun={runNow} onChanged={loadStatus} />
       )}
+      {isAdmin && status && <ConnectionsPanel status={status} onChanged={loadStatus} />}
     </div>
   );
 }
@@ -457,7 +478,7 @@ function SyncPanel({
               ) : s.lastError ? (
                 <Badge tone="red">Error</Badge>
               ) : s.lastOkAt ? (
-                <Badge tone="green">OK</Badge>
+                <Badge tone="green">{s.mode === "api" ? "OK · API" : "OK · Database"}</Badge>
               ) : (
                 <Badge tone="amber">Waiting</Badge>
               )}
@@ -523,6 +544,112 @@ function SyncPanel({
           )}
         </CardBody>
       </Card>
+    </div>
+  );
+}
+
+function ConnectionsPanel({ status, onChanged }: { status: SyncStatus; onChanged: () => Promise<void> }) {
+  return (
+    <Card className="mt-5">
+      <CardHeader
+        title="Connections"
+        subtitle="Each portal is read through its connector API (like IntelligenceOS). Paste the API address and key from that portal. Keys are stored encrypted and never shown again."
+      />
+      <div className="divide-y divide-border">
+        {status.connections.map((c) => (
+          <ConnectionRow key={c.source} conn={c} label={PORTALS[c.source] ?? c.source} onChanged={onChanged} />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function ConnectionRow({
+  conn,
+  label,
+  onChanged,
+}: {
+  conn: SyncStatus["connections"][number];
+  label: string;
+  onChanged: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const help = CONNECT_HELP[conn.source];
+  const isGithub = conn.source === "github";
+  const [baseUrl, setBaseUrl] = useState(conn.baseUrl);
+  const [key, setKey] = useState("");
+  const [enabled, setEnabled] = useState(conn.enabled || !conn.hasSecret);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const call = async (action: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, source: conn.source, baseUrl, key, enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (action === "connection.test") {
+        setResult({ ok: Boolean(data.ok), message: data.message ?? data.error ?? "No answer" });
+        return;
+      }
+      if (!res.ok) return toast.error(data.error ?? "Could not save.");
+      toast.success(action === "connection.delete" ? `${label} disconnected.` : `${label} saved. It syncs within 2 minutes.`);
+      setKey("");
+      await onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 px-4 py-3 sm:px-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-foreground">{label}</p>
+        {conn.hasSecret ? (
+          <Badge tone={conn.enabled ? "green" : "slate"}>
+            {conn.enabled ? "Connected" : "Paused"} · key {conn.secretHint}
+          </Badge>
+        ) : (
+          <Badge tone="slate">Not connected</Badge>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          placeholder={help?.url ?? "https://…"}
+          className="h-9 min-w-64 flex-1"
+          aria-label={isGithub ? "GitHub organisation" : "API address"}
+        />
+        <Input
+          type="password"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder={conn.hasSecret ? "Key saved — paste a new one to replace" : isGithub ? "GitHub token" : "API key"}
+          className="h-9 min-w-56 flex-1"
+          autoComplete="off"
+          aria-label="API key"
+        />
+        <label className="flex items-center gap-1.5 text-xs text-muted">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On
+        </label>
+        <Button size="sm" variant="outline" className="h-9" disabled={busy} onClick={() => call("connection.test")}>
+          Test
+        </Button>
+        <Button size="sm" className="h-9" disabled={busy} onClick={() => call("connection.save")}>
+          Save
+        </Button>
+        {conn.hasSecret && (
+          <Button size="sm" variant="ghost" className="h-9" disabled={busy} onClick={() => call("connection.delete")}>
+            Remove
+          </Button>
+        )}
+      </div>
+      {help && <p className="text-[11px] text-muted">Key: {help.key}</p>}
+      {result && <p className={`text-xs ${result.ok ? "text-green" : "text-red"}`}>{result.message}</p>}
     </div>
   );
 }

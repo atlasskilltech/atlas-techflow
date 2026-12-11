@@ -153,3 +153,15 @@ CREATE TABLE IF NOT EXISTS sync_identity_techtrack (
   PRIMARY KEY (identity_id),
   UNIQUE KEY uq_identity_alias (source, alias)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+;
+
+-- Portal connector addresses + API keys (encrypted), set on the Portal Activity page.
+CREATE TABLE IF NOT EXISTS sync_connections_techtrack (
+  source       VARCHAR(32)   NOT NULL,
+  base_url     VARCHAR(600)  NULL,
+  secret_enc   TEXT          NULL,
+  enabled      TINYINT(1)    NOT NULL DEFAULT 1,
+  updated_by   VARCHAR(255)  NULL,
+  updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (source)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4

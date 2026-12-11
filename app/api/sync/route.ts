@@ -1,39 +1,43 @@
 import type { NextRequest } from "next/server";
 import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
-import { allSources, isRunning, runSync, syncEnabled, syncIntervalMin, syncSince } from "@/lib/sync/engine";
+import { SOURCE_IDS, isRunning, resolveSources, runSync, syncEnabled, syncIntervalMin, syncSince } from "@/lib/sync/engine";
 import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { addAlias, deleteAlias, listAliases, listTeam, loadStates, resetStates } from "@/lib/sync/store";
+import { cleanBaseUrl, deleteConnection, loadConnections, saveConnection, viewOf } from "@/lib/sync/connections";
+import { fetchFeed } from "@/lib/sync/sources/portal-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
-/** GET /api/sync — portal sync status. Admins, and Managers of Software Development. */
+/** GET /api/sync — portal sync status + connections. Admins, and Managers of Software Development. */
 export async function GET() {
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (me.role === "Member" || !canOpenWorkspace(me, SYNC_WORKSPACE)) return json({ error: "Forbidden" }, 403);
   try {
-    const states = await loadStates();
+    const [states, sources, conns] = await Promise.all([loadStates(), resolveSources(), loadConnections()]);
     return json({
       enabled: syncEnabled(),
       intervalMin: syncIntervalMin(),
       since: syncSince().toISOString(),
       running: isRunning(),
-      sources: allSources().map((s) => {
-        const st = states.get(s.id);
+      sources: sources.map((s) => {
+        const st = states.get(s.stateKey ?? s.id);
         return {
           id: s.id,
           label: s.label,
+          mode: s.mode ?? "api",
           configured: s.configured(),
           lastRunAt: st?.lastRunAt ?? null,
           lastOkAt: st?.lastOkAt ?? null,
           lastError: st?.lastError ?? null,
           lastCount: st?.lastCount ?? 0,
-          cursor: st?.cursor ?? null,
         };
       }),
+      // Keys are never sent back — only whether one is saved.
+      connections: me.role === "Admin" ? SOURCE_IDS.map((id) => viewOf(conns.get(id), id)) : [],
       team: await listTeam(),
       aliases: await listAliases(),
     });
@@ -43,34 +47,94 @@ export async function GET() {
   }
 }
 
+interface Body {
+  action?: string;
+  source?: string;
+  alias?: string;
+  email?: string;
+  id?: string;
+  baseUrl?: string;
+  key?: string;
+  enabled?: boolean;
+}
+
 /**
  * POST /api/sync
- *   { action: "run" }                              — Admin: sync now
- *   { action: "resync" }                           — Admin: re-read everything from the start date
- *   { action: "alias.add", source, alias, email }  — Admin/Manager: map a portal name / GitHub login to a member
- *   { action: "alias.delete", id }                 — Admin/Manager
+ *   { action: "run" | "resync" }                                  — Admin
+ *   { action: "connection.save", source, baseUrl, key?, enabled } — Admin (blank key keeps the saved one)
+ *   { action: "connection.test", source, baseUrl?, key? }         — Admin
+ *   { action: "connection.delete", source }                       — Admin
+ *   { action: "alias.add", source, alias, email }                 — Admin/Manager
+ *   { action: "alias.delete", id }                                — Admin/Manager
  */
 export async function POST(req: NextRequest) {
   const me = await currentUser();
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (me.role === "Member" || !canOpenWorkspace(me, SYNC_WORKSPACE)) return json({ error: "Forbidden" }, 403);
-  let body: { action?: string; source?: string; alias?: string; email?: string; id?: string };
+  let body: Body;
   try {
     body = await req.json();
   } catch {
     return json({ error: "Invalid request" }, 400);
   }
+  const adminOnly = () => json({ error: "Only admins can do this." }, 403);
+  const source = String(body.source ?? "").trim();
   try {
     switch (body.action) {
       case "run":
       case "resync": {
-        if (me.role !== "Admin") return json({ error: "Only admins can run the sync." }, 403);
+        if (me.role !== "Admin") return adminOnly();
         if (isRunning()) return json({ started: false, reason: "A sync is already running." });
         if (body.action === "resync") await resetStates();
         // Runs in the background (a first sync can take minutes); the page polls GET for progress.
         void runSync({ force: true });
         return json({ started: true });
       }
+
+      case "connection.save": {
+        if (me.role !== "Admin") return adminOnly();
+        if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
+        let baseUrl = String(body.baseUrl ?? "").trim();
+        if (source !== "github") {
+          const clean = cleanBaseUrl(baseUrl);
+          if (clean === null) return json({ error: "Enter a valid https:// address." }, 400);
+          baseUrl = clean;
+        } else if (baseUrl && !/^[A-Za-z0-9_.-]+$/.test(baseUrl)) {
+          return json({ error: "GitHub organisation name looks wrong." }, 400);
+        }
+        await saveConnection(source, { baseUrl, secret: body.key, enabled: body.enabled !== false }, me.email);
+        return json({ ok: true });
+      }
+
+      case "connection.test": {
+        if (me.role !== "Admin") return adminOnly();
+        if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
+        const saved = (await loadConnections()).get(source);
+        const key = String(body.key ?? "").trim() || saved?.secret || "";
+        if (!key) return json({ ok: false, message: "Enter the API key first." });
+        if (source === "github") {
+          const org = String(body.baseUrl ?? "").trim() || saved?.baseUrl || "atlasskilltech";
+          const res = await fetch(`https://api.github.com/orgs/${encodeURIComponent(org)}/repos?per_page=1`, {
+            headers: { Authorization: `Bearer ${key}`, Accept: "application/vnd.github+json", "User-Agent": "atlas-techtrack-sync" },
+            signal: AbortSignal.timeout(15_000),
+          });
+          return json(res.ok ? { ok: true, message: "GitHub token works." } : { ok: false, message: `GitHub answered ${res.status}.` });
+        }
+        const baseUrl = cleanBaseUrl(body.baseUrl ?? saved?.baseUrl ?? "");
+        if (!baseUrl) return json({ ok: false, message: "Enter the portal's API address first." });
+        try {
+          const r = await fetchFeed(source, baseUrl, key, null, syncSince(), 1);
+          return json({ ok: true, message: `Connected. ${r.items.length ? "Tickets are readable." : "No tickets yet, but the connection works."}` });
+        } catch (err) {
+          return json({ ok: false, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+
+      case "connection.delete":
+        if (me.role !== "Admin") return adminOnly();
+        await deleteConnection(source);
+        return json({ ok: true });
+
       case "alias.add": {
         const alias = String(body.alias ?? "").trim();
         const email = String(body.email ?? "").trim().toLowerCase();
@@ -78,15 +142,17 @@ export async function POST(req: NextRequest) {
         if (!(await listTeam()).some((t) => t.email === email)) {
           return json({ error: "Pick a Software Development team member." }, 400);
         }
-        const source = String(body.source ?? "*").trim() || "*";
-        if (source !== "*" && !allSources().some((s) => s.id === source)) return json({ error: "Unknown portal." }, 400);
-        await addAlias(source, alias, email);
+        const src = source || "*";
+        if (src !== "*" && !SOURCE_IDS.includes(src)) return json({ error: "Unknown portal." }, 400);
+        await addAlias(src, alias, email);
         return json({ ok: true });
       }
+
       case "alias.delete":
         if (!body.id) return json({ error: "Missing id" }, 400);
         await deleteAlias(String(body.id));
         return json({ ok: true });
+
       default:
         return json({ error: "Unknown action" }, 400);
     }

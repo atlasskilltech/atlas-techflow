@@ -18,12 +18,15 @@ const MAX_PAGES = 10;
 /** Re-read this far back each run so nothing landing out of order is missed. */
 const OVERLAP_MS = 10 * 60 * 1000;
 
+/** Token / org saved on the Connections screen win over the env values. */
+let saved: { token?: string; org?: string } = {};
+
 function token(): string {
-  return (process.env.SYNC_GITHUB_TOKEN || process.env.GITHUB_TOKEN || "").trim();
+  return (saved.token || process.env.SYNC_GITHUB_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 }
 
 function org(): string {
-  return (process.env.SYNC_GITHUB_ORG || "atlasskilltech").trim();
+  return (saved.org || process.env.SYNC_GITHUB_ORG || "atlasskilltech").trim();
 }
 
 async function gh<T>(path: string): Promise<T> {
@@ -143,7 +146,8 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
   return { items, cursor: new Date(startedAt.getTime() - OVERLAP_MS).toISOString(), more: false };
 }
 
-export function githubSource(): SyncSource {
+export function githubSource(opts: { token?: string; org?: string } = {}): SyncSource {
+  saved = { token: opts.token || undefined, org: opts.org || undefined };
   return {
     id: "github",
     label: "GitHub",

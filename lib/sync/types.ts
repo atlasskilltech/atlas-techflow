@@ -75,6 +75,10 @@ export interface SyncSource {
   label: string;
   /** False when its connection settings are missing (it is skipped, not failed). */
   configured(): boolean;
+  /** Key its cursor is stored under (defaults to id) — API and DB reads keep separate cursors. */
+  stateKey?: string;
+  /** How it reads: through the portal's API or straight from its database. */
+  mode?: "api" | "db";
   /** Don't run this source more often than this (minutes); default every sync run. */
   minIntervalMin?: number;
   fetch(cursor: string | null, since: Date): Promise<SourceResult>;
