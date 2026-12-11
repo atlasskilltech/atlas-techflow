@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Loader2, Mail, Pencil, ShieldAlert, Trash2, UserPlus, Users as UsersIcon, X } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  Mail,
+  Pencil,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users as UsersIcon,
+  UsersRound,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
@@ -11,8 +22,8 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
-import type { Role, User } from "@/lib/auth/types";
 import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import type { Role, Team, User } from "@/lib/auth/types";
 
 const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
   Admin: "primary",
@@ -20,31 +31,36 @@ const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
   Member: "slate",
 };
 
+type Ws = "it" | "internal";
+
+async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: res.ok, data };
+}
+
 export default function UsersPage() {
   const { user: me, refresh: refreshMe } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
   const [users, setUsers] = useState<User[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ name: string; email: string; role: Role; managerId: string; workspace: string }>({
-    name: "",
-    email: "",
-    role: "Member",
-    managerId: "",
-    workspace: "it",
-  });
+  const [teams, setTeams] = useState<Team[]>([]);
 
   const isAdmin = me?.role === "Admin";
   const isManager = me?.role === "Manager";
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/users", { cache: "no-store" });
-    if (!res.ok) {
-      setUsers([]);
-      return;
-    }
-    setUsers((await res.json()) as User[]);
+    const [u, t] = await Promise.all([
+      fetch("/api/users", { cache: "no-store" }),
+      fetch("/api/teams", { cache: "no-store" }),
+    ]);
+    setUsers(u.ok ? ((await u.json()) as User[]) : []);
+    setTeams(t.ok ? ((await t.json()) as Team[]) : []);
   }, []);
 
   useEffect(() => {
@@ -53,132 +69,62 @@ export default function UsersPage() {
     if (isAdmin || isManager) void load();
   }, [isAdmin, isManager, load]);
 
-  const managers = useMemo(() => (users ?? []).filter((u) => u.role === "Manager"), [users]);
-  const managerName = useCallback(
-    (id: string | null | undefined) => managers.find((m) => m.id === id)?.name || "—",
-    [managers],
-  );
+  const byId = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
 
-  const createUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.email.trim() || !form.name.trim()) {
-      toast.error("Name and email are required.");
-      return;
+  /** Run a request; toast its error or the success text; reload on success. */
+  const run = async (req: Promise<{ ok: boolean; data: Record<string, unknown> }>, success: string, fallback: string) => {
+    const { ok, data } = await req;
+    if (!ok) {
+      toast.error((data.error as string) || fallback);
+      return false;
     }
-    setBusy(true);
-    try {
-      const res = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name.trim(),
-          email: form.email.trim(),
-          role: isAdmin ? form.role : "Member",
-          managerId: isAdmin ? (form.role === "Member" ? form.managerId || null : null) : undefined,
-          workspace: isAdmin && form.role !== "Admin" ? form.workspace : undefined,
-        }),
-      });
-      const data = (await res.json()) as { error?: string; emailed?: boolean; emailError?: string; rostered?: boolean };
-      if (!res.ok) {
-        toast.error(data.error || "Could not create user.");
-        return;
-      }
-      if (data.emailed) {
-        toast.success(`User created — ${form.email.trim()} can now sign in with Google.`);
-      } else {
-        toast.info(`User created — they can sign in with Google. (Invite email not sent: ${data.emailError ?? "email not configured"}.)`);
-      }
-      setForm({ name: "", email: "", role: "Member", managerId: "", workspace: form.workspace });
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const changeRole = async (u: User, role: Role) => {
-    const res = await fetch(`/api/users/${u.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role }),
-    });
-    if (!res.ok) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(d.error || "Could not update role.");
-      return;
-    }
-    toast.success(`${u.name || u.email} is now ${role}.`);
+    if (success) toast.success(success);
     await load();
+    return true;
   };
 
-  const changeManager = async (u: User, managerId: string) => {
-    const res = await fetch(`/api/users/${u.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ managerId: managerId || null }),
-    });
-    if (!res.ok) {
-      toast.error("Could not reassign manager.");
-      return;
-    }
-    await load();
-  };
+  // ── user actions ──
+  const changeRole = (u: User, role: Role) =>
+    run(send(`/api/users/${u.id}`, "PUT", { role }), `${u.name || u.email} is now ${role === "Member" ? "an employee" : role}.`, "Could not update role.");
 
-  const changeWorkspace = async (u: User, workspace: string) => {
-    const res = await fetch(`/api/users/${u.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workspace }),
-    });
-    if (!res.ok) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(d.error || "Could not change workspace.");
-      return;
-    }
-    toast.success(`${u.name || u.email} now works in ${WORKSPACES[workspace as "it" | "internal"].name}.`);
-    await load();
-  };
+  const changeTeam = (u: User, teamId: string) =>
+    run(send(`/api/users/${u.id}`, "PUT", { teamId: teamId || null }), "Team updated.", "Could not change team.");
 
-  /** Save an edited name (and, for admins, email). Returns true on success. */
-  const editUser = async (u: User, patch: { name: string; email?: string }): Promise<boolean> => {
+  const editUser = async (u: User, patch: { name: string; email?: string }) => {
     if (!patch.name.trim()) {
       toast.error("Name is required.");
       return false;
     }
-    const res = await fetch(`/api/users/${u.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(d.error || "Could not update user.");
-      return false;
-    }
-    toast.success("User updated.");
-    await load();
-    if (u.id === me?.id) await refreshMe();
-    return true;
+    const ok = await run(send(`/api/users/${u.id}`, "PUT", patch), "User updated.", "Could not update user.");
+    if (ok && u.id === me?.id) await refreshMe();
+    return ok;
   };
 
   const removeUser = async (u: User) => {
-    const cascades = u.role === "Manager";
     const ok = await confirm({
       title: `Delete ${u.name || u.email}?`,
-      message: cascades
-        ? "This is a manager — all of their employees will be deleted too. This cannot be undone."
-        : "This user will be permanently removed. This cannot be undone.",
+      message:
+        u.role === "Manager"
+          ? "Their account will be removed. Their team and its employees are kept, without a manager."
+          : "This user will be permanently removed. This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
     });
-    if (!ok) return;
-    const res = await fetch(`/api/users/${u.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(d.error || "Could not delete user.");
-      return;
-    }
-    toast.success("User deleted.");
-    await load();
+    if (ok) await run(send(`/api/users/${u.id}`, "DELETE"), "User deleted.", "Could not delete user.");
+  };
+
+  // ── team actions (Admin) ──
+  const updateTeam = (t: Team, patch: Partial<Pick<Team, "name" | "workspace" | "managerId">>) =>
+    run(send(`/api/teams/${t.id}`, "PUT", patch), "Team updated.", "Could not update team.");
+
+  const removeTeam = async (t: Team) => {
+    const ok = await confirm({
+      title: `Delete ${t.name}?`,
+      message: "The team is removed. Its manager and employees are kept, and the employees become unassigned.",
+      confirmLabel: "Delete team",
+      danger: true,
+    });
+    if (ok) await run(send(`/api/teams/${t.id}`, "DELETE"), "Team deleted.", "Could not delete team.");
   };
 
   if (!me) return null;
@@ -194,36 +140,251 @@ export default function UsersPage() {
     );
   }
 
-  const admins = (users ?? []).filter((u) => u.role === "Admin");
-  const employeesOf = (mgrId: string) => (users ?? []).filter((u) => u.role === "Member" && u.managerId === mgrId);
-  const unassigned = (users ?? []).filter((u) => u.role === "Member" && !managers.some((m) => m.id === u.managerId));
+  const all = users ?? [];
+  const admins = all.filter((u) => u.role === "Admin");
+  const managers = all.filter((u) => u.role === "Manager");
+  const teamIds = new Set(teams.map((t) => t.id));
+  const membersOf = (teamId: string) => all.filter((u) => u.role === "Member" && u.teamId === teamId);
+  const unassigned = all.filter((u) => u.role === "Member" && !(u.teamId && teamIds.has(u.teamId)));
+  const ledTeam = new Map(teams.filter((t) => t.managerId).map((t) => [t.managerId!, t]));
+  const managersWithoutTeam = managers.filter((m) => !ledTeam.has(m.id));
+  const myTeam = isManager ? (teams[0] ?? null) : null;
+
+  const rowProps = { me, isAdmin, teams, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">
-          {isAdmin ? "Users & Teams" : "My Team"}
-        </h1>
+        <h1 className="text-2xl font-semibold text-foreground">{isAdmin ? "Users & Teams" : "My Team"}</h1>
         <p className="mt-1 text-sm text-muted">
           {isAdmin
-            ? "Create, edit and remove users. Assign roles and build managers' teams."
-            : "Add and manage the employees on your team. New users sign in with their Google account."}
+            ? "Create teams, add users and put them in a team. Everyone works in their team's workspace."
+            : myTeam
+              ? `${myTeam.name} · ${WORKSPACES[myTeam.workspace].name}. Add and manage your team's employees.`
+              : "Add and manage the employees on your team."}
         </p>
       </div>
 
-      {/* Create form */}
-      <Card>
-        <CardHeader title={isAdmin ? "Add a user" : "Add an employee"} />
-        <CardBody>
-          <form onSubmit={createUser} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {isAdmin ? (
+        <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+          <CreateTeamForm managers={managersWithoutTeam} onDone={load} />
+          <AddUserForm isAdmin teams={teams} onDone={load} />
+        </div>
+      ) : myTeam ? (
+        <AddUserForm isAdmin={false} teams={teams} onDone={load} />
+      ) : null}
+
+      {users === null ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading users…
+        </div>
+      ) : isManager ? (
+        myTeam ? (
+          <Card>
+            <CardHeader
+              title={myTeam.name}
+              subtitle={WORKSPACES[myTeam.workspace].name}
+            />
+            <CardBody>
+              <UserTable users={all} {...rowProps} showTeam={false} />
+            </CardBody>
+          </Card>
+        ) : (
+          <EmptyState
+            icon={<UsersRound className="h-6 w-6" />}
+            title="You don't lead a team yet"
+            message="Ask an admin to make you the manager of a team."
+          />
+        )
+      ) : (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Admins" subtitle="Admins can open every workspace." />
+            <CardBody>
+              <UserTable users={admins} {...rowProps} showTeam={false} />
+            </CardBody>
+          </Card>
+
+          {teams.length === 0 ? (
+            <EmptyState
+              icon={<UsersRound className="h-6 w-6" />}
+              title="No teams yet"
+              message="Create a team above, then add a manager and employees to it."
+            />
+          ) : null}
+
+          {teams.map((t) => (
+            <TeamCard
+              key={t.id}
+              team={t}
+              manager={t.managerId ? (byId.get(t.managerId) ?? null) : null}
+              managerChoices={managersWithoutTeam}
+              members={membersOf(t.id)}
+              onUpdate={updateTeam}
+              onDelete={removeTeam}
+              rowProps={rowProps}
+            />
+          ))}
+
+          {managersWithoutTeam.length > 0 ? (
+            <Card>
+              <CardHeader
+                title="Managers without a team"
+                subtitle="Make them a team's manager from the team card, or pick a team here."
+              />
+              <CardBody>
+                <UserTable users={managersWithoutTeam} {...rowProps} showTeam />
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {unassigned.length > 0 ? (
+            <Card>
+              <CardHeader title="Employees without a team" subtitle="Pick a team to give them a workspace." />
+              <CardBody>
+                <UserTable users={unassigned} {...rowProps} showTeam />
+              </CardBody>
+            </Card>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDone: () => Promise<void> }) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [workspace, setWorkspace] = useState<Ws>("it");
+  const [managerId, setManagerId] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      toast.error("Team name is required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { ok, data } = await send("/api/teams", "POST", { name: name.trim(), workspace, managerId: managerId || null });
+      if (!ok) {
+        toast.error((data.error as string) || "Could not create team.");
+        return;
+      }
+      toast.success(`${name.trim()} created.`);
+      setName("");
+      setManagerId("");
+      await onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Create a team" />
+      <CardBody>
+        <form onSubmit={submit} className="space-y-4">
+          <Field label="Team name">
+            {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Network team" />}
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Workspace">
+              {(id) => (
+                <Select id={id} value={workspace} onChange={(e) => setWorkspace(e.target.value as Ws)}>
+                  {WORKSPACE_IDS.map((w) => (
+                    <option key={w} value={w}>
+                      {WORKSPACES[w].name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Manager">
+              {(id) => (
+                <Select id={id} value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+                  <option value="">— Add later —</option>
+                  {choices.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name || m.email}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
+          <Button type="submit" className="w-full" disabled={busy}>
+            {busy ? <Spinner /> : <UsersRound className="h-4 w-4" />}
+            Create team
+          </Button>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
+
+function AddUserForm({
+  isAdmin: admin,
+  teams: allTeams,
+  onDone,
+}: {
+  isAdmin: boolean;
+  teams: Team[];
+  onDone: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const [form, setForm] = useState<{ name: string; email: string; role: Role; teamId: string }>({
+    name: "",
+    email: "",
+    role: "Member",
+    teamId: "",
+  });
+  const [busy, setBusy] = useState(false);
+  // A Manager can only lead a team that has no manager yet.
+  const teamChoices = form.role === "Manager" ? allTeams.filter((t) => !t.managerId) : allTeams;
+  const chosen = allTeams.find((t) => t.id === form.teamId);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.email.trim() || !form.name.trim()) {
+      toast.error("Name and email are required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { ok, data } = await send("/api/users", "POST", {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        role: admin ? form.role : "Member",
+        teamId: admin && form.role !== "Admin" ? form.teamId || null : undefined,
+      });
+      if (!ok) {
+        toast.error((data.error as string) || "Could not create user.");
+        return;
+      }
+      if (data.emailed) toast.success(`User created — ${form.email.trim()} can now sign in with Google.`);
+      else
+        toast.info(
+          `User created — they can sign in with Google. (Invite email not sent: ${(data.emailError as string) ?? "email not configured"}.)`,
+        );
+      setForm({ ...form, name: "", email: "" });
+      await onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader title={admin ? "Add a user" : "Add an employee"} />
+      <CardBody>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Full name">
               {(id) => (
-                <Input
-                  id={id}
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Jane Doe"
-                />
+                <Input id={id} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Jane Doe" />
               )}
             </Field>
             <Field label="Email">
@@ -237,189 +398,191 @@ export default function UsersPage() {
                 />
               )}
             </Field>
-            {isAdmin && form.role !== "Admin" ? (
-              <Field label="Team workspace">
-                {(id) => (
-                  <Select
-                    id={id}
-                    value={form.workspace}
-                    onChange={(e) => setForm({ ...form, workspace: e.target.value })}
-                  >
-                    {WORKSPACE_IDS.map((w) => (
-                      <option key={w} value={w}>
-                        {WORKSPACES[w].name}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-            ) : null}
-            {isAdmin ? (
+            {admin ? (
               <Field label="Role">
                 {(id) => (
                   <Select
                     id={id}
                     value={form.role}
-                    onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
+                    onChange={(e) => setForm({ ...form, role: e.target.value as Role, teamId: "" })}
                   >
-                    <option value="Member">Employee (Member)</option>
+                    <option value="Member">Employee</option>
                     <option value="Manager">Manager</option>
                     <option value="Admin">Admin</option>
                   </Select>
                 )}
               </Field>
-            ) : (
-              <Field label="Role">{(id) => <Input id={id} value="Employee" disabled />}</Field>
-            )}
-            {isAdmin && form.role === "Member" ? (
-              <Field label="Manager">
+            ) : null}
+            {admin && form.role !== "Admin" ? (
+              <Field
+                label={form.role === "Manager" ? "Manager of team" : "Team"}
+                help={chosen ? `Works in ${WORKSPACES[chosen.workspace].name}` : undefined}
+              >
                 {(id) => (
-                  <Select
-                    id={id}
-                    value={form.managerId}
-                    onChange={(e) => {
-                      const mgr = managers.find((m) => m.id === e.target.value);
-                      setForm({ ...form, managerId: e.target.value, workspace: mgr?.workspace ?? form.workspace });
-                    }}
-                  >
-                    <option value="">— Unassigned —</option>
-                    {managers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name || m.email}
+                  <Select id={id} value={form.teamId} onChange={(e) => setForm({ ...form, teamId: e.target.value })}>
+                    <option value="">— No team yet —</option>
+                    {teamChoices.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({WORKSPACES[t.workspace].name})
                       </option>
                     ))}
                   </Select>
                 )}
               </Field>
-            ) : (
-              <div className="flex items-end">
-                <Button type="submit" className="w-full" disabled={busy}>
-                  {busy ? <Spinner /> : <UserPlus className="h-4 w-4" />}
-                  Add
-                </Button>
-              </div>
-            )}
-            {isAdmin && form.role === "Member" ? (
-              <div className="flex items-end lg:col-start-4">
-                <Button type="submit" className="w-full" disabled={busy}>
-                  {busy ? <Spinner /> : <UserPlus className="h-4 w-4" />}
-                  Add
-                </Button>
-              </div>
             ) : null}
-          </form>
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-            <Mail className="h-3.5 w-3.5" /> No password — the user signs in with Google using this email.
-          </p>
-        </CardBody>
-      </Card>
-
-      {users === null ? (
-        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading users…
-        </div>
-      ) : isManager ? (
-        <TeamList
-          title="My employees"
-          users={users}
-          managerName={managerName}
-          showManagerCol={false}
-          isAdmin={false}
-          onRole={changeRole}
-          onManager={changeManager}
-          onDelete={removeUser}
-          onEdit={editUser}
-          onWorkspace={changeWorkspace}
-          meId={me.id}
-          managers={managers}
-        />
-      ) : (
-        <div className="space-y-6">
-          <TeamList
-            title="Admins"
-            users={admins}
-            managerName={managerName}
-            showManagerCol={false}
-            isAdmin
-            onRole={changeRole}
-            onManager={changeManager}
-            onDelete={removeUser}
-          onEdit={editUser}
-          onWorkspace={changeWorkspace}
-          meId={me.id}
-            managers={managers}
-          />
-          {managers.map((m) => (
-            <TeamList
-              key={m.id}
-              title={`${m.name || m.email}'s team`}
-              subtitle={m.email}
-              headerUser={m}
-              users={employeesOf(m.id)}
-              managerName={managerName}
-              showManagerCol={false}
-              isAdmin
-              onRole={changeRole}
-              onManager={changeManager}
-              onDelete={removeUser}
-          onEdit={editUser}
-          onWorkspace={changeWorkspace}
-          meId={me.id}
-              managers={managers}
-            />
-          ))}
-          {unassigned.length > 0 ? (
-            <TeamList
-              title="Unassigned employees"
-              users={unassigned}
-              managerName={managerName}
-              showManagerCol
-              isAdmin
-              onRole={changeRole}
-              onManager={changeManager}
-              onDelete={removeUser}
-          onEdit={editUser}
-          onWorkspace={changeWorkspace}
-          meId={me.id}
-              managers={managers}
-            />
-          ) : null}
-        </div>
-      )}
-    </div>
+          </div>
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-center gap-1.5 text-xs text-muted">
+              <Mail className="h-3.5 w-3.5" /> No password — they sign in with Google using this email.
+            </p>
+            <Button type="submit" disabled={busy}>
+              {busy ? <Spinner /> : <UserPlus className="h-4 w-4" />}
+              Add
+            </Button>
+          </div>
+        </form>
+      </CardBody>
+    </Card>
   );
 }
 
-function TeamList({
-  title,
-  subtitle,
-  headerUser,
-  users,
-  isAdmin,
-  showManagerCol,
-  managers,
-  onRole,
-  onManager,
-  onDelete,
-  onEdit,
-  onWorkspace,
-  meId,
-}: {
-  title: string;
-  subtitle?: string;
-  headerUser?: User;
-  users: User[];
+interface RowProps {
+  me: User;
   isAdmin: boolean;
-  showManagerCol: boolean;
-  managers: User[];
-  managerName?: (id: string | null | undefined) => string;
+  teams: Team[];
   onRole: (u: User, role: Role) => void;
-  onManager: (u: User, managerId: string) => void;
-  onDelete: (u: User) => void;
+  onTeam: (u: User, teamId: string) => void;
   onEdit: (u: User, patch: { name: string; email?: string }) => Promise<boolean>;
-  onWorkspace: (u: User, workspace: string) => void;
-  meId: string;
+  onDelete: (u: User) => void;
+}
+
+function TeamCard({
+  team,
+  manager,
+  managerChoices,
+  members,
+  onUpdate,
+  onDelete,
+  rowProps,
+}: {
+  team: Team;
+  manager: User | null;
+  managerChoices: User[];
+  members: User[];
+  onUpdate: (t: Team, patch: Partial<Pick<Team, "name" | "workspace" | "managerId">>) => Promise<boolean>;
+  onDelete: (t: Team) => void;
+  rowProps: RowProps;
 }) {
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(team.name);
+  const saveName = async () => {
+    if (name.trim() === team.name) return setRenaming(false);
+    if (await onUpdate(team, { name: name.trim() })) setRenaming(false);
+  };
+
+  return (
+    <Card>
+      <div className="flex flex-col gap-3 border-b border-border px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          {renaming ? (
+            <div className="flex items-center gap-2">
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void saveName();
+                  if (e.key === "Escape") setRenaming(false);
+                }}
+                className="h-8 w-56"
+                aria-label="Team name"
+                autoFocus
+              />
+              <Button size="icon" onClick={() => void saveName()} aria-label="Save name">
+                <Check className="h-4 w-4" />
+              </Button>
+              <Button size="icon" variant="outline" onClick={() => setRenaming(false)} aria-label="Cancel">
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <h3 className="truncate text-sm font-semibold text-foreground">{team.name}</h3>
+              <Badge tone={team.workspace === "it" ? "primary" : "amber"}>{WORKSPACES[team.workspace].name}</Badge>
+              <button
+                onClick={() => {
+                  setName(team.name);
+                  setRenaming(true);
+                }}
+                className="text-muted hover:text-foreground"
+                aria-label="Rename team"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <p className="mt-1 flex items-center gap-2 text-xs text-muted">
+            {manager ? (
+              <>
+                <Avatar name={manager.name} email={manager.email} picture={manager.picture} size={18} />
+                Manager: <span className="text-foreground">{manager.name || manager.email}</span>
+              </>
+            ) : (
+              "No manager yet"
+            )}
+            {" · "}
+            {members.length} employee{members.length === 1 ? "" : "s"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={team.managerId ?? ""}
+            onChange={(e) => void onUpdate(team, { managerId: e.target.value || null })}
+            className="h-9 w-48"
+            aria-label="Team manager"
+          >
+            <option value="">— No manager —</option>
+            {manager ? <option value={manager.id}>{manager.name || manager.email}</option> : null}
+            {managerChoices.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name || m.email}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={team.workspace}
+            onChange={(e) => void onUpdate(team, { workspace: e.target.value as Ws })}
+            className="h-9 w-52"
+            aria-label="Team workspace"
+          >
+            {WORKSPACE_IDS.map((w) => (
+              <option key={w} value={w}>
+                {WORKSPACES[w].name}
+              </option>
+            ))}
+          </Select>
+          <Button variant="outline" onClick={() => onDelete(team)}>
+            <Trash2 className="h-4 w-4" /> Delete team
+          </Button>
+        </div>
+      </div>
+      <CardBody>
+        <UserTable users={members} {...rowProps} showTeam />
+      </CardBody>
+    </Card>
+  );
+}
+
+function UserTable({
+  users,
+  me,
+  isAdmin,
+  teams,
+  showTeam,
+  onRole,
+  onTeam,
+  onEdit,
+  onDelete,
+}: RowProps & { users: User[]; showTeam: boolean }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", email: "" });
   const [saving, setSaving] = useState(false);
@@ -437,188 +600,136 @@ function TeamList({
       setSaving(false);
     }
   };
+  const keys = (u: User) => (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") void save(u);
+    if (e.key === "Escape") setEditing(null);
+  };
+
+  if (users.length === 0) {
+    return <EmptyState icon={<UsersIcon className="h-5 w-5" />} title="No one here yet" message="Add a user with the form above, or move someone into this team." />;
+  }
 
   return (
-    <Card>
-      <CardHeader
-        title={title}
-        subtitle={subtitle}
-        action={
-          headerUser && isAdmin ? (
-            <div className="flex items-center gap-2">
-              <Select
-                value={headerUser.workspace ?? ""}
-                onChange={(e) => onWorkspace(headerUser, e.target.value)}
-                className="h-9 w-44"
-                aria-label="Manager's workspace"
-              >
-                {!headerUser.workspace ? <option value="">— Workspace not set —</option> : null}
-                {WORKSPACE_IDS.map((w) => (
-                  <option key={w} value={w}>
-                    {WORKSPACES[w].name}
-                  </option>
-                ))}
-              </Select>
-              <Button variant="outline" onClick={() => onDelete(headerUser)}>
-                <Trash2 className="h-4 w-4" /> Delete team
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
-      <CardBody>
-        {users.length === 0 ? (
-          <EmptyState
-            icon={<UsersIcon className="h-5 w-5" />}
-            title="No users yet"
-            message="Add one with the form above."
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
-                  <th className="py-2 pr-3 font-medium">Name</th>
-                  <th className="py-2 pr-3 font-medium">Email</th>
-                  <th className="py-2 pr-3 font-medium">Role</th>
-                  {isAdmin ? <th className="py-2 pr-3 font-medium">Workspace</th> : null}
-                  {showManagerCol ? <th className="py-2 pr-3 font-medium">Manager</th> : null}
-                  <th className="py-2 pl-3 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id} className="border-b border-border/60">
-                    <td className="py-2.5 pr-3 font-medium text-foreground">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar name={u.name} email={u.email} picture={u.picture} size={30} />
-                        {editing === u.id ? (
-                          <Input
-                            value={draft.name}
-                            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void save(u);
-                              if (e.key === "Escape") setEditing(null);
-                            }}
-                            className="h-8 w-44"
-                            aria-label="Name"
-                            autoFocus
-                          />
-                        ) : (
-                          <span>
-                            {u.name || "—"}
-                            {u.id === meId ? <span className="ml-1.5 text-xs font-normal text-muted">(you)</span> : null}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-2.5 pr-3 text-muted">
-                      {editing === u.id && isAdmin ? (
-                        <Input
-                          type="email"
-                          value={draft.email}
-                          onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void save(u);
-                            if (e.key === "Escape") setEditing(null);
-                          }}
-                          className="h-8 w-64"
-                          aria-label="Email"
-                        />
-                      ) : (
-                        u.email
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      {isAdmin ? (
-                        <Select
-                          value={u.role}
-                          onChange={(e) => onRole(u, e.target.value as Role)}
-                          className="h-8 w-32"
-                          aria-label="Change role"
-                        >
-                          <option value="Member">Employee</option>
-                          <option value="Manager">Manager</option>
-                          <option value="Admin">Admin</option>
-                        </Select>
-                      ) : (
-                        <Badge tone={ROLE_TONE[u.role]}>{u.role === "Member" ? "Employee" : u.role}</Badge>
-                      )}
-                    </td>
-                    {isAdmin ? (
-                      <td className="py-2.5 pr-3">
-                        {u.role === "Admin" ? (
-                          <span className="text-xs text-muted">All workspaces</span>
-                        ) : (
-                          <Select
-                            value={u.workspace ?? ""}
-                            onChange={(e) => onWorkspace(u, e.target.value)}
-                            className="h-8 w-40"
-                            aria-label="Change workspace"
-                          >
-                            {!u.workspace ? <option value="">— Not set —</option> : null}
-                            {WORKSPACE_IDS.map((w) => (
-                              <option key={w} value={w}>
-                                {WORKSPACES[w].name}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </td>
-                    ) : null}
-                    {showManagerCol ? (
-                      <td className="py-2.5 pr-3">
-                        {isAdmin && u.role === "Member" ? (
-                          <Select
-                            value={u.managerId ?? ""}
-                            onChange={(e) => onManager(u, e.target.value)}
-                            className="h-8 w-40"
-                            aria-label="Change manager"
-                          >
-                            <option value="">— Unassigned —</option>
-                            {managers.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name || m.email}
-                              </option>
-                            ))}
-                          </Select>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                    ) : null}
-                    <td className="py-2.5 pl-3 text-right">
-                      <div className="inline-flex gap-2">
-                        {editing === u.id ? (
-                          <>
-                            <Button onClick={() => void save(u)} disabled={saving} aria-label="Save">
-                              {saving ? <Spinner /> : <Check className="h-4 w-4" />}
-                            </Button>
-                            <Button variant="outline" onClick={() => setEditing(null)} disabled={saving} aria-label="Cancel">
-                              <X className="h-4 w-4" />
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            {u.id !== meId ? (
-                              <Button variant="outline" onClick={() => onDelete(u)} aria-label="Delete user">
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardBody>
-    </Card>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
+            <th className="py-2 pr-3 font-medium">Name</th>
+            <th className="py-2 pr-3 font-medium">Email</th>
+            <th className="py-2 pr-3 font-medium">Role</th>
+            {isAdmin && showTeam ? <th className="py-2 pr-3 font-medium">Team</th> : null}
+            <th className="py-2 pl-3 text-right font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => {
+            const isEditing = editing === u.id;
+            const ledTeam = teams.find((t) => t.managerId === u.id);
+            return (
+              <tr key={u.id} className="border-b border-border/60">
+                <td className="py-2.5 pr-3 font-medium text-foreground">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar name={u.name} email={u.email} picture={u.picture} size={30} />
+                    {isEditing ? (
+                      <Input
+                        value={draft.name}
+                        onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                        onKeyDown={keys(u)}
+                        className="h-8 w-44"
+                        aria-label="Name"
+                        autoFocus
+                      />
+                    ) : (
+                      <span>
+                        {u.name || "—"}
+                        {u.id === me.id ? <span className="ml-1.5 text-xs font-normal text-muted">(you)</span> : null}
+                      </span>
+                    )}
+                  </div>
+                </td>
+                <td className="py-2.5 pr-3 text-muted">
+                  {isEditing && isAdmin ? (
+                    <Input
+                      type="email"
+                      value={draft.email}
+                      onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                      onKeyDown={keys(u)}
+                      className="h-8 w-64"
+                      aria-label="Email"
+                    />
+                  ) : (
+                    u.email
+                  )}
+                </td>
+                <td className="py-2.5 pr-3">
+                  {isAdmin ? (
+                    <Select
+                      value={u.role}
+                      onChange={(e) => onRole(u, e.target.value as Role)}
+                      className="h-8 w-32"
+                      aria-label="Change role"
+                    >
+                      <option value="Member">Employee</option>
+                      <option value="Manager">Manager</option>
+                      <option value="Admin">Admin</option>
+                    </Select>
+                  ) : (
+                    <Badge tone={ROLE_TONE[u.role]}>{u.role === "Member" ? "Employee" : u.role}</Badge>
+                  )}
+                </td>
+                {isAdmin && showTeam ? (
+                  <td className="py-2.5 pr-3">
+                    {u.role === "Admin" ? (
+                      <span className="text-muted">—</span>
+                    ) : (
+                      <Select
+                        value={u.role === "Manager" ? (ledTeam?.id ?? "") : (u.teamId ?? "")}
+                        onChange={(e) => onTeam(u, e.target.value)}
+                        className="h-8 w-60"
+                        aria-label="Change team"
+                      >
+                        <option value="">— No team —</option>
+                        {teams
+                          .filter((t) => u.role !== "Manager" || !t.managerId || t.managerId === u.id)
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({WORKSPACES[t.workspace].name})
+                            </option>
+                          ))}
+                      </Select>
+                    )}
+                  </td>
+                ) : null}
+                <td className="py-2.5 pl-3 text-right">
+                  <div className="inline-flex gap-2">
+                    {isEditing ? (
+                      <>
+                        <Button onClick={() => void save(u)} disabled={saving} aria-label="Save">
+                          {saving ? <Spinner /> : <Check className="h-4 w-4" />}
+                        </Button>
+                        <Button variant="outline" onClick={() => setEditing(null)} disabled={saving} aria-label="Cancel">
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        {u.id !== me.id ? (
+                          <Button variant="outline" onClick={() => onDelete(u)} aria-label="Delete user">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

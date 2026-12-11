@@ -2,8 +2,8 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { countAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
-import { WORKSPACE_IDS, WORKSPACES, isWorkspaceId } from "@/lib/config";
-import { addToRoster } from "@/lib/db/roster-link";
+import { WORKSPACE_IDS, WORKSPACES } from "@/lib/config";
+import { getTeam, releaseManager, releaseMember, setMemberTeam, setTeamManager, teamOfManager } from "@/lib/db/teams";
 import { listRoster, renameInRecords, writeMember } from "@/lib/db/workspace";
 import { ownerFields } from "@/lib/repo/ops";
 
@@ -27,7 +27,16 @@ export const dynamic = "force-dynamic";
 
 const ROLES: Role[] = ["Admin", "Manager", "Member"];
 
-/** PUT — Admin edits anyone (name/email/role/manager); Manager edits own employee's name. */
+/** Is `target` an employee in the team `managerId` leads? */
+async function inMyTeam(managerId: string, target: { role: string; teamId?: string | null }): Promise<boolean> {
+  const team = await teamOfManager(managerId);
+  return !!team && target.role === "Member" && target.teamId === team.id;
+}
+
+/**
+ * PUT — Admin edits anyone: name, email, role, teamId (Member: their team;
+ * Manager: the team they lead; null = none). Manager edits own employee's name.
+ */
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -39,8 +48,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     name?: string;
     email?: string;
     role?: string;
-    managerId?: string | null;
-    workspace?: string | null;
+    teamId?: string | null;
   };
   if (typeof body.name === "string") body.name = body.name.trim();
 
@@ -60,24 +68,35 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
         patch.email = email;
       }
     }
-    if (ROLES.includes(body.role as Role)) patch.role = body.role as Role;
-    if (body.managerId !== undefined) patch.managerId = body.managerId ?? null;
-    if (body.workspace !== undefined) {
-      if (body.workspace !== null && !isWorkspaceId(body.workspace)) {
-        return Response.json({ error: "Unknown workspace." }, { status: 400 });
-      }
-      patch.workspace = body.workspace;
-    }
-    if (patch.role && target.role === "Admin" && patch.role !== "Admin" && (await countAdmins()) <= 1) {
+    if (ROLES.includes(body.role as Role) && body.role !== target.role) patch.role = body.role as Role;
+    if (patch.role && target.role === "Admin" && (await countAdmins()) <= 1) {
       return Response.json({ error: "Cannot change the role of the only admin." }, { status: 400 });
+    }
+    const role = patch.role ?? target.role;
+    if (body.teamId) {
+      const team = await getTeam(body.teamId);
+      if (!team) return Response.json({ error: "Team not found." }, { status: 404 });
+      if (role === "Manager" && team.managerId && team.managerId !== id) {
+        return Response.json({ error: `${team.name} already has a manager.` }, { status: 409 });
+      }
     }
     await updateUser(id, patch);
     await syncRoster(target.email, patch);
-    if (patch.workspace && patch.workspace !== target.workspace) {
-      await addToRoster(patch.workspace, { name: patch.name ?? target.name, email: patch.email ?? target.email });
+
+    // Role change: leave what the old role had.
+    if (patch.role && target.role === "Manager") await releaseManager(id);
+    if (patch.role && target.role === "Member") await releaseMember(id);
+    const who = { id, name: patch.name ?? target.name, email: patch.email ?? target.email };
+    const teamId = body.teamId !== undefined ? body.teamId || null : patch.role ? null : undefined;
+    if (teamId !== undefined) {
+      if (role === "Member") await setMemberTeam(who, teamId);
+      else if (role === "Manager") {
+        if (teamId) await setTeamManager(teamId, id);
+        else await releaseManager(id);
+      }
     }
   } else if (me.role === "Manager") {
-    if (target.managerId !== me.id) return Response.json({ error: "Forbidden" }, { status: 403 });
+    if (!(await inMyTeam(me.id, target))) return Response.json({ error: "Forbidden" }, { status: 403 });
     const patch: UpdateUserInput = {};
     if (typeof body.name === "string") patch.name = body.name;
     await updateUser(id, patch);
@@ -88,7 +107,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
   return Response.json({ ok: true });
 }
 
-/** DELETE — Admin deletes anyone (manager delete cascades employees); Manager deletes own employee. */
+/** DELETE — Admin deletes anyone (a manager's team and employees are kept); Manager deletes own employee. */
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -103,7 +122,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
     }
     await deleteUser(id);
   } else if (me.role === "Manager") {
-    if (target.managerId !== me.id) return Response.json({ error: "Forbidden" }, { status: 403 });
+    if (!(await inMyTeam(me.id, target))) return Response.json({ error: "Forbidden" }, { status: 403 });
     await deleteUser(id);
   } else {
     return Response.json({ error: "Forbidden" }, { status: 403 });

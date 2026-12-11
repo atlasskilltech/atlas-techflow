@@ -53,11 +53,24 @@ CREATE TABLE IF NOT EXISTS users_techtrack (
   manager_id    VARCHAR(128) NULL,
   picture       VARCHAR(1024) NULL,
   workspace     VARCHAR(32)  NULL,
+  team_id       VARCHAR(128) NULL,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_manager (manager_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A team belongs to one workspace and has at most one Manager, and a Manager
+-- leads at most one team. Employees (users_techtrack.team_id) belong to one.
+CREATE TABLE IF NOT EXISTS teams_techtrack (
+  team_id      VARCHAR(128) NOT NULL,
+  name         VARCHAR(255) NOT NULL,
+  workspace    VARCHAR(32)  NOT NULL,
+  manager_id   VARCHAR(128) NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (team_id),
+  UNIQUE KEY uq_teams_manager (manager_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS reviews_techtrack (

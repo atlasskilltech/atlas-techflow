@@ -5,13 +5,18 @@
  */
 import { findById, updateUser } from "@/lib/db/users";
 import { memberByEmail } from "@/lib/db/workspace";
+import { ensureTeams } from "@/lib/db/teams";
 import { readSession } from "./session";
 import type { User } from "./types";
 
 export async function currentUser(): Promise<User | null> {
   const session = await readSession();
   if (!session) return null;
-  const user = await findById(session.sub);
+  let user = await findById(session.sub);
+  if (user && user.role !== "Admin" && !user.workspace) {
+    await ensureTeams(); // the one-time teams upgrade sets most people's workspace
+    user = await findById(session.sub);
+  }
   if (user && user.role !== "Admin" && !user.workspace) {
     user.workspace = await resolveWorkspace(user);
     await updateUser(user.id, { workspace: user.workspace }); // remember it

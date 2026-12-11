@@ -14,6 +14,16 @@ export interface User {
    * can only open that workspace; Admins can open every workspace.
    */
   workspace?: "it" | "internal" | null;
+  /** Employee: the team they belong to. */
+  teamId?: string | null;
+}
+
+/** A team: one workspace, at most one Manager (who leads only this team). */
+export interface Team {
+  id: string;
+  name: string;
+  workspace: "it" | "internal";
+  managerId: string | null;
 }
 
 /** Auth is behind this interface so the UI doesn't depend on the identity provider. */

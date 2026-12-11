@@ -22,6 +22,7 @@ function rowToUser(r: RowDataPacket): User {
     managerId: r.manager_id ?? null,
     picture: r.picture ?? null,
     workspace: r.workspace === "it" || r.workspace === "internal" ? r.workspace : null,
+    teamId: r.team_id ?? null,
   };
 }
 
@@ -54,7 +55,7 @@ export function ensureAdmin(): Promise<void> {
 export async function findByEmail(email: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE email = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE email = ? LIMIT 1",
     [email.trim().toLowerCase()],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -63,7 +64,7 @@ export async function findByEmail(email: string): Promise<User | null> {
 export async function findById(id: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE id = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE id = ? LIMIT 1",
     [id],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -72,7 +73,16 @@ export async function findById(id: string): Promise<User | null> {
 export async function listAll(): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack ORDER BY role, name",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack ORDER BY role, name",
+  );
+  return rows.map(rowToUser);
+}
+
+export async function listByTeam(teamId: string): Promise<User[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE role = 'Member' AND team_id = ? ORDER BY name",
+    [teamId],
   );
   return rows.map(rowToUser);
 }
@@ -80,7 +90,7 @@ export async function listAll(): Promise<User[]> {
 export async function listByManager(managerId: string): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace FROM users_techtrack WHERE manager_id = ? ORDER BY name",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE manager_id = ? ORDER BY name",
     [managerId],
   );
   return rows.map(rowToUser);
@@ -92,13 +102,14 @@ export interface CreateUserInput {
   role: Role;
   managerId?: string | null;
   workspace?: "it" | "internal" | null;
+  teamId?: string | null;
 }
 
 export async function createUser(input: CreateUserInput): Promise<User> {
   await ensureSchema();
   const id = uid("u");
   await getPool().query(
-    "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id, workspace) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id, workspace, team_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     [
       id,
       input.email.trim().toLowerCase(),
@@ -107,6 +118,7 @@ export async function createUser(input: CreateUserInput): Promise<User> {
       input.role,
       input.role === "Member" ? (input.managerId ?? null) : null,
       input.workspace ?? null,
+      input.role === "Member" ? (input.teamId ?? null) : null,
     ],
   );
   return {
@@ -116,6 +128,7 @@ export async function createUser(input: CreateUserInput): Promise<User> {
     role: input.role,
     managerId: input.managerId ?? null,
     workspace: input.workspace ?? null,
+    teamId: input.role === "Member" ? (input.teamId ?? null) : null,
   };
 }
 
@@ -124,6 +137,7 @@ export interface UpdateUserInput {
   email?: string;
   picture?: string | null;
   workspace?: "it" | "internal" | null;
+  teamId?: string | null;
   role?: Role;
   managerId?: string | null;
 }
@@ -139,6 +153,10 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<vo
   if (patch.email !== undefined) {
     sets.push("email = ?");
     vals.push(patch.email.trim().toLowerCase());
+  }
+  if (patch.teamId !== undefined) {
+    sets.push("team_id = ?");
+    vals.push(patch.teamId);
   }
   if (patch.workspace !== undefined) {
     sets.push("workspace = ?");
@@ -163,11 +181,15 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<vo
   await getPool().query(`UPDATE users_techtrack SET ${sets.join(", ")} WHERE id = ?`, vals);
 }
 
-/** Delete a user. If the user is a Manager, their employees are deleted too. */
+/**
+ * Delete one user. A deleted Manager's team stays, without a manager; their
+ * employees are kept (never deleted along with them).
+ */
 export async function deleteUser(id: string): Promise<void> {
   await ensureSchema();
   const pool = getPool();
-  await pool.query("DELETE FROM users_techtrack WHERE manager_id = ?", [id]); // cascade employees
+  await pool.query("UPDATE teams_techtrack SET manager_id = NULL WHERE manager_id = ?", [id]);
+  await pool.query("UPDATE users_techtrack SET manager_id = NULL WHERE manager_id = ?", [id]);
   await pool.query("DELETE FROM users_techtrack WHERE id = ?", [id]);
 }
 
