@@ -31,7 +31,9 @@ export interface NavSection {
 export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
   const base = `/${config.id}`;
   const canManageUsers = role === "Admin" || role === "Manager";
-  return [
+  // Employees only add their own log entries; the Manage pages are read-only for them.
+  const isMember = role === "Member";
+  const sections: NavSection[] = [
     {
       items: [
         { label: "Dashboard", href: `${base}/dashboard`, icon: LayoutDashboard },
@@ -58,14 +60,32 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
         ...(canManageUsers
           ? [{ label: "Users & Teams", href: `${base}/users`, icon: UserCog } as NavItem]
           : []),
-        { label: "Team Roster", href: `${base}/roster`, icon: Users },
-        ...(config.custom ? [] : [{ label: "Claude Projects", href: `${base}/claude`, icon: Sparkles } as NavItem]),
-        { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings },
-        { label: "Export", href: `${base}/export`, icon: Download },
+        ...(isMember
+          ? []
+          : [
+              { label: "Team Roster", href: `${base}/roster`, icon: Users } as NavItem,
+              ...(config.custom ? [] : [{ label: "Claude Projects", href: `${base}/claude`, icon: Sparkles } as NavItem]),
+              { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings } as NavItem,
+              { label: "Export", href: `${base}/export`, icon: Download } as NavItem,
+            ]),
         ...(role === "Admin" ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
       ],
     },
   ];
+  return sections.filter((s) => s.items.length > 0);
+}
+
+/** Manage pages an employee (Member) can't use; they are hidden and redirect home. */
+export const MEMBER_HIDDEN_PAGES = ["roster", "claude", "targets", "export", "users", "team-types"];
+
+/**
+ * Where a user lands in a workspace: employees go straight to the workspace's main log
+ * (e.g. Work Item Log), everyone else to the dashboard.
+ */
+export function homeHref(config: WorkspaceConfig, role?: Role): string {
+  const firstLog = config.logs[0];
+  if (role === "Member" && firstLog) return `/${config.id}/logs/${firstLog.key}`;
+  return `/${config.id}/dashboard`;
 }
 
 export function allNavItems(config: WorkspaceConfig, role?: Role): NavItem[] {

@@ -35,7 +35,7 @@ function LoginView() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) router.replace(`/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/dashboard`);
+    if (!loading && user) router.replace(`/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/start`);
   }, [loading, user, router]);
 
   const start = () => {

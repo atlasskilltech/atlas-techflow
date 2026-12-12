@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     }
 
     await setSessionCookie(user);
-    const res = NextResponse.redirect(`${base}/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/dashboard`);
+    const res = NextResponse.redirect(`${base}/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/start`);
     res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });
     return res;
   } catch (err) {
