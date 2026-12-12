@@ -93,9 +93,18 @@ export function makeCursor(at: Date | null, id: string | number): string | null 
   return at && !isNaN(at.getTime()) ? `${at.toISOString()}|${id}` : null;
 }
 
+/** Date/time text with no timezone ("2026-07-05 14:30:00") — the portals mean IST. */
+const NAIVE = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/;
+
 export function toDateOrNull(v: unknown): Date | null {
   if (v === null || v === undefined || v === "") return null;
-  const d = v instanceof Date ? v : new Date(String(v));
+  let d: Date;
+  if (v instanceof Date) d = v;
+  else {
+    const text = String(v).trim();
+    const m = NAIVE.exec(text);
+    d = new Date(m ? `${m[1]}T${m[2] ?? "00:00"}+05:30` : text);
+  }
   return isNaN(d.getTime()) ? null : d;
 }
 

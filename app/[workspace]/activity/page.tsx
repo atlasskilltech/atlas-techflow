@@ -102,7 +102,7 @@ function ago(iso: string | null): string {
 function statusTone(status: string): "green" | "amber" | "red" | "slate" {
   if (DONE.has(status)) return "green";
   if (status === "reopened") return "red";
-  if (status === "in_progress" || status === "open") return "amber";
+  if (status === "in_progress" || status === "open" || status === "on_hold") return "amber";
   return "slate";
 }
 

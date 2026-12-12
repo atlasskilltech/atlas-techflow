@@ -62,3 +62,27 @@ describe("connections", () => {
     expect(cleanBaseUrl("ftp://x")).toBeNull();
   });
 });
+
+describe("portal dates and cursors", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads a date with no timezone as IST", async () => {
+    const { toDateOrNull } = await import("./sources/portal-db");
+    expect(toDateOrNull("2026-07-05 14:30:00")?.toISOString()).toBe("2026-07-05T09:00:00.000Z");
+    expect(toDateOrNull("2026-07-05T14:30:00Z")?.toISOString()).toBe("2026-07-05T14:30:00.000Z");
+  });
+
+  it("starts again from the start date when the portal rejects the saved cursor", async () => {
+    const { apiSource } = await import("./sources/portal-api");
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      if (url.includes("cursor=")) return new Response(JSON.stringify({ message: "Invalid cursor" }), { status: 400 });
+      return new Response(JSON.stringify({ data: { items: [{ id: "1" }], nextCursor: "n", more: false } }));
+    });
+    const r = await apiSource("crm", "CRM", "https://p", "k").fetch("stale", new Date("2026-07-01T00:00:00Z"));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).not.toContain("cursor=");
+    expect(r.items).toHaveLength(1);
+  });
+});

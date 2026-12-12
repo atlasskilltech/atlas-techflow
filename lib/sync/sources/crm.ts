@@ -8,6 +8,7 @@
  */
 import { MongoClient, ObjectId, type Document } from "mongodb";
 import type { SourceResult, SyncItem, SyncPerson, SyncSource } from "../types";
+import { normStatus } from "../map";
 import { makeCursor, parseCursor, str, toDateOrNull } from "./portal-db";
 import { BATCH } from "./tickets-mysql";
 
@@ -120,7 +121,7 @@ async function fetchCrm(cursor: string | null, since: Date): Promise<SourceResul
       itemType: str(r.ticketType) || null,
       category: [str(r.category), str(r.subCategory)].filter(Boolean).join(" › ") || null,
       priority: str(r.priority) || null,
-      status: str(r.status) || "open",
+      status: normStatus(r.status),
       createdAt: toDateOrNull(r.createdAt),
       resolvedAt: toDateOrNull(r.resolvedAt),
       dueAt: toDateOrNull(r.tatDueAt),

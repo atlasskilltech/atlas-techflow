@@ -8,6 +8,7 @@
  */
 import type { RowDataPacket } from "mysql2";
 import type { SourceResult, SyncItem, SyncPerson, SyncSource } from "../types";
+import { normStatus } from "../map";
 import {
   columnsOf,
   ident,
@@ -107,11 +108,6 @@ function updExpr(cols: Set<string>, def: PortalTicketDef): string {
   const parts = def.updatedCols.filter((c) => cols.has(c)).map((c) => `COALESCE(t.${ident(c)}, t.\`created_at\`)`);
   if (parts.length === 0) return "t.`created_at`";
   return parts.length === 1 ? parts[0] : `GREATEST(${parts.join(", ")})`;
-}
-
-function normStatus(v: unknown): string {
-  const s = str(v).toLowerCase().replace(/\s+/g, "_");
-  return s || "open";
 }
 
 async function fetchTickets(def: PortalTicketDef, cursor: string | null, since: Date): Promise<SourceResult> {

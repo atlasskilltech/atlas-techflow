@@ -19,6 +19,7 @@
 import type { SourceResult, SyncItem, SyncPerson, SyncRole, SyncSource } from "../types";
 import { BATCH } from "./tickets-mysql";
 import { toDateOrNull } from "./portal-db";
+import { normStatus } from "../map";
 
 const ROLES = new Set<SyncRole>(["assignee", "replied", "resolved", "author"]);
 
@@ -67,7 +68,7 @@ export function fromDto(source: string, t: TicketDTO): SyncItem | null {
     itemType: s(t.type) || null,
     category: s(t.category) || null,
     priority: s(t.priority) || null,
-    status: s(t.status).toLowerCase().replace(/\s+/g, "_") || "open",
+    status: normStatus(t.status),
     createdAt: toDateOrNull(t.createdAt),
     updatedAt: toDateOrNull(t.updatedAt) ?? toDateOrNull(t.createdAt),
     resolvedAt: toDateOrNull(t.resolvedAt),
@@ -109,6 +110,11 @@ export async function fetchFeed(
   return { items, cursor: next, more: Boolean(data.more) && Boolean(next) };
 }
 
+export function isCursorRejected(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /^HTTP 4(00|10|22)\b/.test(msg) && /cursor/i.test(msg);
+}
+
 /** A portal source that reads through its connector API with a saved connection. */
 export function apiSource(id: string, label: string, baseUrl: string, key: string): SyncSource {
   return {
@@ -117,6 +123,16 @@ export function apiSource(id: string, label: string, baseUrl: string, key: strin
     stateKey: `api:${id}`,
     mode: "api",
     configured: () => Boolean(baseUrl && key),
-    fetch: (cursor, since) => fetchFeed(id, baseUrl, key, cursor, since),
+    fetch: async (cursor, since) => {
+      try {
+        return await fetchFeed(id, baseUrl, key, cursor, since);
+      } catch (err) {
+        // The portal no longer accepts the cursor we saved (its format changed or it
+        // expired): start again from the sync start date. Re-reading is safe — records
+        // are keyed by ticket id, so nothing is duplicated.
+        if (cursor && isCursorRejected(err)) return fetchFeed(id, baseUrl, key, null, since);
+        throw err;
+      }
+    },
   };
 }

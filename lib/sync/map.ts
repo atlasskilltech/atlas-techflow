@@ -192,6 +192,25 @@ export function istDate(d: Date | null | undefined): string | null {
 
 const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
 
+/**
+ * A portal's status, whatever its spelling ("In Progress", "in-progress", "Completed",
+ * "Re-opened", "Cancelled"), as one of: open | in_progress | on_hold | resolved | closed |
+ * reopened | invalid | merged. Unknown statuses are kept (snake_case) and count as not done.
+ */
+export function normStatus(value: unknown): string {
+  const raw = String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (!raw) return "open";
+  if (/^re_?open/.test(raw)) return "reopened";
+  if (/^(resolved|fixed|done|completed?|solved)$/.test(raw)) return "resolved";
+  if (/^closed?$/.test(raw)) return "closed";
+  if (/^(invalid|cancell?ed|rejected|duplicate|wont_?fix|not_?an?_?issue|spam)$/.test(raw)) return "invalid";
+  if (/^(merged)$/.test(raw)) return "merged";
+  if (/^(in_?progress|wip|working|under_?progress|ongoing|assigned|in_?review|testing|qa)$/.test(raw)) return "in_progress";
+  if (/^(on_?hold|hold|paused|waiting|awaiting.*|pending_.*)$/.test(raw)) return "on_hold";
+  if (/^(open|new|pending|to_?do|raised|submitted)$/.test(raw)) return "open";
+  return raw;
+}
+
 export function isDone(status: string): boolean {
   return DONE.has(status);
 }

@@ -128,3 +128,18 @@ describe("records", () => {
     expect(merged.assignedTo).toBe("Meraj Syed");
   });
 });
+
+describe("normStatus", () => {
+  it("folds the spellings portals use", async () => {
+    const { normStatus, isDone } = await import("./map");
+    expect(normStatus("In Progress")).toBe("in_progress");
+    expect(normStatus("in-progress")).toBe("in_progress");
+    expect(normStatus("Completed")).toBe("resolved");
+    expect(normStatus("Re-opened")).toBe("reopened");
+    expect(normStatus("Cancelled")).toBe("invalid");
+    expect(normStatus("On Hold")).toBe("on_hold");
+    expect(normStatus("")).toBe("open");
+    expect(isDone(normStatus("Done"))).toBe(true);
+    expect(isDone(normStatus("On Hold"))).toBe(false);
+  });
+});
