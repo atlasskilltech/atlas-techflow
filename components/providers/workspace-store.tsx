@@ -21,6 +21,7 @@ import type {
 } from "@/lib/types";
 import { repository, type WorkspaceOp } from "@/lib/repo";
 import { ownerFieldOf } from "@/lib/repo/ops";
+import { employeeAssignees } from "@/lib/log/owners";
 import { emptyState } from "@/lib/seed/seed";
 import { can } from "@/lib/auth";
 import { uid } from "@/lib/utils";
@@ -210,10 +211,12 @@ export function WorkspaceStoreProvider({
     if (!state) return null;
     const isManager = can(user?.role, "editLogs");
 
-    /** Employees can only log work for themselves. */
+    /** Employees log their own work: always on it, may add teammates (server checks the same). */
     const asMine = (logKey: string, rec: Partial<LogRecord>): Partial<LogRecord> => {
       const field = ownerFieldOf(config, logKey);
-      return !isManager && field && myMember ? { ...rec, [field]: myMember.name } : rec;
+      if (isManager || !field || !myMember) return rec;
+      const multiple = !!config.logs.find((l) => l.key === logKey)?.fields.find((f) => f.key === field)?.multiple;
+      return { ...rec, [field]: employeeAssignees(rec[field], myMember.name, state.roster.map((m) => m.name), multiple) };
     };
 
     const addRecord: Store["addRecord"] = (logKey, rec) => {

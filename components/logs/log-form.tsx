@@ -196,7 +196,13 @@ export function LogEntryForm({
                 : hrDir?.source === "hr"
                   ? "No one found in this department in HRMS."
                   : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
-              : f.help;
+              : lockedOwner && f.listKey === "members"
+                ? record
+                  ? "Only a manager can change who this is assigned to."
+                  : f.multiple
+                    ? "You are always on it. Add teammates who worked on it too."
+                    : f.help
+                : f.help;
           return (
             <Field
               key={f.key}
@@ -222,12 +228,15 @@ export function LogEntryForm({
                     value={form[f.key]}
                     onChange={(v) => set(f.key, v)}
                     values={splitMulti(form[f.key])}
-                    onChangeMulti={(vs) => set(f.key, joinMulti(vs))}
+                    onChangeMulti={(vs) =>
+                      // an employee is always on their own entry
+                      set(f.key, joinMulti(lockedOwner && f.listKey === "members" ? [lockedOwner, ...vs.filter((v) => v !== lockedOwner)] : vs))
+                    }
                     options={opts}
                     manage={manageFor(f, base)}
                     searchThreshold={f.allowOther ? 0 : undefined}
                     placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
-                    disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
+                    disabled={(!!lockedOwner && f.listKey === "members" && (!!record || !f.multiple)) || (f.hrSource === "people" && opts.length === 0)}
                   />
                 ) : f.type === "rating" ? (
                   <Combobox

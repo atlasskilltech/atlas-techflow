@@ -22,6 +22,7 @@ import {
 } from "@/lib/db/workspace";
 import { ownerFieldOf, ownerFields, type WorkspaceOp } from "@/lib/repo/ops";
 import { hasValue } from "@/lib/log/multi";
+import { employeeAssignees } from "@/lib/log/owners";
 import type { LogRecord, Member } from "@/lib/types";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
@@ -91,7 +92,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (!manager) {
           const mine = await memberByEmail(id, me.email);
           if (!mine) return forbidden("You're not on the roster yet. Ask an admin to add you.");
-          for (const r of recs) r[field] = mine.name; // employees can only log their own work
+          // employees log their own work: they are always on it and may add teammates from the roster
+          const roster = (await listRoster(id)).map((m) => m.name);
+          const multiple = !!config.logs.find((l) => l.key === op.logKey)?.fields.find((f) => f.key === field)?.multiple;
+          for (const r of recs) r[field] = employeeAssignees(r[field], mine.name, roster, multiple);
         }
         // "sync" rows only come from the portal sync; employees always log "manual" work.
         for (const r of recs) {
