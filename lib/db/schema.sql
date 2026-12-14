@@ -165,3 +165,14 @@ CREATE TABLE IF NOT EXISTS sync_connections_techtrack (
   updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (source)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+;
+
+-- Dropdown choices a user added themselves with "Other" (only that user sees them).
+CREATE TABLE IF NOT EXISTS user_options_techtrack (
+  user_id      VARCHAR(128)  NOT NULL,
+  workspace_id VARCHAR(64)   NOT NULL,
+  list_key     VARCHAR(64)   NOT NULL,
+  value        VARCHAR(255)  NOT NULL,
+  created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, workspace_id, list_key, value)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4

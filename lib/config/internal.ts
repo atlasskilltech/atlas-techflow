@@ -169,7 +169,7 @@ const logs: LogDef[] = [
     fields: [
       { key: "dateCreated", label: "Date created", type: "date" },
       { key: "workItem", label: "Work item (ID & title)", type: "text", required: true },
-      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true, multiple: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true, multiple: true },
       {
         key: "department",
         label: "Requesting department",
@@ -188,7 +188,7 @@ const logs: LogDef[] = [
         appOnly: true,
         help: "People in the chosen department (from HRMS).",
       },
-      { key: "workType", label: "Work type", type: "select", listKey: "workType", required: true, multiple: true },
+      { key: "workType", label: "Work type", type: "select", listKey: "workType", allowOther: true, required: true, multiple: true },
       { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true, multiple: true },
       {
         key: "status",
@@ -243,7 +243,7 @@ const logs: LogDef[] = [
     hasSource: false,
     fields: [
       { key: "releaseDate", label: "Release date", type: "date", required: true },
-      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true },
       { key: "version", label: "Version / release", type: "text" },
       { key: "releasedBy", label: "Released by", type: "select", listKey: "members", required: true },
       { key: "releaseType", label: "Release type", type: "select", listKey: "releaseType" },
@@ -265,7 +265,7 @@ const logs: LogDef[] = [
     hasSource: false,
     fields: [
       { key: "reportedAt", label: "Reported at", type: "datetime", required: true },
-      { key: "platform", label: "Platform", type: "select", listKey: "platform" },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true },
       { key: "severity", label: "Severity", type: "select", listKey: "severity", required: true },
       { key: "reportedBy", label: "Reported by (department)", type: "select", listKey: "department" },
       { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true },
@@ -288,7 +288,7 @@ const logs: LogDef[] = [
     hasSource: false,
     fields: [
       { key: "month", label: "Month", type: "date", required: true, help: "Use the 1st of the month." },
-      { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
+      { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true },
       { key: "owner", label: "Platform owner", type: "select", listKey: "members", required: true },
       { key: "uptime", label: "Uptime (0-1)", type: "number", min: 0, max: 1, help: "e.g. 0.995 for 99.5%" },
       { key: "unplannedIncidents", label: "Unplanned incidents", type: "number", min: 0 },

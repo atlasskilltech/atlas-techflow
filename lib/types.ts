@@ -73,6 +73,11 @@ export interface LogField {
   dependsOn?: string;
   /** Select several values; stored joined with "; " (lib/log/multi.ts). */
   multiple?: boolean;
+  /**
+   * Dropdown offers "Other": the user types a new value, which is saved as a
+   * choice only THEY see from then on (lib/db/user-options.ts).
+   */
+  allowOther?: boolean;
 }
 
 /**
