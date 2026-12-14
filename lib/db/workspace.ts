@@ -181,6 +181,16 @@ export async function getRecord(
   return { logKey: String(r.log_key), record: { id: String(r.record_id), source: r.source, ...fields } as LogRecord };
 }
 
+/** Every entry of one log (e.g. the Work Item Log). */
+export async function listLogRecords(workspaceId: string, logKey: string): Promise<LogRecord[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT record_id, source, data FROM records_techtrack WHERE workspace_id = ? AND log_key = ?",
+    [workspaceId, logKey],
+  );
+  return rows.map((r) => ({ id: String(r.record_id), source: r.source, ...parseJson<Record<string, unknown>>(r.data, {}) }) as LogRecord);
+}
+
 /** Replace one record's fields (the caller merges the patch first). */
 export async function writeRecord(workspaceId: string, rec: LogRecord): Promise<void> {
   await ensureSchema();

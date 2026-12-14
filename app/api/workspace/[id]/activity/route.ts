@@ -2,6 +2,9 @@ import type { NextRequest } from "next/server";
 import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
 import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { listActivity } from "@/lib/sync/store";
+import { listLogRecords, listRoster } from "@/lib/db/workspace";
+import { techtrackActivity } from "@/lib/sync/techtrack-activity";
+import { TICKET_LOG_KEY } from "@/lib/email/ticket-send";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +12,8 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/workspace/[id]/activity?from=YYYY-MM-DD&to=YYYY-MM-DD&member=email
  * Portal work of the Software Development team (synced read-only from the
- * other ATLAS portals and GitHub). Anyone who can open the workspace.
+ * other ATLAS portals and GitHub) plus tickets raised in TechTrack's own Work
+ * Item Log. Anyone who can open the workspace.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -27,7 +31,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const from = day(q.get("from"), false) ?? new Date("2026-07-01T00:00:00+05:30");
   const to = day(q.get("to"), true) ?? new Date();
   try {
-    return Response.json(await listActivity({ from, to, memberEmail: q.get("member") }));
+    const member = q.get("member");
+    const [portal, records, roster] = await Promise.all([
+      listActivity({ from, to, memberEmail: member }),
+      listLogRecords(id, TICKET_LOG_KEY),
+      listRoster(id),
+    ]);
+    // tickets raised in TechTrack itself, beside the portal ones (newest first)
+    const all = [...portal, ...techtrackActivity(records, roster, from, to, member, `/${id}/logs/${TICKET_LOG_KEY}`)];
+    const at = (r: { actedAt: string | null; eventAt: string | null }) => r.actedAt ?? r.eventAt ?? "";
+    all.sort((a, b) => at(b).localeCompare(at(a)));
+    return Response.json(all);
   } catch (err) {
     console.error("[activity:GET]", err);
     return Response.json({ error: "Failed to load activity" }, { status: 500 });

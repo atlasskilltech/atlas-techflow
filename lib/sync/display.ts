@@ -11,6 +11,7 @@ const PORTAL_LABELS: Record<string, string> = {
   hr: "HRMS",
   dashboard: "ATLAS Dashboard",
   github: "GitHub",
+  techtrack: "TechTrack",
 };
 
 export function portalLabel(source: string): string {

@@ -79,6 +79,7 @@ const PORTALS: Record<string, string> = {
   hr: "HRMS",
   dashboard: "ATLAS Dashboard",
   github: "GitHub",
+  techtrack: "TechTrack",
 };
 
 const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
@@ -102,7 +103,7 @@ function ago(iso: string | null): string {
 function statusTone(status: string): "green" | "amber" | "red" | "slate" {
   if (DONE.has(status)) return "green";
   if (status === "reopened") return "red";
-  if (status === "in_progress" || status === "open" || status === "on_hold") return "amber";
+  if (status === "in_progress" || status === "in_review" || status === "open" || status === "on_hold") return "amber";
   return "slate";
 }
 
@@ -267,7 +268,7 @@ export default function PortalActivityPage() {
     <div>
       <PageHeader
         title="Portal Activity"
-        description="Work the Software Development team did in the other ATLAS portals (support tickets) and on GitHub, synced automatically and read-only."
+        description="Work the Software Development team did in the other ATLAS portals (support tickets), on GitHub, and tickets raised here in TechTrack (Work Item Log)."
         action={
           isAdmin ? (
             <Button onClick={() => runNow()}>
