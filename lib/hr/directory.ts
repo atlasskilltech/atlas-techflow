@@ -1,0 +1,107 @@
+/**
+ * The university's departments and the people in each, read from the HRMS
+ * database (READ-ONLY, through the portal sync's read-only pool). SERVER-ONLY.
+ *
+ * Feeds the Work Item Log form: pick a Requesting department, then the person
+ * in it who asked for the work. Only names, designations and departments leave
+ * the server — no e-mail, phone or employee code. Cached in process for
+ * HR_DIRECTORY_TTL_MIN (default 10) minutes; if HRMS cannot be read the form
+ * keeps its built-in department list.
+ */
+import type { RowDataPacket } from "mysql2";
+import { ident, portalDbConfigured, read, tableExists } from "@/lib/sync/sources/portal-db";
+
+export interface HrPerson {
+  name: string;
+  designation: string | null;
+}
+
+export interface HrDirectory {
+  /** Department names, A→Z. */
+  departments: string[];
+  /** Department name → people in it, A→Z. */
+  people: Record<string, HrPerson[]>;
+}
+
+function envName(name: string, fallback: string): string {
+  const v = process.env[name];
+  return v && v.trim() ? v.trim() : fallback;
+}
+
+const ttlMs = () => Math.max(1, Number(process.env.HR_DIRECTORY_TTL_MIN) || 10) * 60_000;
+
+let cache: { at: number; value: HrDirectory } | null = null;
+let inflight: Promise<HrDirectory | null> | null = null;
+
+/** Group raw rows into the directory shape (pure — unit tested). */
+export function buildDirectory(
+  depts: { id: number; name: string }[],
+  people: { name: string; designation: string | null; departmentId: number }[],
+): HrDirectory {
+  const nameById = new Map<number, string>();
+  for (const d of depts) {
+    const n = String(d.name ?? "").trim();
+    if (n) nameById.set(Number(d.id), n);
+  }
+  const byDept: Record<string, HrPerson[]> = {};
+  for (const p of people) {
+    const dept = nameById.get(Number(p.departmentId));
+    const name = String(p.name ?? "").replace(/\s+/g, " ").trim();
+    if (!dept || !name) continue;
+    (byDept[dept] ??= []).push({ name, designation: p.designation ? String(p.designation).trim() || null : null });
+  }
+  const sortByName = (a: HrPerson, b: HrPerson) => a.name.localeCompare(b.name);
+  for (const list of Object.values(byDept)) {
+    list.sort(sortByName);
+    // the same name twice in one department is one choice in a dropdown
+    for (let i = list.length - 1; i > 0; i--) if (list[i].name === list[i - 1].name) list.splice(i, 1);
+  }
+  const departments = [...new Set(nameById.values())].sort((a, b) => a.localeCompare(b));
+  return { departments, people: byDept };
+}
+
+async function load(): Promise<HrDirectory | null> {
+  if (!portalDbConfigured()) return null;
+  const D = envName("SYNC_HR_DB", "diceapp_adobe");
+  const p = envName("SYNC_HR_PREFIX", "atlas_hrapp_");
+  const deptT = `${p}department`;
+  const empT = `${p}employee`;
+  const desT = `${p}designation`;
+  if (!(await tableExists(D, deptT)) || !(await tableExists(D, empT))) return null;
+  const hasDes = await tableExists(D, desT);
+  const depts = await read<RowDataPacket[]>(
+    `SELECT \`id\`, \`name\` FROM ${ident(D)}.${ident(deptT)}
+      WHERE \`is_active\` = 1 AND \`deleted_at\` IS NULL`,
+  );
+  const people = await read<RowDataPacket[]>(
+    `SELECT e.\`display_name\` AS name, e.\`department_id\` AS departmentId
+            ${hasDes ? ", d.`name` AS designation" : ", NULL AS designation"}
+       FROM ${ident(D)}.${ident(empT)} e
+       ${hasDes ? `LEFT JOIN ${ident(D)}.${ident(desT)} d ON d.\`id\` = e.\`designation_id\`` : ""}
+      WHERE e.\`deleted_at\` IS NULL AND e.\`employment_status\` <> 'SEPARATED'`,
+  );
+  return buildDirectory(
+    depts.map((r) => ({ id: Number(r.id), name: String(r.name ?? "") })),
+    people.map((r) => ({ name: String(r.name ?? ""), designation: r.designation ?? null, departmentId: Number(r.departmentId) })),
+  );
+}
+
+/** The HR directory, or null when HRMS can't be read (the caller keeps its own list). */
+export async function getHrDirectory(): Promise<HrDirectory | null> {
+  if (cache && Date.now() - cache.at < ttlMs()) return cache.value;
+  if (!inflight) {
+    inflight = load()
+      .then((value) => {
+        if (value) cache = { at: Date.now(), value };
+        return value ?? cache?.value ?? null;
+      })
+      .catch((err) => {
+        console.error("[hr-directory] could not read HRMS", err);
+        return cache?.value ?? null; // keep serving the last good copy
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}

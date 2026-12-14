@@ -170,7 +170,16 @@ const logs: LogDef[] = [
       { key: "dateCreated", label: "Date created", type: "date" },
       { key: "workItem", label: "Work item (ID & title)", type: "text", required: true },
       { key: "platform", label: "Platform", type: "select", listKey: "platform", required: true },
-      { key: "department", label: "Requesting department", type: "select", listKey: "department" },
+      { key: "department", label: "Requesting department", type: "select", listKey: "department", hrSource: "departments" },
+      {
+        key: "requestedBy",
+        label: "Requested by",
+        type: "select",
+        hrSource: "people",
+        dependsOn: "department",
+        appOnly: true,
+        help: "People in the chosen department (from HRMS).",
+      },
       { key: "workType", label: "Work type", type: "select", listKey: "workType", required: true },
       { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true },
       {

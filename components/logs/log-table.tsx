@@ -183,7 +183,7 @@ export function LogTable({ logKey }: { logKey: string }) {
               aria-label={`Filter by ${f.label}`}
             >
               <option value="">All {f.label.toLowerCase()}</option>
-              {(state.config.lists[f.listKey!] ?? []).map((o) => (
+              {[...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.map((r) => String(r[f.key] ?? "")).filter(Boolean)])].map((o) => (
                 <option key={o} value={o}>
                   {o}
                 </option>

@@ -64,6 +64,13 @@ export interface LogField {
   multiline?: boolean;
   /** App-only field: kept in TechTrack but not written into the Excel workbook template. */
   appOnly?: boolean;
+  /**
+   * Options come from the HRMS directory: "departments" (department names) or
+   * "people" (the people in the department chosen in `dependsOn`).
+   */
+  hrSource?: "departments" | "people";
+  /** For hrSource "people": the field holding the department. */
+  dependsOn?: string;
 }
 
 /**

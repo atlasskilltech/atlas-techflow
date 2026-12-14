@@ -8,6 +8,8 @@ import { parseStatusLog, stampStatus } from "@/lib/log/status";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { hrOptions, keepDependent } from "@/lib/log/hr-options";
+import { useHrDirectory } from "./use-hr-directory";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
   if (field.listKey === "members") return roster.map((m) => m.name);
@@ -80,7 +82,16 @@ export function LogEntryForm({
     setErrors({});
   }
 
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const hrDir = useHrDirectory(open && log.fields.some((f) => f.hrSource));
+  const set = (k: string, v: string) =>
+    setForm((f) => {
+      const next = { ...f, [k]: v };
+      // a person picked for another department no longer applies
+      for (const d of log.fields) {
+        if (d.dependsOn === k && !keepDependent(d, hrDir, next)) next[d.key] = "";
+      }
+      return next;
+    });
 
   const submit = () => {
     const errs: Record<string, string> = {};
@@ -125,14 +136,24 @@ export function LogEntryForm({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {log.fields.map((f) => {
-          const opts = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
+          const hr = hrOptions(f, hrDir, form);
+          const opts =
+            hr ?? (f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : []).map((o) => ({ value: o, label: o }));
+          const waitingFor = f.hrSource === "people" && f.dependsOn && !form[f.dependsOn] ? f.dependsOn : null;
+          const help = waitingFor
+            ? `Choose the ${(log.fields.find((x) => x.key === waitingFor)?.label ?? "department").toLowerCase()} first.`
+            : f.hrSource === "people" && opts.length === 0
+              ? hrDir
+                ? "No one found in this department in HRMS."
+                : "Loading people from HRMS…"
+              : f.help;
           return (
             <Field
               key={f.key}
               label={f.label}
               required={f.required}
               error={errors[f.key]}
-              help={f.help}
+              help={help}
               className={f.multiline ? "sm:col-span-2" : undefined}
             >
               {(id) =>
@@ -149,12 +170,12 @@ export function LogEntryForm({
                     id={id}
                     value={form[f.key]}
                     onChange={(e) => set(f.key, e.target.value)}
-                    disabled={!!lockedOwner && f.listKey === "members"}
+                    disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
                   >
                     <option value="">—</option>
                     {opts.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
+                      <option key={o.value} value={o.value}>
+                        {o.label}
                       </option>
                     ))}
                   </Select>
