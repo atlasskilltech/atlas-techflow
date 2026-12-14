@@ -78,6 +78,8 @@ export interface LogField {
    * choice only THEY see from then on (lib/db/user-options.ts).
    */
   allowOther?: boolean;
+  /** Required when adding an entry (not when editing an older one that has none). */
+  requiredOnAdd?: boolean;
   /** Filled in by the app (status changes); not shown in the add / edit form. */
   auto?: boolean;
   /** Kept and exported, but not shown as a column in the log table. */

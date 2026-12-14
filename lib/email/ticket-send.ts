@@ -1,0 +1,80 @@
+/**
+ * Send the ticket mails for a Work Item Log entry. SERVER-ONLY.
+ * Assigned to → the roster e-mail; Requested by → the official e-mail from
+ * HRMS (looked up in the chosen department). Each person gets their own mail;
+ * Tech is BCC'd once per event (or gets it directly if nobody has an e-mail).
+ * Never throws — a mail failure must not fail the save.
+ */
+import type { LogRecord, Member } from "@/lib/types";
+import { splitMulti } from "@/lib/log/multi";
+import { emailsOf, getHrDirectory } from "@/lib/hr/directory";
+import { sendMail } from "./sendgrid";
+import { TECH_BCC, renderTicketEmail, type RecipientRole, type TicketEvent } from "./ticket";
+
+/** The log ticket mails are sent for. */
+export const TICKET_LOG_KEY = "workItems";
+
+export interface TicketRecipient {
+  name: string;
+  email: string;
+  role: RecipientRole;
+}
+
+/** Who to mail: the assignees (roster) and the requesters (HRMS), once each. Pure. */
+export function ticketRecipients(
+  record: LogRecord,
+  roster: Member[],
+  requesters: { name: string; email: string }[],
+): TicketRecipient[] {
+  const out = new Map<string, TicketRecipient>();
+  const byName = new Map(roster.map((m) => [m.name.toLowerCase(), m]));
+  for (const name of splitMulti(record.assignedTo)) {
+    const email = (byName.get(name.toLowerCase())?.email ?? "").trim().toLowerCase();
+    if (email && !out.has(email)) out.set(email, { name, email, role: "assignee" });
+  }
+  for (const r of requesters) {
+    const email = r.email.toLowerCase();
+    if (!out.has(email)) out.set(email, { name: r.name, email, role: "requester" });
+  }
+  return [...out.values()];
+}
+
+export async function sendTicketMails(params: {
+  workspace: string;
+  event: TicketEvent;
+  record: LogRecord;
+  previousStatus?: string | null;
+  actor: string;
+  actorEmail?: string;
+  roster: Member[];
+}): Promise<void> {
+  try {
+    if (!process.env.SENDGRID_API_KEY) return;
+    const { record } = params;
+    const names = splitMulti(record.requestedBy);
+    const dir = names.length ? await getHrDirectory().catch(() => null) : null;
+    const requesters = dir ? emailsOf(dir, names, splitMulti(record.department)) : [];
+    const recipients = ticketRecipients(record, params.roster, requesters);
+    const base = (process.env.APP_URL || "").replace(/\/$/, "");
+    const link = base ? `${base}/${params.workspace}/logs/${TICKET_LOG_KEY}` : undefined;
+
+    const list: TicketRecipient[] = recipients.length ? recipients : [{ name: "Tech Team", email: TECH_BCC, role: "assignee" }];
+    let bccDone = false;
+    for (const r of list) {
+      const mail = renderTicketEmail({
+        event: params.event,
+        record,
+        previousStatus: params.previousStatus,
+        actor: params.actor,
+        recipient: r,
+        link,
+      });
+      const bcc: string[] = !bccDone && r.email !== TECH_BCC ? [TECH_BCC] : [];
+      const res = await sendMail({ to: r.email, bcc, subject: mail.subject, html: mail.html, text: mail.text, replyTo: params.actorEmail });
+      if (res.sent) bccDone = bccDone || bcc.length > 0 || r.email === TECH_BCC;
+      else console.error(`[ticket-mail] could not mail ${r.email}: ${res.reason}`);
+    }
+  } catch (err) {
+    console.error("[ticket-mail] failed", err);
+  }
+}

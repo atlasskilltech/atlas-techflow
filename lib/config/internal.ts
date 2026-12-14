@@ -177,6 +177,7 @@ const logs: LogDef[] = [
         listKey: "department",
         hrSource: "departments",
         multiple: true,
+        requiredOnAdd: true,
       },
       {
         key: "requestedBy",
@@ -186,6 +187,7 @@ const logs: LogDef[] = [
         dependsOn: "department",
         multiple: true,
         appOnly: true,
+        requiredOnAdd: true,
         help: "People in the chosen department (from HRMS).",
       },
       { key: "workType", label: "Work type", type: "select", listKey: "workType", allowOther: true, required: true, multiple: true },

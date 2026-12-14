@@ -6,8 +6,8 @@
  * in it who asked for the work. Read through the HRMS Agent API saved on
  * Portal Activity → Connections (GET {baseUrl}/techtrack/directory, the same
  * key as the ticket feed); if that is not saved or fails, through the HRMS
- * database. Only names, designations and departments leave
- * the server — no e-mail, phone or employee code. Cached in process for
+ * database. The official e-mail is kept ON THE SERVER only (ticket mails to the
+ * person who asked); only names, designations and departments reach the browser. Cached in process for
  * HR_DIRECTORY_TTL_MIN (default 10) minutes; if HRMS cannot be read the form
  * keeps its built-in department list.
  */
@@ -18,6 +18,8 @@ import { loadConnections } from "@/lib/sync/connections";
 export interface HrPerson {
   name: string;
   designation: string | null;
+  /** Official e-mail — server-side only; stripped before the directory reaches the browser. */
+  email?: string | null;
 }
 
 export interface HrDirectory {
@@ -37,10 +39,43 @@ const ttlMs = () => Math.max(1, Number(process.env.HR_DIRECTORY_TTL_MIN) || 10) 
 let cache: { at: number; value: HrDirectory } | null = null;
 let inflight: Promise<HrDirectory | null> | null = null;
 
+function cleanEmail(v: unknown): string | null {
+  const s = String(v ?? "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : null;
+}
+
+/** The directory as the browser gets it: no e-mails. */
+export function publicDirectory(dir: HrDirectory): HrDirectory {
+  const people: Record<string, HrPerson[]> = {};
+  for (const [dept, list] of Object.entries(dir.people)) people[dept] = list.map((p) => ({ name: p.name, designation: p.designation }));
+  return { departments: dir.departments, people };
+}
+
+/**
+ * E-mails of the named people, looked up in the chosen departments first
+ * (two people can share a name), else anywhere. Unknown names are skipped.
+ */
+export function emailsOf(dir: HrDirectory, names: string[], departments: string[]): { name: string; email: string }[] {
+  const out: { name: string; email: string }[] = [];
+  for (const name of names) {
+    const low = name.toLowerCase();
+    const find = (depts: string[]) => {
+      for (const d of depts) {
+        const p = (dir.people[d] ?? []).find((x) => x.name.toLowerCase() === low && x.email);
+        if (p?.email) return p.email;
+      }
+      return null;
+    };
+    const email = find(departments) ?? find(Object.keys(dir.people));
+    if (email) out.push({ name, email });
+  }
+  return out;
+}
+
 /** Group raw rows into the directory shape (pure — unit tested). */
 export function buildDirectory(
   depts: { id: number; name: string }[],
-  people: { name: string; designation: string | null; departmentId: number }[],
+  people: { name: string; designation: string | null; departmentId: number; email?: string | null }[],
 ): HrDirectory {
   const nameById = new Map<number, string>();
   for (const d of depts) {
@@ -52,7 +87,11 @@ export function buildDirectory(
     const dept = nameById.get(Number(p.departmentId));
     const name = String(p.name ?? "").replace(/\s+/g, " ").trim();
     if (!dept || !name) continue;
-    (byDept[dept] ??= []).push({ name, designation: p.designation ? String(p.designation).trim() || null : null });
+    (byDept[dept] ??= []).push({
+      name,
+      designation: p.designation ? String(p.designation).trim() || null : null,
+      email: cleanEmail(p.email),
+    });
   }
   const sortByName = (a: HrPerson, b: HrPerson) => a.name.localeCompare(b.name);
   for (const list of Object.values(byDept)) {
@@ -85,9 +124,13 @@ export function parseApiDirectory(d: unknown): HrDirectory | null {
   const people: Record<string, HrPerson[]> = {};
   const raw = o.people && typeof o.people === "object" ? (o.people as Record<string, unknown>) : {};
   for (const dept of departments) {
-    const list = Array.isArray(raw[dept]) ? (raw[dept] as { name?: unknown; designation?: unknown }[]) : [];
+    const list = Array.isArray(raw[dept]) ? (raw[dept] as { name?: unknown; designation?: unknown; email?: unknown }[]) : [];
     people[dept] = list
-      .map((p) => ({ name: String(p?.name ?? "").trim(), designation: p?.designation ? String(p.designation).trim() || null : null }))
+      .map((p) => ({
+        name: String(p?.name ?? "").trim(),
+        designation: p?.designation ? String(p.designation).trim() || null : null,
+        email: cleanEmail(p?.email),
+      }))
       .filter((p) => p.name);
   }
   return { departments, people };
@@ -117,7 +160,7 @@ async function loadFromDb(): Promise<HrDirectory | null> {
       WHERE \`is_active\` = 1 AND \`deleted_at\` IS NULL`,
   );
   const people = await read<RowDataPacket[]>(
-    `SELECT e.\`display_name\` AS name, e.\`department_id\` AS departmentId
+    `SELECT e.\`display_name\` AS name, e.\`department_id\` AS departmentId, e.\`official_email\` AS email
             ${hasDes ? ", d.`name` AS designation" : ", NULL AS designation"}
        FROM ${ident(D)}.${ident(empT)} e
        ${hasDes ? `LEFT JOIN ${ident(D)}.${ident(desT)} d ON d.\`id\` = e.\`designation_id\`` : ""}
@@ -125,7 +168,12 @@ async function loadFromDb(): Promise<HrDirectory | null> {
   );
   return buildDirectory(
     depts.map((r) => ({ id: Number(r.id), name: String(r.name ?? "") })),
-    people.map((r) => ({ name: String(r.name ?? ""), designation: r.designation ?? null, departmentId: Number(r.departmentId) })),
+    people.map((r) => ({
+      name: String(r.name ?? ""),
+      designation: r.designation ?? null,
+      departmentId: Number(r.departmentId),
+      email: r.email ?? null,
+    })),
   );
 }
 

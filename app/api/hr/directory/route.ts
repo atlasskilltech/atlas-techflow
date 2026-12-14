@@ -1,5 +1,5 @@
 import { currentUser } from "@/lib/auth/guard";
-import { getHrDirectory } from "@/lib/hr/directory";
+import { getHrDirectory, publicDirectory } from "@/lib/hr/directory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,5 +14,5 @@ export async function GET() {
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const dir = await getHrDirectory();
   if (!dir) return Response.json({ source: "none", departments: [], people: {} });
-  return Response.json({ source: "hr", ...dir }, { headers: { "Cache-Control": "private, max-age=300" } });
+  return Response.json({ source: "hr", ...publicDirectory(dir) }, { headers: { "Cache-Control": "private, max-age=300" } });
 }

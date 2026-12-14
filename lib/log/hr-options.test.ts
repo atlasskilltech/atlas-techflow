@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDirectory, parseApiDirectory } from "@/lib/hr/directory";
+import { buildDirectory, emailsOf, parseApiDirectory, publicDirectory } from "@/lib/hr/directory";
 import type { LogField } from "@/lib/types";
 import { dependentValue, hrOptions } from "./hr-options";
 
@@ -59,9 +59,23 @@ describe("HR directory for the Work Item Log", () => {
 
   it("reads the HRMS API body defensively", () => {
     expect(
-      parseApiDirectory({ departments: ["Student Experience", " "], people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive" }, { name: "" }] } }),
-    ).toEqual({ departments: ["Student Experience"], people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive" }] } });
+      parseApiDirectory({
+        departments: ["Student Experience", " "],
+        people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive", email: " Priya@Atlas.edu " }, { name: "" }] },
+      }),
+    ).toEqual({
+      departments: ["Student Experience"],
+      people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive", email: "priya@atlas.edu" }] },
+    });
     expect(parseApiDirectory({ items: [] })).toBeNull();
+    const dir = parseApiDirectory({
+      departments: ["A", "B"],
+      people: { A: [{ name: "Ravi", email: "ravi.a@x.edu" }], B: [{ name: "Ravi", email: "ravi.b@x.edu" }, { name: "Nobody", email: "bad" }] },
+    })!;
+    // the browser never gets e-mails
+    expect(JSON.stringify(publicDirectory(dir))).not.toContain("@");
+    // a shared name resolves in the chosen department; no e-mail → skipped
+    expect(emailsOf(dir, ["Ravi", "Nobody", "Ghost"], ["B"])).toEqual([{ name: "Ravi", email: "ravi.b@x.edu" }]);
     expect(parseApiDirectory(null)).toBeNull();
   });
 });

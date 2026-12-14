@@ -23,6 +23,7 @@ import {
 import { ownerFieldOf, ownerFields, type WorkspaceOp } from "@/lib/repo/ops";
 import { hasValue } from "@/lib/log/multi";
 import { employeeAssignees } from "@/lib/log/owners";
+import { TICKET_LOG_KEY, sendTicketMails } from "@/lib/email/ticket-send";
 import type { LogRecord, Member } from "@/lib/types";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
@@ -102,6 +103,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           if (!manager || !r.source || r.source === "sync") r.source = "manual";
         }
         await insertRecords(id, op.logKey, recs);
+        if (op.op === "record.add" && op.logKey === TICKET_LOG_KEY) {
+          const roster = await listRoster(id);
+          // in the background: a slow mail server must not hold up the save
+          for (const r of recs) {
+            void sendTicketMails({ workspace: id, event: "raised", record: r, actor: me.name, actorEmail: me.email, roster });
+          }
+        }
         break;
       }
 
@@ -125,6 +133,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           next[field] = found.record[field];
         }
         await writeRecord(id, next);
+        const flow = config.logs.find((l) => l.key === found.logKey)?.statusFlow;
+        if (found.logKey === TICKET_LOG_KEY && flow) {
+          const before = String(found.record[flow.field] ?? "");
+          const after = String(next[flow.field] ?? "");
+          if (after && after !== before) {
+            void listRoster(id).then((roster) =>
+              sendTicketMails({ workspace: id, event: "status", record: next, previousStatus: before || null, actor: me.name, actorEmail: me.email, roster }),
+            );
+          }
+        }
         break;
       }
 

@@ -140,7 +140,7 @@ export function LogEntryForm({
   const submit = () => {
     const errs: Record<string, string> = {};
     for (const f of log.fields) {
-      if (f.required && !form[f.key]) errs[f.key] = "Required";
+      if ((f.required || (f.requiredOnAdd && !record)) && !form[f.key]) errs[f.key] = "Required";
       if ((f.type === "number" || f.type === "rating") && form[f.key]) {
         const n = Number(form[f.key]);
         if (Number.isNaN(n)) errs[f.key] = "Must be a number";
@@ -207,7 +207,7 @@ export function LogEntryForm({
             <Field
               key={f.key}
               label={f.label}
-              required={f.required}
+              required={f.required || (f.requiredOnAdd && !record)}
               error={errors[f.key]}
               help={help}
               className={f.multiline ? "sm:col-span-2" : undefined}
