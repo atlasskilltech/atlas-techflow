@@ -1,18 +1,14 @@
-# ATLAS TechFlow
+# ATLAS TechFlow (TechTrack)
 
-A team-productivity scorecard system for **Atlas SkillTech University**, tracking the
-**IT Team** and the **Internal Tech Team**. It reproduces — exactly — the KPI model,
-targets, weights, SLAs, rating bands, status colours and dropdown lists from the two
-source Excel scorecards, and can export the live data back into those same workbooks
-with every formula, validation and conditional-format intact.
+A team-productivity scorecard system for **Atlas SkillTech University**. Each team logs its
+work (tickets, bugs, work items, projects…), and TechFlow turns those logs into KPIs,
+scorecards, a productivity matrix and trends. It keeps the KPI model, targets, weights,
+SLAs, rating bands and dropdown lists of the original Excel scorecards, and can export
+live data back into those workbooks with formulas, validations and formatting intact.
 
-This is a **frontend-only, demo-ready** application. There is no backend: all data lives
-in the browser (localStorage) behind a swappable repository layer, and authentication is
-a demo provider behind a swappable auth interface. Both are designed so a real MySQL/API
-backend and real Google sign-in can be dropped in without touching the UI.
-
-> Built with Next.js (App Router) + TypeScript + Tailwind CSS. Clean, responsive,
-> light/dark, accessible.
+It is a full-stack **Next.js** app: the UI and the API (Route Handlers) run in one Node.js
+process, data is stored in **MySQL**, sign-in is **Google only**, and the work of the
+Software Development team is pulled in automatically from the other ATLAS portals and GitHub.
 
 ---
 
@@ -20,16 +16,17 @@ backend and real Google sign-in can be dropped in without touching the UI.
 
 | Area | Choice |
 | --- | --- |
-| Framework | Next.js 16 (App Router, Turbopack) |
-| Language | TypeScript (strict, no `any`) |
+| Framework | Next.js 16 (App Router, Turbopack), React 19 |
+| Language | TypeScript (strict) |
 | Styling | Tailwind CSS v4 (the only stylesheet is `app/globals.css`) |
+| Database | MySQL (`mysql2`), MongoDB read-only for the CRM sync |
+| Auth | Google OAuth 2.0 + a signed, HTTP-only session cookie |
 | Charts | Recharts |
-| Excel | ExcelJS (client-side) |
+| Excel | ExcelJS |
+| Email | SendGrid (optional, for invite emails) |
 | Icons | lucide-react |
 | Tests | Vitest |
-
-All application code is `.ts` / `.tsx`. The only CSS file is `app/globals.css`
-(the Tailwind import plus the design-token layer). Config files are framework-generated.
+| Hosting | EC2 + PM2, deployed by GitHub Actions |
 
 ---
 
@@ -37,28 +34,71 @@ All application code is `.ts` / `.tsx`. The only CSS file is `app/globals.css`
 
 ```bash
 npm install
+cp .env.example .env   # or create .env by hand, see "Configuration"
 npm run dev
 ```
 
-Open http://localhost:3000 — you land on the **IT Team** dashboard after signing in.
+Open http://localhost:3000 and sign in with Google. The app creates its own tables
+(`*_techtrack`) on first use; `scripts/db-migrate.mjs` does the same explicitly.
 
 ### Scripts
 
 ```bash
-npm run dev                 # start the dev server
+npm run dev                 # dev server
 npm run build               # production build
 npm run start               # serve the production build
 npm run lint                # ESLint
-npm run test                # unit + export-verification tests (Vitest)
+npm run test                # unit + export tests (Vitest)
 npm run test:watch          # tests in watch mode
 npm run templates:sanitize  # regenerate the ExcelJS-safe templates (see "Excel export")
+node scripts/db-migrate.mjs # create / verify the database tables
 ```
 
-Quality gates — all pass clean:
+Quality gates (also run by CI before every deploy):
 
 ```bash
-npm run lint && npx tsc --noEmit && npm run build && npm run test
+npm run lint && npx tsc --noEmit && npm run test && npm run build
 ```
+
+---
+
+## Configuration (server `.env`)
+
+```
+# App
+APP_URL=https://techtrack.atlasskilltech.app
+AUTH_SECRET=<long random string>       # REQUIRED in production — signs sessions, encrypts saved keys
+COOKIE_SECURE=true
+
+# MySQL
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=...
+DB_PASSWORD=...
+DB_NAME=...
+# optional: DB_CONNECTION_LIMIT=10, DB_QUEUE_LIMIT=0, DB_CONNECT_TIMEOUT_MS=10000
+
+# Google sign-in
+GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
+# optional: GOOGLE_REDIRECT_URI (defaults to ${APP_URL}/auth/google/callback)
+# optional: GOOGLE_ALLOWED_DOMAIN=atlasuniversity.edu.in
+ADMIN_EMAIL=you@example.com            # first admin, seeded on first sign-in
+
+# Invite emails (optional)
+EMAIL_PROVIDER=sendgrid
+SENDGRID_API_KEY=...
+EMAIL_FROM=no-reply@example.com
+EMAIL_FROM_NAME=ATLAS TechTrack
+
+# Brand assets (optional)
+NEXT_PUBLIC_BRAND_BASE=https://<bucket>.s3.amazonaws.com/brand
+```
+
+Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
+
+> If `AUTH_SECRET` is missing in production, the server refuses to sign or accept
+> sessions (everyone is signed out) instead of falling back to a public default key.
 
 ---
 
@@ -67,45 +107,59 @@ npm run lint && npx tsc --noEmit && npm run build && npm run test
 There are no passwords. Everyone signs in with **Continue with Google**, and only emails
 that already exist in `users_techtrack` are let in (anyone else sees "no access").
 
-- **Existing users** sign in with the Google account for their email.
-- **New users**: an Admin (any role) or a Manager (own employees) adds the email on the
-  **Users** page and picks the role — that person can then sign in with Google straight away.
-- The first admin is seeded from `ADMIN_EMAIL` (no password needed).
+- **New users**: an Admin (any role) or a Manager (their own employees) adds the email on
+  the **Users & Teams** page; that person can then sign in with Google straight away. An
+  invite email is sent when SendGrid is configured.
+- The first admin is seeded from `ADMIN_EMAIL`.
+- Authorized redirect URI in Google Cloud: `${APP_URL}/auth/google/callback`.
 
-Server `.env`:
+Flow: `app/auth/google/route.ts` starts sign-in → `app/auth/google/callback/route.ts`
+checks the email in MySQL and sets the signed session cookie (`lib/auth/session.ts`).
+Every API call re-reads the user from the database (`lib/auth/guard.ts`), so role changes
+and deletions take effect immediately.
 
-```
-GOOGLE_CLIENT_ID=...apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=...
-APP_URL=https://techtrack.atlasskilltech.app
-# optional: GOOGLE_REDIRECT_URI (defaults to ${APP_URL}/auth/google/callback)
-# optional: GOOGLE_ALLOWED_DOMAIN=atlasuniversity.edu.in
-ADMIN_EMAIL=you@example.com
-AUTH_SECRET=<long random string>
-COOKIE_SECURE=true
-```
+---
 
-Authorized redirect URI in Google Cloud: `https://techtrack.atlasskilltech.app/auth/google/callback`.
+## Roles, teams and team types
 
---- | --- | --- | --- |
-| `admin@atlas.test` | `Admin@123` | **Admin** | Everything |
-| `manager@atlas.test` | `Manager@123` | **Manager** | Edit logs, roster, targets & settings |
-| `member@atlas.test` | `Member@123` | **Member** | Add own entries, view everything |
+| Role | Can do |
+| --- | --- |
+| **Admin** | Everything, in every team: users, teams, team types, portal connections, clearing data |
+| **Manager** | Leads one team: edits its logs, roster, targets and reviews; adds/edits/removes their employees |
+| **Employee** (`Member`) | Works in their own team: adds and edits **their own** log entries, sees the team dashboards |
 
-Roles are enforced in the UI only (this is a demo). **Continue with Google** is present,
-styled and wired to a stub provider behind the `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH` flag
-(off by default, shows a "Coming soon" tooltip).
+- **Teams** — an Admin creates any number of teams and gives each one a Manager.
+- **Team types** — each team has a type, which decides its KPIs, logs and targets. Two are
+  built in (**IT Team** `/it/...` and **Internal Tech Team** / Software Development
+  `/internal/...`, defined in `lib/config/*.ts`); Admins create more without code in the
+  **Team Type Builder** (`/[type]/team-types`, stored in `team_types_techtrack`).
+- Managers and employees are locked to their own team's pages and data.
+
+**Enforced on the server**, in the Route Handlers under `app/api` (the UI hides the same
+things, but the API is the real check):
+
+- every route requires a valid session; Admin-only actions return 403 for others;
+- a non-Admin can only read or change their own team type's data;
+- employees can only add entries credited to themselves and edit their own entries, can't
+  import, delete, change the roster, targets or reviews, and only receive their own
+  performance reviews;
+- an entry's `source` can't be faked: portal-synced rows stay synced and can't be deleted.
+
+### Pages (per team type)
+
+Dashboard · Productivity Matrix · Team Actuals · Individual Scorecard · Trends ·
+Portal Activity (Software Development) · Logs (one page per log) · Team Roster ·
+KPI Targets & Settings · Claude Projects · Export · Users & Teams · Team Types (Admin).
+
+Employees land on their team's main log and don't see the Manage pages.
 
 ---
 
 ## Portal sync (Software Development)
 
-TechTrack pulls the work the **Software Development** team does in the other
-ATLAS portals into the Software Development workspace, automatically, every
-2 minutes. It only ever **reads** other projects' data — no code or table of
-another project is changed.
-
-**What is read**
+TechTrack pulls the work the **Software Development** team does in the other ATLAS portals
+into its workspace, automatically, every 2 minutes. It only ever **reads** other projects'
+data — no code or table of another project is changed.
 
 | Portal | What | Who gets credit |
 | --- | --- | --- |
@@ -114,54 +168,56 @@ another project is changed.
 | ATLAS International | Support tickets | assignee, agents who replied, who resolved |
 | HRMS | Support tickets | assignee, staff who commented, who resolved |
 | ATLAS Dashboard | Staff support tickets | who resolved / acted (status history, by name) |
-| GitHub | Commits & pull requests | the author — only people who commit from their own GitHub account |
+| GitHub | Commits & pull requests | the author (people who commit from their own GitHub account) |
 
-Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software
-Development roster (matched by email, then name, then the aliases set on the
-page) is kept. Everything else is ignored.
+Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Development roster
+(matched by email, then name, then aliases) is kept.
+
+**Two ways to connect a portal**
+
+1. **Connector API (preferred)** — an Admin enters the portal's API address and key on
+   **Portal Activity → Connections** (GitHub: organisation + token). Keys are stored
+   encrypted with `AUTH_SECRET` (AES-256-GCM) and never sent back to the browser.
+2. **Read-only database (fallback)** — used for a portal with no saved connection, from the
+   `SYNC_*` settings below. Every connection is set to `READ ONLY` and every query has a time
+   limit.
 
 **Where it shows**
 
-- **Portal Activity** page (Software Development menu): per-member totals and
-  every ticket / commit / PR, with everyone who worked it. Admins and Managers
-  also see the sync status of each portal and can link other names / GitHub
-  logins to a member.
-- Tickets also become rows in the **Bug & Incident Log** (bugs, errors,
-  access, untyped issues) or the **Work Item Log** (features, enhancements,
-  config, data, integration), badged **Portal sync**, so the existing KPIs,
-  scorecards and trends include them. A log row is credited to one person
-  (who resolved it, else the assignee, else the latest replier). Hand-entered
-  fields on a synced row (story points, ratings) are kept on re-sync.
-  Synced rows can't be deleted (they come from the portal).
+- **Portal Activity** page: per-member totals and every ticket / commit / PR; Admins and
+  Managers also see each portal's sync status and can link other names / GitHub logins.
+- Tickets also become rows in the **Bug & Incident Log** or **Work Item Log**, badged
+  **Portal sync**, so the KPIs include them. Hand-entered fields (story points, ratings) are
+  kept on re-sync.
 
-**Server `.env`**
+**Settings**
 
 ```
-# Turn the background sync on/off and pace it
 SYNC_ENABLED=true
 SYNC_INTERVAL_MIN=2
 SYNC_SINCE=2026-07-01
+# optional: SYNC_SOURCES=crm,github   (only these), SYNC_BATCH, SYNC_MAX_BATCHES, SYNC_QUERY_MS=15000
 
-# READ-ONLY MySQL user for the portals (same server). Falls back to DB_* if unset.
+# Database fallback — READ-ONLY MySQL user (falls back to DB_* if unset)
 SYNC_DB_HOST=127.0.0.1
 SYNC_DB_USER=techtrack_ro
 SYNC_DB_PASSWORD=...
-# Portal databases (defaults shown)
 SYNC_CAREER_DB=atlas_career
 SYNC_INTERNATIONAL_DB=diceapp_adobe
 SYNC_HR_DB=diceapp_adobe
 SYNC_DASHBOARD_DB=atlas
 
-# CRM (MongoDB) — a user with the `read` role on the CRM database
+# CRM (MongoDB) — a user with the `read` role
 SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
 SYNC_CRM_DB=atlas_crm
 
-# GitHub (read-only token; commits/PRs are read every 15 min)
+# GitHub (if not set in the UI) — read-only token; read every 15 min
 SYNC_GITHUB_TOKEN=...
 SYNC_GITHUB_ORG=atlasskilltech
+# optional: SYNC_GITHUB_REPOS=repo-a,repo-b, SYNC_GITHUB_INTERVAL_MIN=15
 ```
 
-Create the read-only MySQL user once (as a MySQL admin):
+Read-only MySQL user (run once as a MySQL admin):
 
 ```sql
 CREATE USER 'techtrack_ro'@'localhost' IDENTIFIED BY '<password>';
@@ -170,28 +226,29 @@ GRANT SELECT ON diceapp_adobe.* TO 'techtrack_ro'@'localhost';
 GRANT SELECT ON atlas.* TO 'techtrack_ro'@'localhost';
 ```
 
-A portal whose settings are missing shows **Not connected** and is skipped;
-the others keep working. Every portal connection is also switched to
-`READ ONLY` and every query has a time limit (`SYNC_QUERY_MS`, 15 s).
-
-**After adding a team member or an alias**, press **Re-sync from start** on the
-Portal Activity page so their past work since 1 July is credited.
-
-Tables used (TechTrack's own): `activity_techtrack`, `sync_state_techtrack`,
-`sync_identity_techtrack` (plus `records_techtrack` rows with source `sync`).
+**After adding a team member or an alias**, press **Re-sync from start** on the Portal
+Activity page so their past work is credited.
 
 ---
 
-## The two workspaces
+## Database
 
-A top-level switcher toggles between **IT Team** (`/it/...`) and **Internal Tech Team**
-(`/internal/...`). Both share the same page structure and component code; each has its own
-data model, KPIs, role groups, logs and targets, mirroring its source workbook.
+All tables belong to this project and end in `_techtrack` (schema: `lib/db/schema.sql`):
 
-### Pages (per workspace)
+| Table | Holds |
+| --- | --- |
+| `users_techtrack` | users, role, team |
+| `teams_techtrack` | teams and their manager |
+| `team_types_techtrack` | custom team types from the builder |
+| `workspaces_techtrack` | per team type: settings, targets, lists, period |
+| `records_techtrack` | every log entry (`source`: manual / claude / sync) |
+| `roster_techtrack` | team roster (linked to users by email) |
+| `reviews_techtrack` | individual performance reviews |
+| `activity_techtrack` | synced portal tickets / commits / PRs |
+| `sync_state_techtrack`, `sync_identity_techtrack`, `sync_connections_techtrack` | sync cursors, aliases, saved connections |
 
-Login · Dashboard · Productivity Matrix · Team Actuals · Individual Scorecard · Trends ·
-Logs (one page per log) · Roster · KPI Targets & Settings · Claude Projects · Export.
+Writes go through `POST /api/workspace/[id]` as **one small change at a time**
+(`lib/repo/ops.ts`), so people working at the same time never overwrite each other.
 
 ---
 
@@ -210,31 +267,6 @@ The engine is pure, framework-free TypeScript in `lib/kpi/*` and is unit-tested.
 
 The targets/weights/thresholds/SLA tables live in `lib/seed/defaults.ts`; the per-workspace
 KPI definitions and log schemas live in `lib/config/it.ts` and `lib/config/internal.ts`.
-
----
-
-## Architecture: swapping in a real backend
-
-Everything that touches storage or identity is behind an interface, so the UI never changes.
-
-### Data → repository layer (`lib/repo`)
-
-- `lib/repo/types.ts` — the `Repository` interface (get/set per workspace).
-- `lib/repo/local.ts` — `LocalStorageRepository`, the demo implementation, exported as the
-  `repository` singleton.
-
-To move to **MySQL + an API** (e.g. a CodeIgniter/Node service): implement the same
-`Repository` interface with `fetch` calls to your endpoints and export that instance instead.
-No page or component imports localStorage directly — they all go through the
-`WorkspaceStoreProvider`, which reads/writes via the repository.
-
-### Identity → auth layer (`lib/auth`)
-
-- `lib/auth/google.ts` — Google OAuth (authorization-code flow): builds the consent URL,
-  exchanges the code and validates the ID token.
-- `app/auth/google/route.ts` → starts sign-in; `app/auth/google/callback/route.ts` → looks the
-  email up in MySQL and sets the signed session cookie (`lib/auth/session.ts`).
-- `lib/auth/api-provider.ts` — client side: `signIn()` redirects to Google, `currentUser()` reads `/api/auth/me`.
 
 ---
 
@@ -275,28 +307,20 @@ every formula. **Re-run it whenever the originals change.**
 
 ---
 
-## Demo readiness
+## Deployment
 
-Seeded demo data, loading skeletons, empty states, toasts, form validation, confirm dialogs
-for deletes, a responsive sidebar that becomes a drawer on mobile, the workspace switcher, a
-user menu, breadcrumbs, and **Reset demo data** in Settings. The brand wordmark is
-**ATLAS TechFlow** with the tagline *Atlas SkillTech University*, in a blue/indigo palette.
+`.github/workflows/work.yml` runs on every push to `main`:
 
-### Seed data
+1. **checks** — `npm ci`, lint, type check, tests and build. If any fails, nothing is deployed.
+2. **deploy** — SSHes to EC2, pulls `main`, `npm ci`, `npm run build`, `pm2 restart atlas-techflow`.
 
-Seed JSON is served from `public/seed/{it,internal}.json` (kept out of the JS bundle) and
-built into per-workspace state by `lib/seed/seed.ts`. The demo period is **November 2026**
-(data spans Jul–Nov 2026). Every third item in each workspace's primary project log is
-marked **Claude-managed** so the Claude Projects page and source badges have content.
+Other workflows (manual): **DB Migrate** (`db-migrate.yml`) and **Upload brand assets**
+(`upload-brand.yml`).
 
----
-
-## Responsive & accessible
-
-Laid out for 360 / 768 / 1280 px. Tables scroll horizontally (and collapse to cards where it
-helps) on small screens; the nav becomes a drawer; forms are touch-friendly. Inputs have
-labels, focus states and ARIA attributes; light and dark themes are both first-class and
-there is no flash of the wrong theme on load.
+Repository secrets: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, and — recommended —
+`EC2_KNOWN_HOSTS`, the server's host key (output of `ssh-keyscan -t ed25519 <EC2 host>`).
+With it, the workflows verify the server's identity; without it they still work but log a
+warning.
 
 ---
 
@@ -304,60 +328,34 @@ there is no flash of the wrong theme on load.
 
 ```
 app/
-  layout.tsx                 root layout (theme script, providers)
-  page.tsx                   redirect → /it/dashboard
-  globals.css                the only stylesheet (Tailwind + design tokens)
-  login/page.tsx
-  [workspace]/               it | internal
+  layout.tsx, page.tsx, globals.css
+  login/                     Google sign-in page
+  auth/google/               OAuth start + callback
+  api/                       Route Handlers: auth, users, teams, team-types, workspace, sync
+  [workspace]/               one team type (it | internal | custom id)
     layout.tsx               auth guard + app shell
-    dashboard, matrix, actuals, scorecard, trends,
-    logs/[log], roster, targets, claude, export
-components/
-  ui/                        button, card, badge, field, modal, confirm, toast, misc
-  providers/                 theme, auth, workspace-store, index
-  layout/                    app-shell, nav, workspace-switcher, user-menu, theme-toggle
-  kpi/                       score-ring, controls, format
-  charts/                    Recharts wrappers
-  logs/                      log-table, log-form, csv-import
-  brand.tsx, export/header-export.tsx
+    start, dashboard, matrix, actuals, scorecard, trends, activity,
+    logs/[log], roster, targets, claude, export, users, team-types
+components/                  ui, providers, layout, kpi, charts, logs, export, brand
 lib/
-  types.ts, utils.ts
-  kpi/                       calc, derive, engine, periods, context (+ tests)
-  config/                    it, internal, index (KPI + log schemas)
-  seed/                      defaults, seed
-  repo/                      types (interface), api (MySQL via /api/workspace), ops (per-entry changes)
-  auth/                      types, test-provider, google, permissions, accounts, index
-  log/                       describe, csv
-  export/                    excel (ExcelJS pipeline)
-scripts/
-  sanitize-templates.mjs     makes the ExcelJS-safe public/templates copies
+  auth/                      google, session, secret, guard, permissions, api-provider
+  db/                        mysql pool, schema.sql, users, teams, team-types, workspace
+  repo/                      client API repository + per-entry ops
+  kpi/                       KPI engine (pure, unit-tested)
+  config/                    built-in team types (KPIs + log schemas)
+  teamtypes/                 Team Type Builder definitions
+  sync/                      portal sync engine, sources, scheduler, store
+  seed/                      default targets/settings, empty state
+  email/                     SendGrid invites
+  export/                    ExcelJS pipeline
+  log/                       describe, CSV import
+scripts/                     db-migrate, sanitize-templates, upload-brand-to-s3
 templates/                   pristine source workbooks (with charts)
-public/
-  templates/                 ExcelJS-safe workbook templates (served)
-  seed/                      it.json, internal.json
-tests/                       seed + export verification (Vitest)
+public/templates/            ExcelJS-safe workbook templates (served)
+public/seed/                 sample data used by the tests
+tests/                       seed, export, team types, sync integration (Vitest)
+instrumentation.ts           starts the background portal sync on the server
 ```
-
----
-
-## Design decisions & notes
-
-- **Hard constraints over stated stack.** The project brief fixed the stack as
-  Next.js + TypeScript + Tailwind, frontend-only. The separately stated preference
-  (Node / PHP CodeIgniter / MySQL) is accommodated by the swappable repository and auth
-  interfaces above, which a CodeIgniter+MySQL API can implement without UI changes.
-- **Repository + AuthProvider interfaces** were chosen specifically so the demo (localStorage
-  / test auth) and a real backend are interchangeable.
-- **Seed as static JSON** in `public/` keeps the ~0.9 MB of demo rows out of the JS bundle.
-- **Demo period = Nov 2026** because the seeded rows span Jul–Nov 2026; trends show the
-  12-month window and a month's score appears only once the month is complete.
-- **Charts stripped from export templates** — unavoidable with ExcelJS; documented above and
-  reproducible via `npm run templates:sanitize`.
-- **Seed remarks cleared** — the source workbooks tag every sample row's Remarks with
-  `EXAMPLE - delete`; that marker is stripped from the seed so it neither shows in the UI nor
-  re-appears on export.
-- **UI-only role enforcement** — appropriate for a frontend demo; a real backend must enforce
-  authorization server-side.
 
 ---
 
@@ -367,5 +365,14 @@ tests/                       seed + export verification (Vitest)
 npm run test
 ```
 
-Covers the KPI engine (attainment, re-weighting, rating/status thresholds), the derived-field
-and red-row rules, seed integrity, and a full Excel export round-trip (`tests/export.test.ts`).
+Covers the KPI engine (attainment, re-weighting, rating/status thresholds), derived-field
+and red-row rules, seed integrity, team-type definitions, sync mapping / GitHub / portal API
+parsing, and a full Excel export round-trip (`tests/export.test.ts`).
+
+`tests/sync.integration.test.ts` runs against real portal databases and is **skipped**
+unless `SYNC_IT=1` (plus `DB_*` and `SYNC_DB_*`) is set; run it on a machine that can reach
+those databases:
+
+```bash
+SYNC_IT=1 npm run test -- tests/sync.integration.test.ts
+```
