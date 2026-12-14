@@ -4,7 +4,9 @@
  * Reads (never writes) support tickets from the ATLAS portals and commits /
  * PRs from GitHub, keeps only what the Software Development team worked on,
  * and writes it into TechTrack. Incremental: each source remembers where it
- * got to, so a run only reads what changed since the last one.
+ * got to, so a run only reads what changed since the last one. A full re-read
+ * from the start date happens by itself when the team, aliases, connected
+ * portals or crediting rules change, and every few hours (see full-resync.ts).
  */
 import { crmSource } from "./sources/crm";
 import { dashboardSource } from "./sources/dashboard";
@@ -12,7 +14,8 @@ import { githubSource } from "./sources/github";
 import { careerSource, hrSource, internationalSource } from "./sources/tickets-mysql";
 import { apiSource } from "./sources/portal-api";
 import { loadConnections } from "./connections";
-import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, saveState, withSyncLock, writeItems } from "./store";
+import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, resetStates, saveState, withSyncLock, writeItems } from "./store";
+import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
 
 /** Batches per source per run (each up to SYNC_BATCH rows) — bounds one run's work. */
@@ -82,6 +85,8 @@ export interface RunReport {
   startedAt: string;
   finishedAt?: string;
   team: number;
+  /** Why this run re-read every portal from the start date, if it did. */
+  fullResync?: FullResyncReason;
   sources: SourceRunReport[];
 }
 
@@ -105,11 +110,28 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         report.reason = "No Software Development team members with an email on the roster.";
         return;
       }
-      const aliases = aliasMap(await listAliases());
-      const states = await loadStates();
+      const aliasList = await listAliases();
+      const aliases = aliasMap(aliasList);
+      let states = await loadStates();
       const since = syncSince();
+      const sources = await resolveSources();
 
-      for (const src of await resolveSources()) {
+      // Re-read every portal from the start date by itself when what decides credit changed.
+      const fingerprint = syncFingerprint({
+        team,
+        aliases: aliasList,
+        sources: sources.map((s) => ({ id: s.id, stateKey: s.stateKey, mode: s.mode, configured: s.configured() })),
+      });
+      const fullReason = fullResyncReason(states.get(FULL_RESYNC_KEY), fingerprint);
+      if (fullReason) {
+        await resetStates();
+        await saveState(FULL_RESYNC_KEY, { cursor: fingerprint, ok: true });
+        states = await loadStates();
+        report.fullResync = fullReason;
+        console.log(`[sync] full re-read from ${since.toISOString()} (${fullReason})`);
+      }
+
+      for (const src of sources) {
         const row: SourceRunReport = { source: src.id, status: "ok", items: 0, credited: 0, records: 0 };
         report.sources.push(row);
         if (!src.configured()) {
@@ -118,7 +140,7 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         }
         const stateKey = src.stateKey ?? src.id;
         const st = states.get(stateKey);
-        if (!opts.force && src.minIntervalMin && st?.lastRunAt) {
+        if (!opts.force && !fullReason && src.minIntervalMin && st?.lastRunAt) {
           const due = new Date(st.lastRunAt).getTime() + src.minIntervalMin * 60_000;
           if (Date.now() < due) {
             row.status = "not_due";

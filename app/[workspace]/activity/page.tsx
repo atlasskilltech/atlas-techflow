@@ -10,7 +10,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
-import { useConfirm } from "@/components/ui/confirm";
 import { fmtDate } from "@/lib/utils";
 
 interface Activity {
@@ -110,7 +109,6 @@ export default function PortalActivityPage() {
   const { config } = useWorkspace();
   const { user } = useAuth();
   const toast = useToast();
-  const confirm = useConfirm();
   const canSeeSync = user?.role === "Admin" || user?.role === "Manager";
   const isAdmin = user?.role === "Admin";
 
@@ -248,19 +246,11 @@ export default function PortalActivityPage() {
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = items.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
-  const runNow = async (resync: boolean) => {
-    if (resync) {
-      const ok = await confirm({
-        title: "Re-sync from the start?",
-        message: "Every portal is read again from the start date. Use this after adding a new team member or an alias.",
-        confirmLabel: "Re-sync",
-      });
-      if (!ok) return;
-    }
+  const runNow = async () => {
     const res = await fetch("/api/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: resync ? "resync" : "run" }),
+      body: JSON.stringify({ action: "run" }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return toast.error(data.error ?? "Could not start the sync.");
@@ -279,7 +269,7 @@ export default function PortalActivityPage() {
         description="Work the Software Development team did in the other ATLAS portals (support tickets) and on GitHub, synced automatically and read-only."
         action={
           isAdmin ? (
-            <Button onClick={() => runNow(false)}>
+            <Button onClick={() => runNow()}>
               <RefreshCw className="h-4 w-4" /> Sync now
             </Button>
           ) : undefined
@@ -496,7 +486,7 @@ export default function PortalActivityPage() {
       </Card>
 
       {canSeeSync && status && (
-        <SyncPanel status={status} isAdmin={isAdmin} onRun={runNow} onChanged={loadStatus} />
+        <SyncPanel status={status} onChanged={loadStatus} />
       )}
       {isAdmin && status && <ConnectionsPanel status={status} onChanged={loadStatus} />}
     </div>
@@ -505,13 +495,9 @@ export default function PortalActivityPage() {
 
 function SyncPanel({
   status,
-  isAdmin,
-  onRun,
   onChanged,
 }: {
   status: SyncStatus;
-  isAdmin: boolean;
-  onRun: (resync: boolean) => void;
   onChanged: () => Promise<void>;
 }) {
   const toast = useToast();
@@ -541,14 +527,7 @@ function SyncPanel({
       <Card>
         <CardHeader
           title="Sync status"
-          subtitle={`${status.enabled ? `Every ${status.intervalMin} min` : "Automatic sync is OFF"} · from ${fmtDate(status.since)} · ${status.team.length} team member${status.team.length === 1 ? "" : "s"}${status.running ? " · sync running now…" : ""}`}
-          action={
-            isAdmin ? (
-              <Button variant="outline" size="sm" onClick={() => onRun(true)}>
-                Re-sync from start
-              </Button>
-            ) : undefined
-          }
+          subtitle={`${status.enabled ? `Every ${status.intervalMin} min · full re-read by itself when the team or portals change` : "Automatic sync is OFF"} · from ${fmtDate(status.since)} · ${status.team.length} team member${status.team.length === 1 ? "" : "s"}${status.running ? " · sync running now…" : ""}`}
         />
         <div className="divide-y divide-border">
           {status.sources.map((s) => (
@@ -608,7 +587,7 @@ function SyncPanel({
               onClick={async () => {
                 if (await post({ action: "alias.add", source, alias, email })) {
                   setAlias("");
-                  toast.success("Linked. Use “Re-sync from start” to credit their past work.");
+                  toast.success("Linked. Their past work is credited on the next sync, in a minute or two.");
                 }
               }}
             >
