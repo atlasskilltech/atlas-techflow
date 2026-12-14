@@ -8,6 +8,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
+import { authSecret } from "@/lib/auth/secret";
 
 export interface Connection {
   source: string;
@@ -31,7 +32,7 @@ export interface ConnectionView {
 }
 
 function cryptoKey(): Buffer {
-  const secret = process.env.AUTH_SECRET || "insecure-dev-secret-change-me";
+  const secret = authSecret();
   return createHash("sha256").update(`techtrack-connections:${secret}`).digest();
 }
 

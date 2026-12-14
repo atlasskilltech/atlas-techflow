@@ -39,7 +39,13 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (!canOpenWorkspace(me, id)) return otherWorkspace();
   try {
-    return json(await loadWorkspace(id));
+    const state = await loadWorkspace(id);
+    if (state && me.role === "Member") {
+      // Performance reviews are private: an employee only gets their own.
+      const mine = await memberByEmail(id, me.email);
+      state.reviews = mine ? state.reviews.filter((r) => r.memberId === mine.id) : [];
+    }
+    return json(state);
   } catch (err) {
     console.error(`[workspace:GET:${id}]`, err);
     return json({ error: "Failed to load workspace" }, 500);
@@ -86,7 +92,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           if (!mine) return forbidden("You're not on the roster yet. Ask an admin to add you.");
           for (const r of recs) r[field] = mine.name; // employees can only log their own work
         }
-        for (const r of recs) if (!r.source) r.source = "manual";
+        // "sync" rows only come from the portal sync; employees always log "manual" work.
+        for (const r of recs) {
+          if (!manager || !r.source || r.source === "sync") r.source = "manual";
+        }
         await insertRecords(id, op.logKey, recs);
         break;
       }
@@ -96,6 +105,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (!found) return json({ error: "Entry not found" }, 404);
         const field = ownerFieldOf(config, found.logKey);
         const next = { ...found.record, ...op.patch, id: found.record.id } as LogRecord;
+        // The source can't be faked: synced rows stay synced, employees can't change it,
+        // and nobody can turn a manual row into a "sync" one.
+        if (!manager || found.record.source === "sync" || next.source === "sync") {
+          next.source = found.record.source;
+        }
         if (!manager) {
           const mine = await memberByEmail(id, me.email);
           if (!mine || !field || found.record[field] !== mine.name) {

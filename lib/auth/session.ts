@@ -4,6 +4,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { authSecret } from "./secret";
 import type { Role } from "./types";
 
 const COOKIE_NAME = "att_session";
@@ -17,9 +18,7 @@ export interface SessionPayload {
   exp: number; // unix seconds
 }
 
-function secret(): string {
-  return process.env.AUTH_SECRET || "insecure-dev-secret-change-me";
-}
+const secret = authSecret;
 
 function sign(payload: SessionPayload): string {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -79,5 +78,10 @@ export async function readSession(): Promise<SessionPayload | null> {
   const store = await cookies();
   const token = store.get(COOKIE_NAME)?.value;
   if (!token) return null;
-  return verify(token);
+  try {
+    return verify(token);
+  } catch (err) {
+    console.error("[auth:session]", err instanceof Error ? err.message : err);
+    return null; // no usable secret: treat everyone as signed out
+  }
 }
