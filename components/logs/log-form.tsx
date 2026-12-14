@@ -13,7 +13,8 @@ import { dependentValue, hrOptions } from "@/lib/log/hr-options";
 import { hasValue, joinMulti, splitMulti } from "@/lib/log/multi";
 import { useHrDirectory } from "./use-hr-directory";
 import { useMyOptions } from "./use-my-options";
-import { OTHER_VALUE, cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
+import { cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
+import type { ComboManage } from "@/components/ui/combobox";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
   if (field.listKey === "members") return roster.map((m) => m.name);
@@ -89,33 +90,6 @@ export function LogEntryForm({
 
   const hrDir = useHrDirectory(open && log.fields.some((f) => f.hrSource));
   const mine = useMyOptions(config.id, open && log.fields.some((f) => f.allowOther));
-  // field key → the "Other" box is open, with what is typed so far
-  const [other, setOther] = useState<Record<string, string>>({});
-  const [otherBusy, setOtherBusy] = useState(false);
-
-  /** Add the typed "Other" value: saved as my own choice and picked on this entry. */
-  const addOther = async (f: LogField, base: string[]) => {
-    const typed = cleanOther(other[f.key] ?? "");
-    if (!typed) return setErrors((e) => ({ ...e, [f.key]: "Type a value" }));
-    let value = matchExisting(typed, base);
-    if (value === typed && f.listKey) {
-      setOtherBusy(true);
-      const res = await mine.add(f.listKey, typed);
-      setOtherBusy(false);
-      if (res.error) return setErrors((e) => ({ ...e, [f.key]: res.error! }));
-      value = res.value ?? typed;
-    }
-    if (f.multiple) {
-      const cur = splitMulti(form[f.key]);
-      if (!cur.some((c) => c.toLowerCase() === value.toLowerCase())) set(f.key, joinMulti([...cur, value]));
-    } else set(f.key, value);
-    setOther((o) => {
-      const n = { ...o };
-      delete n[f.key];
-      return n;
-    });
-    setErrors((e) => ({ ...e, [f.key]: "" }));
-  };
   const set = (k: string, v: string) =>
     setForm((f) => {
       const next = { ...f, [k]: v };
@@ -125,6 +99,43 @@ export function LogEntryForm({
       }
       return next;
     });
+
+  /** Add / edit / delete the user's own choices, right inside the dropdown. */
+  const manageFor = (f: LogField, base: string[]): ComboManage | undefined => {
+    if (!f.allowOther || !f.listKey) return undefined;
+    const listKey = f.listKey;
+    const replaceIn = (from: string, to: string | null) => {
+      if (f.multiple) {
+        const cur = splitMulti(form[f.key]);
+        const next = cur.flatMap((c) => (c === from ? (to ? [to] : []) : [c]));
+        set(f.key, joinMulti([...new Set(next)]));
+      } else if (form[f.key] === from) set(f.key, to ?? "");
+    };
+    return {
+      own: mine.lists[listKey] ?? [],
+      noun: f.label.toLowerCase(),
+      onCreate: async (raw) => {
+        const typed = cleanOther(raw);
+        if (!typed) return { error: "Type a name first." };
+        const existing = matchExisting(typed, [...base, ...(mine.lists[listKey] ?? [])]);
+        if (existing !== typed) return { value: existing };
+        return mine.add(listKey, typed);
+      },
+      onRename: async (from, raw) => {
+        const to = cleanOther(raw);
+        if (!to) return { error: "Type the new name." };
+        if (base.some((b) => b.toLowerCase() === to.toLowerCase())) return { error: `“${to}” is already in the list.` };
+        const r = await mine.rename(listKey, from, to);
+        if (!r.error) replaceIn(from, r.value ?? to);
+        return r;
+      },
+      onDelete: async (value) => {
+        const r = await mine.remove(listKey, value);
+        if (!r.error) replaceIn(value, null);
+        return r;
+      },
+    };
+  };
 
   const submit = () => {
     const errs: Record<string, string> = {};
@@ -174,13 +185,8 @@ export function LogEntryForm({
           const choices = f.allowOther
             ? mergeChoices(base, f.listKey ? (mine.lists[f.listKey] ?? []) : [], f.multiple ? splitMulti(form[f.key]) : form[f.key] ? [form[f.key]] : [])
             : base;
-          const opts =
-            hr ??
-            [
-              ...choices.map((o) => ({ value: o, label: o })),
-              ...(f.allowOther ? [{ value: OTHER_VALUE, label: "Other… (type your own)" }] : []),
-            ];
-          const otherOpen = f.allowOther && other[f.key] !== undefined;
+          const ownSet = new Set(f.allowOther && f.listKey ? (mine.lists[f.listKey] ?? []) : []);
+          const opts = hr ?? choices.map((o) => ({ value: o, label: o, ...(ownSet.has(o) ? { hint: "Only you see this" } : {}) }));
           const waitingFor = f.hrSource === "people" && f.dependsOn && !form[f.dependsOn] ? f.dependsOn : null;
           const help = waitingFor
             ? `Choose the ${(log.fields.find((x) => x.key === waitingFor)?.label ?? "department").toLowerCase()} first.`
@@ -190,9 +196,7 @@ export function LogEntryForm({
                 : hrDir?.source === "hr"
                   ? "No one found in this department in HRMS."
                   : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
-              : otherOpen
-                ? "Your own value is saved for next time and only you see it in this list."
-                : f.help;
+              : f.help;
           return (
             <Field
               key={f.key}
@@ -212,50 +216,19 @@ export function LogEntryForm({
                     placeholder="What was done, blockers, links…"
                   />
                 ) : f.type === "select" || f.type === "yesno" ? (
-                  <div className="space-y-2">
-                    <Combobox
-                      id={id}
-                      multiple={f.multiple}
-                      value={form[f.key]}
-                      onChange={(v) => (v === OTHER_VALUE ? setOther((o) => ({ ...o, [f.key]: "" })) : set(f.key, v))}
-                      values={splitMulti(form[f.key])}
-                      onChangeMulti={(vs) => {
-                        if (vs.includes(OTHER_VALUE)) setOther((o) => ({ ...o, [f.key]: o[f.key] ?? "" }));
-                        set(f.key, joinMulti(vs.filter((v) => v !== OTHER_VALUE)));
-                      }}
-                      options={opts}
-                      placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
-                      disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
-                    />
-                    {otherOpen ? (
-                      <div className="flex gap-2">
-                        <Input
-                          autoFocus
-                          aria-label={`Other ${f.label.toLowerCase()}`}
-                          value={other[f.key]}
-                          maxLength={80}
-                          placeholder={`Type the ${f.label.toLowerCase()}`}
-                          onChange={(e) => setOther((o) => ({ ...o, [f.key]: e.target.value }))}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              void addOther(f, base);
-                            } else if (e.key === "Escape") {
-                              e.stopPropagation();
-                              setOther((o) => {
-                                const n = { ...o };
-                                delete n[f.key];
-                                return n;
-                              });
-                            }
-                          }}
-                        />
-                        <Button variant="secondary" disabled={otherBusy} onClick={() => void addOther(f, base)}>
-                          Add
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
+                  <Combobox
+                    id={id}
+                    multiple={f.multiple}
+                    value={form[f.key]}
+                    onChange={(v) => set(f.key, v)}
+                    values={splitMulti(form[f.key])}
+                    onChangeMulti={(vs) => set(f.key, joinMulti(vs))}
+                    options={opts}
+                    manage={manageFor(f, base)}
+                    searchThreshold={f.allowOther ? 0 : undefined}
+                    placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
+                    disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
+                  />
                 ) : f.type === "rating" ? (
                   <Combobox
                     id={id}

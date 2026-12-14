@@ -20,14 +20,13 @@ export function useMyOptions(workspace: string, enabled: boolean) {
     };
   }, [workspace, enabled]);
 
-  /** Save a new choice; resolves to the stored value, or an error message. */
-  const add = useCallback(
-    async (listKey: string, value: string): Promise<{ value?: string; error?: string }> => {
+  const call = useCallback(
+    async (method: "POST" | "PUT" | "DELETE", listKey: string, value: string, newValue?: string): Promise<{ value?: string; error?: string }> => {
       try {
         const r = await fetch("/api/me/options", {
-          method: "POST",
+          method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ workspace, listKey, value }),
+          body: JSON.stringify({ workspace, listKey, value, newValue }),
         });
         const d = (await r.json().catch(() => ({}))) as { value?: string; lists?: Record<string, string[]>; error?: string };
         if (!r.ok) return { error: d.error ?? "Could not save this choice." };
@@ -40,5 +39,10 @@ export function useMyOptions(workspace: string, enabled: boolean) {
     [workspace],
   );
 
-  return { lists, add };
+  /** Save a new choice; resolves to the stored value, or an error message. */
+  const add = useCallback((listKey: string, value: string) => call("POST", listKey, value), [call]);
+  const rename = useCallback((listKey: string, from: string, to: string) => call("PUT", listKey, from, to), [call]);
+  const remove = useCallback((listKey: string, value: string) => call("DELETE", listKey, value), [call]);
+
+  return { lists, add, rename, remove };
 }

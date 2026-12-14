@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { currentUser, canOpenWorkspace } from "@/lib/auth/guard";
 import { resolveConfig } from "@/lib/db/team-types";
-import { addUserOption, listUserOptions, removeUserOption } from "@/lib/db/user-options";
+import { addUserOption, listUserOptions, removeUserOption, renameUserOption } from "@/lib/db/user-options";
 import { cleanOther } from "@/lib/log/other";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 async function parse(req: NextRequest) {
   const me = await currentUser();
   if (!me) return { error: Response.json({ error: "Unauthorized" }, { status: 401 }) };
-  const body = (await req.json().catch(() => ({}))) as { workspace?: string; listKey?: string; value?: string };
+  const body = (await req.json().catch(() => ({}))) as { workspace?: string; listKey?: string; value?: string; newValue?: string };
   const workspace = String(body.workspace ?? "");
   const listKey = String(body.listKey ?? "");
   const value = cleanOther(String(body.value ?? ""));
@@ -36,7 +36,7 @@ async function parse(req: NextRequest) {
   const keys = await otherLists(workspace);
   if (!keys?.has(listKey)) return { error: Response.json({ error: "This list can't have your own choices." }, { status: 400 }) };
   if (!value) return { error: Response.json({ error: "Type a value." }, { status: 400 }) };
-  return { me, workspace, listKey, value };
+  return { me, workspace, listKey, value, newValue: cleanOther(String(body.newValue ?? "")) };
 }
 
 /** POST {workspace, listKey, value} — add one of my own choices. */
@@ -47,6 +47,17 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "You have added the most choices allowed for this list." }, { status: 409 });
   }
   return Response.json({ value: p.value, lists: await listUserOptions(p.me.id, p.workspace) });
+}
+
+/** PUT {workspace, listKey, value, newValue} — rename one of my own choices. */
+export async function PUT(req: NextRequest) {
+  const p = await parse(req);
+  if ("error" in p) return p.error;
+  if (!p.newValue) return Response.json({ error: "Type the new name." }, { status: 400 });
+  const mine = (await listUserOptions(p.me.id, p.workspace))[p.listKey] ?? [];
+  if (!mine.includes(p.value)) return Response.json({ error: "Only your own choices can be changed." }, { status: 404 });
+  await renameUserOption(p.me.id, p.workspace, p.listKey, p.value, p.newValue);
+  return Response.json({ value: p.newValue, lists: await listUserOptions(p.me.id, p.workspace) });
 }
 
 /** DELETE {workspace, listKey, value} — remove one of my own choices. */

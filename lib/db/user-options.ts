@@ -33,6 +33,22 @@ export async function addUserOption(userId: string, workspace: string, listKey: 
   return true;
 }
 
+/** Rename one of the user's own choices (merges if the new name already exists). */
+export async function renameUserOption(userId: string, workspace: string, listKey: string, from: string, to: string): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query(
+    "INSERT IGNORE INTO user_options_techtrack (user_id, workspace_id, list_key, value) VALUES (?, ?, ?, ?)",
+    [userId, workspace, listKey, to],
+  );
+  if (from !== to) {
+    await pool.query(
+      "DELETE FROM user_options_techtrack WHERE user_id = ? AND workspace_id = ? AND list_key = ? AND value = ?",
+      [userId, workspace, listKey, from],
+    );
+  }
+}
+
 export async function removeUserOption(userId: string, workspace: string, listKey: string, value: string): Promise<void> {
   await ensureSchema();
   await getPool().query(
