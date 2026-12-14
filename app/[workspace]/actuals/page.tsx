@@ -54,7 +54,7 @@ export default function ActualsPage() {
                   <tr key={row.member.id} className="border-b border-border last:border-0 hover:bg-surface-2/50">
                     <td className="sticky left-0 z-10 bg-surface px-3 py-2">
                       <div className="font-medium text-foreground">{row.member.name}</div>
-                      <div className="text-[11px] text-muted">{row.member.roleGroup}</div>
+                      <div className="text-[11px] text-muted">{row.member.title || row.member.roleGroup}</div>
                     </td>
                     {row.cells.map((cell) => {
                       const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;

@@ -14,6 +14,7 @@ import { githubSource } from "./sources/github";
 import { careerSource, hrSource, internationalSource } from "./sources/tickets-mysql";
 import { apiSource } from "./sources/portal-api";
 import { loadConnections } from "./connections";
+import { syncRosterTitles } from "@/lib/hr/sync-titles";
 import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, resetStates, saveState, withSyncLock, writeItems } from "./store";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
@@ -104,6 +105,7 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
   try {
     const locked = await withSyncLock(async () => {
       await prepareWorkspace();
+      await syncRosterTitles(); // real designations from HRMS on every roster
       const team = await listTeam();
       report.team = team.length;
       if (team.length === 0) {

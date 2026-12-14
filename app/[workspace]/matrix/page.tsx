@@ -78,7 +78,7 @@ export default function MatrixPage() {
     const q = query.trim().toLowerCase();
     const list = q
       ? rows.filter(
-          (r) => r.member.name.toLowerCase().includes(q) || (r.member.roleGroup ?? "").toLowerCase().includes(q),
+          (r) => r.member.name.toLowerCase().includes(q) || `${r.member.title ?? ""} ${r.member.roleGroup ?? ""}`.toLowerCase().includes(q),
         )
       : [...rows];
     list.sort((a, b) => {
@@ -225,8 +225,8 @@ export default function MatrixPage() {
                           </span>
                           <div className="min-w-0">
                             <div className="truncate whitespace-nowrap font-medium text-foreground">{row.member.name}</div>
-                            <div className="max-w-[180px] truncate text-xs text-muted" title={row.member.roleGroup ?? ""}>
-                              {row.member.roleGroup ?? "—"}
+                            <div className="max-w-[180px] truncate text-xs text-muted" title={row.member.title || row.member.roleGroup || ""}>
+                              {row.member.title || row.member.roleGroup || "—"}
                             </div>
                           </div>
                         </div>

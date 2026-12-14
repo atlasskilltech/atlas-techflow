@@ -235,7 +235,7 @@ function Performers({
 }: {
   title: string;
   icon: React.ReactNode;
-  list: { member: { id: string; name: string; roleGroup: string }; score: number | null; rating: Rating | null }[];
+  list: { member: { id: string; name: string; roleGroup: string; title?: string }; score: number | null; rating: Rating | null }[];
 }) {
   if (list.length === 0) return null;
   return (
@@ -248,7 +248,7 @@ function Performers({
           <div key={m.member.id} className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-foreground">{m.member.name}</p>
-              <p className="truncate text-[11px] text-muted">{m.member.roleGroup}</p>
+              <p className="truncate text-[11px] text-muted">{m.member.title || m.member.roleGroup}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-sm font-semibold text-foreground">{fmtPct(m.score, 0)}</span>
