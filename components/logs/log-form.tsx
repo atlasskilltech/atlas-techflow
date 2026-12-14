@@ -9,7 +9,8 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Combobox } from "@/components/ui/combobox";
-import { hrOptions, keepDependent } from "@/lib/log/hr-options";
+import { dependentValue, hrOptions } from "@/lib/log/hr-options";
+import { hasValue, joinMulti, splitMulti } from "@/lib/log/multi";
 import { useHrDirectory } from "./use-hr-directory";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
@@ -36,7 +37,8 @@ function initialForm(log: LogDef, record?: LogRecord, lockedOwner?: string): Rec
     } else {
       out[f.key] = String(v);
     }
-    if (lockedOwner && f.listKey === "members") out[f.key] = lockedOwner;
+    // an employee's own entry: the owner is them (a shared entry keeps everyone on it)
+    if (lockedOwner && f.listKey === "members" && !hasValue(out[f.key], lockedOwner)) out[f.key] = lockedOwner;
   }
   if (!record) {
     // New entry: today's date and the starting status are filled in for you.
@@ -89,7 +91,7 @@ export function LogEntryForm({
       const next = { ...f, [k]: v };
       // a person picked for another department no longer applies
       for (const d of log.fields) {
-        if (d.dependsOn === k && !keepDependent(d, hrDir?.source === "hr" ? hrDir : null, next)) next[d.key] = "";
+        if (d.dependsOn === k) next[d.key] = dependentValue(d, hrDir?.source === "hr" ? hrDir : null, next);
       }
       return next;
     });
@@ -171,10 +173,13 @@ export function LogEntryForm({
                 ) : f.type === "select" || f.type === "yesno" ? (
                   <Combobox
                     id={id}
+                    multiple={f.multiple}
                     value={form[f.key]}
                     onChange={(v) => set(f.key, v)}
+                    values={splitMulti(form[f.key])}
+                    onChangeMulti={(vs) => set(f.key, joinMulti(vs))}
                     options={opts}
-                    placeholder={waitingFor ? "Choose the department first" : "—"}
+                    placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
                     disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
                   />
                 ) : f.type === "rating" ? (

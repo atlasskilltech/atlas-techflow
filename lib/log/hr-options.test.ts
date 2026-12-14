@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDirectory, parseApiDirectory } from "@/lib/hr/directory";
 import type { LogField } from "@/lib/types";
-import { hrOptions, keepDependent } from "./hr-options";
+import { dependentValue, hrOptions } from "./hr-options";
 
 const dir = buildDirectory(
   [
@@ -42,10 +42,19 @@ describe("HR directory for the Work Item Log", () => {
     expect(hrOptions(person, dir, { department: "Finance", requestedBy: "Old Name" })?.[0].value).toBe("Old Name");
   });
 
-  it("clears the person when the department changes to one they are not in", () => {
-    expect(keepDependent(person, dir, { department: "Finance", requestedBy: "Asha Rao" })).toBe(true);
-    expect(keepDependent(person, dir, { department: "Examinations", requestedBy: "Asha Rao" })).toBe(false);
-    expect(keepDependent(person, dir, { department: "Examinations", requestedBy: "" })).toBe(true);
+  it("keeps only people in the chosen department(s) when the department changes", () => {
+    expect(dependentValue(person, dir, { department: "Finance", requestedBy: "Asha Rao" })).toBe("Asha Rao");
+    expect(dependentValue(person, dir, { department: "Examinations", requestedBy: "Asha Rao" })).toBe("");
+    expect(dependentValue(person, dir, { department: "Examinations; Finance", requestedBy: "Asha Rao; Nikhil Farakate" })).toBe(
+      "Asha Rao; Nikhil Farakate",
+    );
+    expect(dependentValue(person, dir, { department: "Finance", requestedBy: "Asha Rao; Nikhil Farakate" })).toBe("Asha Rao");
+  });
+
+  it("offers people from every chosen department, naming the department", () => {
+    const opts = hrOptions(person, dir, { department: "Examinations; Finance" })!;
+    expect(opts.map((o) => o.value)).toEqual(["Asha Rao", "Nikhil Farakate", "Reshma Chaugule"]);
+    expect(opts[0].hint).toBe("Accountant · Finance");
   });
 
   it("reads the HRMS API body defensively", () => {

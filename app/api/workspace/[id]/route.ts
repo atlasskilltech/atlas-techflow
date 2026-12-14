@@ -21,6 +21,7 @@ import {
   writeRecord,
 } from "@/lib/db/workspace";
 import { ownerFieldOf, ownerFields, type WorkspaceOp } from "@/lib/repo/ops";
+import { hasValue } from "@/lib/log/multi";
 import type { LogRecord, Member } from "@/lib/types";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
@@ -112,10 +113,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         }
         if (!manager) {
           const mine = await memberByEmail(id, me.email);
-          if (!mine || !field || found.record[field] !== mine.name) {
+          // an entry shared by several people is editable by each of them; who it is
+          // assigned to stays as it was
+          if (!mine || !field || !hasValue(found.record[field], mine.name)) {
             return forbidden("You can only edit your own entries.");
           }
-          next[field] = mine.name;
+          next[field] = found.record[field];
         }
         await writeRecord(id, next);
         break;

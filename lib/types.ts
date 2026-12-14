@@ -71,6 +71,8 @@ export interface LogField {
   hrSource?: "departments" | "people";
   /** For hrSource "people": the field holding the department. */
   dependsOn?: string;
+  /** Select several values; stored joined with "; " (lib/log/multi.ts). */
+  multiple?: boolean;
 }
 
 /**

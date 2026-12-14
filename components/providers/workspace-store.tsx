@@ -226,7 +226,10 @@ export function WorkspaceStoreProvider({
     };
 
     const updateRecord: Store["updateRecord"] = (logKey, id, patch) => {
-      const clean = asMine(logKey, patch);
+      // employees can't change who an entry is assigned to (the server keeps it too)
+      const field = ownerFieldOf(config, logKey);
+      const clean = { ...patch };
+      if (!isManager && field) delete clean[field];
       commit(
         (prev) => ({
           ...prev,

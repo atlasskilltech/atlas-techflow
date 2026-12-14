@@ -3,7 +3,8 @@
 /**
  * A dropdown that looks like the rest of the form and, for long lists, has a
  * search box at the top. Keyboard: ↑ ↓ to move, Enter to pick, Esc to close,
- * type to search. The list opens in a layer above the dialog (a portal), so a
+ * type to search. With `multiple`, each option has a tick box, the list
+ * stays open while picking, and the choices show as chips. The list opens in a layer above the dialog (a portal), so a
  * scrolling form never clips it, and flips upward when there is no room below.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +21,9 @@ export function Combobox({
   id,
   value,
   onChange,
+  multiple = false,
+  values = [],
+  onChangeMulti,
   options,
   placeholder = "Select…",
   disabled,
@@ -30,8 +34,12 @@ export function Combobox({
   "aria-label": ariaLabel,
 }: {
   id?: string;
-  value: string;
-  onChange: (value: string) => void;
+  value?: string;
+  onChange?: (value: string) => void;
+  /** Pick several values (use `values` / `onChangeMulti`). */
+  multiple?: boolean;
+  values?: string[];
+  onChangeMulti?: (values: string[]) => void;
   options: ComboOption[];
   placeholder?: string;
   disabled?: boolean;
@@ -55,7 +63,9 @@ export function Combobox({
   const listRef = useRef<HTMLUListElement>(null);
 
   const searchable = options.length > searchThreshold;
-  const selected = options.find((o) => o.value === value);
+  const isOn = (v: string) => (multiple ? values.includes(v) : v === value);
+  const selected = multiple ? undefined : options.find((o) => o.value === value);
+  const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const shown = useMemo(() => filterOptions(options, query), [options, query]);
 
   const place = useCallback(() => {
@@ -81,14 +91,23 @@ export function Combobox({
 
   const openPanel = () => {
     if (disabled) return;
-    const i = options.findIndex((o) => o.value === value);
+    const i = options.findIndex((o) => isOn(o.value));
     setActive(i >= 0 ? i : 0);
     setQuery("");
     setOpen(true);
   };
 
   const pick = (v: string) => {
-    onChange(v);
+    if (multiple) {
+      onChangeMulti?.(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+      return; // stay open to pick more
+    }
+    onChange?.(v);
+    close();
+  };
+  const clearAll = () => {
+    if (multiple) onChangeMulti?.([]);
+    else onChange?.("");
     close();
   };
 
@@ -156,6 +175,7 @@ export function Combobox({
         aria-expanded={open}
         aria-controls={listId}
         aria-haspopup="listbox"
+        title={multiple && values.length ? values.map(labelOf).join(", ") : undefined}
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => (open ? close(false) : openPanel())}
@@ -173,7 +193,18 @@ export function Combobox({
           className,
         )}
       >
-        <span className={cn("min-w-0 flex-1 truncate", !selected && "text-muted")}>{selected ? selected.label : placeholder}</span>
+        {multiple && values.length > 0 ? (
+          <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            {values.slice(0, 2).map((v) => (
+              <span key={v} className="max-w-[9rem] truncate rounded-md bg-primary/15 px-1.5 py-0.5 text-xs font-medium text-primary">
+                {labelOf(v)}
+              </span>
+            ))}
+            {values.length > 2 ? <span className="shrink-0 text-xs text-muted">+{values.length - 2}</span> : null}
+          </span>
+        ) : (
+          <span className={cn("min-w-0 flex-1 truncate", !selected && "text-muted")}>{selected ? selected.label : placeholder}</span>
+        )}
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
 
@@ -218,14 +249,14 @@ export function Combobox({
                 </div>
               )}
               <ul ref={listRef} id={listId} role="listbox" tabIndex={-1} className="scroll-thin flex-1 overflow-y-auto p-1 outline-none">
-                {allowClear && value && !query && (
+                {allowClear && (multiple ? values.length > 0 : !!value) && !query && (
                   <li>
                     <button
                       type="button"
-                      onClick={() => pick("")}
+                      onClick={clearAll}
                       className="w-full rounded-lg px-3 py-2 text-left text-xs text-muted hover:bg-surface-2"
                     >
-                      Clear selection
+                      {multiple ? `Clear all (${values.length} selected)` : "Clear selection"}
                     </button>
                   </li>
                 )}
@@ -233,9 +264,10 @@ export function Combobox({
                   <li className="px-3 py-6 text-center text-xs text-muted">No matches for “{query}”</li>
                 ) : (
                   shown.map((o, i) => {
-                    const isSel = o.value === value;
+                    const isSel = isOn(o.value);
                     return (
                       <li key={o.value} data-i={i} role="option" aria-selected={isSel}>
+                        {/* multiple: a tick box on the left; single: a check on the right */}
                         <button
                           type="button"
                           onMouseEnter={() => setActive(i)}
@@ -246,20 +278,40 @@ export function Combobox({
                             isSel && "font-medium text-primary",
                           )}
                         >
+                          {multiple ? (
+                            <span
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                                isSel ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                              )}
+                            >
+                              {isSel ? <Check className="h-3 w-3" /> : null}
+                            </span>
+                          ) : null}
                           <span className="min-w-0 flex-1">
                             <span className="block truncate">{o.label}</span>
                             {o.hint ? <span className="block truncate text-[11px] font-normal text-muted">{o.hint}</span> : null}
                           </span>
-                          {isSel ? <Check className="h-4 w-4 shrink-0" /> : null}
+                          {isSel && !multiple ? <Check className="h-4 w-4 shrink-0" /> : null}
                         </button>
                       </li>
                     );
                   })
                 )}
               </ul>
-              {searchable && (
-                <div className="border-t border-border px-3 py-1.5 text-[11px] text-muted">
-                  {query ? `${shown.length} of ${options.length}` : `${options.length} options`} · ↑ ↓ Enter
+              {(searchable || multiple) && (
+                <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[11px] text-muted">
+                  <span>
+                    {multiple ? `${values.length} selected · ` : ""}
+                    {query ? `${shown.length} of ${options.length}` : `${options.length} options`}
+                  </span>
+                  {multiple ? (
+                    <button type="button" onClick={() => close()} className="rounded-md px-2 py-0.5 font-medium text-primary hover:bg-surface-2">
+                      Done
+                    </button>
+                  ) : (
+                    <span>↑ ↓ Enter</span>
+                  )}
                 </div>
               )}
             </div>,

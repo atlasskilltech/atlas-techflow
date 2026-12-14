@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Combobox } from "@/components/ui/combobox";
+import { hasValue, splitMulti } from "@/lib/log/multi";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 
@@ -69,12 +70,12 @@ export function LogTable({ logKey }: { logKey: string }) {
   const allRecords = state.records[logKey] ?? [];
   const records = onlyMine
     ? myMember
-      ? allRecords.filter((rec) => rec[ownerField] === myMember.name)
+      ? allRecords.filter((rec) => hasValue(rec[ownerField], myMember.name))
       : []
     : allRecords;
   const canAdd = canEdit || (can(user?.role, "addOwnEntries") && !!myMember);
   const canEditRow = (rec: LogRecord) =>
-    canEdit || (!!myMember && !!ownerField && rec[ownerField] === myMember.name);
+    canEdit || (!!myMember && !!ownerField && hasValue(rec[ownerField], myMember.name));
   const lockedOwner = !canEdit && myMember ? myMember.name : undefined;
   const showActions = canEdit || canDelete || canAdd;
 
@@ -100,7 +101,7 @@ export function LogTable({ logKey }: { logKey: string }) {
     if (sourceFilter !== "all" && rec.source !== sourceFilter) return false;
     if (redOnly && !isRedRow(logKey, rec, env)) return false;
     for (const [k, val] of Object.entries(filters)) {
-      if (val && String(rec[k] ?? "") !== val) return false;
+      if (val && !hasValue(rec[k], val)) return false;
     }
     if (q) {
       const hay = log.fields.map((f) => String(rec[f.key] ?? "")).join(" ").toLowerCase();
@@ -184,7 +185,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                 placeholder={`All ${f.label.toLowerCase()}`}
                 aria-label={`Filter by ${f.label}`}
                 options={[
-                  ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.map((r) => String(r[f.key] ?? "")).filter(Boolean)]),
+                  ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.flatMap((r) => splitMulti(r[f.key]))]),
                 ].map((o) => ({ value: o, label: o }))}
               />
             </div>

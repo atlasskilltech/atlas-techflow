@@ -2,6 +2,7 @@
 import type { LogRecord, LogValue } from "@/lib/types";
 import { addDays, toDate } from "@/lib/utils";
 import type { Flag } from "./derive";
+import { hasValue, splitMulti } from "@/lib/log/multi";
 
 /** date(value) within [start, end] inclusive (COUNTIFS ">="&start, "<"&(end+1)). */
 export function inPeriod(value: LogValue | undefined, start: Date, end: Date): boolean {
@@ -30,11 +31,12 @@ function num(v: LogValue | undefined): number | null {
 /** member === null means whole team (no ownership filter). */
 export function ownedBy(rec: LogRecord, field: string, member: string | null): boolean {
   if (member === null) return true;
-  return str(rec[field]) === member;
+  // a work item assigned to several people counts for each of them
+  return hasValue(rec[field], member);
 }
 
 export function isOneOf(rec: LogRecord, field: string, values: string[]): boolean {
-  return values.includes(str(rec[field]));
+  return splitMulti(rec[field]).some((v) => values.includes(v)) || values.includes(str(rec[field]));
 }
 
 export function count(rows: LogRecord[], pred: (r: LogRecord) => boolean): number {
