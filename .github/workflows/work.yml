@@ -13,7 +13,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing reaches the server unless lint, type check, tests and build all pass.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
 
     steps:
@@ -25,6 +54,7 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
 
         run: |
           set -e
@@ -35,8 +65,18 @@ jobs:
 
           trap 'rm -f ~/.ssh/key.pem' EXIT
 
+          # Verify the server's identity when the EC2_KNOWN_HOSTS secret is set
+          # (its value: the output of `ssh-keyscan -t ed25519 <EC2 host>`).
+          if [ -n "$EC2_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            HOSTKEY_OPT="StrictHostKeyChecking=yes"
+          else
+            echo "::warning::EC2_KNOWN_HOSTS secret is not set, so the server's host key is not verified."
+            HOSTKEY_OPT="StrictHostKeyChecking=no"
+          fi
+
           ssh -i ~/.ssh/key.pem \
-            -o StrictHostKeyChecking=no \
+            -o "$HOSTKEY_OPT" \
             "$EC2_USER@$EC2_HOST" << 'EOF'
 
             set -e

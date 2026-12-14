@@ -26,6 +26,7 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
           PUBLIC_READ: ${{ inputs.public_read }}
         run: |
           set -e
@@ -35,8 +36,18 @@ jobs:
           chmod 600 ~/.ssh/key.pem
           trap 'rm -f ~/.ssh/key.pem' EXIT
 
+          # Verify the server's identity when the EC2_KNOWN_HOSTS secret is set
+          # (its value: the output of `ssh-keyscan -t ed25519 <EC2 host>`).
+          if [ -n "$EC2_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            HOSTKEY_OPT="StrictHostKeyChecking=yes"
+          else
+            echo "::warning::EC2_KNOWN_HOSTS secret is not set, so the server's host key is not verified."
+            HOSTKEY_OPT="StrictHostKeyChecking=no"
+          fi
+
           ssh -i ~/.ssh/key.pem \
-            -o StrictHostKeyChecking=no \
+            -o "$HOSTKEY_OPT" \
             "$EC2_USER@$EC2_HOST" \
             "set -e; \
              cd /home/ubuntu/atlas-techflow; \
