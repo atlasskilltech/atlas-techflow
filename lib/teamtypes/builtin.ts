@@ -26,6 +26,14 @@ export const EMPTY_BUILTIN_STATE: BuiltinState = { hidden: [], overrides: {} };
 /** Stored row id (team_types_techtrack); "__" ids are never builder types. */
 export const BUILTIN_STATE_ID = "__builtin_state__";
 
+/**
+ * The team type to open by default (Admin home, "/"): the first built-in that
+ * isn't hidden, else the first builder type, else Software Development.
+ */
+export function homeTypeId(builtinIds: string[], hidden: string[], customIds: string[]): string {
+  return builtinIds.find((id) => !hidden.includes(id)) ?? customIds[0] ?? "internal";
+}
+
 /** Read a stored state safely (unknown shapes become empty). */
 export function normalizeBuiltinState(raw: unknown, builtinIds: string[]): BuiltinState {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<BuiltinState>;

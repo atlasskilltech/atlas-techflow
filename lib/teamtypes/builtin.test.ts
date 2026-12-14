@@ -46,3 +46,12 @@ describe("duplicate", () => {
     expect(copyName("IT", ["IT", "it (copy)"])).toBe("IT (copy 2)");
   });
 });
+
+describe("home team type", () => {
+  it("skips a deleted built-in", async () => {
+    const { homeTypeId } = await import("./builtin");
+    expect(homeTypeId(["it", "internal"], [], [])).toBe("it");
+    expect(homeTypeId(["it", "internal"], ["it"], [])).toBe("internal");
+    expect(homeTypeId(["it", "internal"], ["it", "internal"], ["t1"])).toBe("t1");
+  });
+});

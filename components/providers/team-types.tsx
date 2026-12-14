@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { WorkspaceConfig } from "@/lib/types";
 import { WORKSPACES } from "@/lib/config";
 import { buildCustomConfig, type TeamTypeDef } from "@/lib/teamtypes/def";
-import { EMPTY_BUILTIN_STATE, applyOverride, type BuiltinState } from "@/lib/teamtypes/builtin";
+import { EMPTY_BUILTIN_STATE, applyOverride, homeTypeId, type BuiltinState } from "@/lib/teamtypes/builtin";
 import { useAuth } from "./auth";
 
 interface TeamTypesApi {
@@ -14,6 +14,8 @@ interface TeamTypesApi {
   /** Built-in types an Admin hid ("deleted"); still openable so their entries stay reachable. */
   hiddenBuiltins: WorkspaceConfig[];
   builtinState: BuiltinState;
+  /** Team type an Admin lands on (deleted built-ins skipped). */
+  homeId: string;
   /** Still fetching the custom team types. */
   loading: boolean;
   /** Any team type by id, hidden built-ins included. */
@@ -28,6 +30,7 @@ const Ctx = createContext<TeamTypesApi>({
   defs: [],
   hiddenBuiltins: [],
   builtinState: EMPTY_BUILTIN_STATE,
+  homeId: "it",
   loading: false,
   get: (id) => WORKSPACES[id] ?? null,
   reload: async () => {},
@@ -68,6 +71,7 @@ export function TeamTypesProvider({ children }: { children: ReactNode }) {
       defs,
       hiddenBuiltins: builtins.filter((c) => hidden.has(c.id)),
       builtinState,
+      homeId: homeTypeId(BUILTIN.map((c) => c.id), builtinState.hidden, defs.map((d) => d.id)),
       loading: !!user && loading,
       get: (id) => byId.get(id) ?? null,
       reload,

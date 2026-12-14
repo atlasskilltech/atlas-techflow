@@ -9,6 +9,7 @@ import {
   BUILTIN_STATE_ID,
   EMPTY_BUILTIN_STATE,
   applyOverride,
+  homeTypeId,
   normalizeBuiltinState,
   type BuiltinState,
 } from "@/lib/teamtypes/builtin";
@@ -89,6 +90,16 @@ export async function allConfigs(): Promise<WorkspaceConfig[]> {
   const custom = (await listTeamTypeDefs()).map(buildCustomConfig);
   const state = await getBuiltinState();
   return [...Object.values(WORKSPACES).map((c) => applyOverride(c, state)), ...custom];
+}
+
+/** Team type an Admin lands on (deleted built-ins are skipped). */
+export async function defaultTypeId(): Promise<string> {
+  try {
+    const [state, defs] = await Promise.all([getBuiltinState(), listTeamTypeDefs()]);
+    return homeTypeId(Object.keys(WORKSPACES), state.hidden, defs.map((d) => d.id));
+  } catch {
+    return "internal";
+  }
 }
 
 /** A type a team may use: any custom type, or a built-in that isn't hidden. */

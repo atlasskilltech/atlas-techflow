@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAuth } from "@/components/providers/auth";
+import { useTeamTypes } from "@/components/providers/team-types";
 
 const ERRORS: Record<string, string> = {
   not_registered:
@@ -28,6 +29,7 @@ export default function LoginPage() {
 
 function LoginView() {
   const { user, loading, signIn } = useAuth();
+  const teamTypes = useTeamTypes();
   const router = useRouter();
   const params = useSearchParams();
   const errorKey = params.get("error");
@@ -35,8 +37,11 @@ function LoginView() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) router.replace(`/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/start`);
-  }, [loading, user, router]);
+    if (loading || !user) return;
+    if (user.role !== "Admin" && user.workspace) router.replace(`/${user.workspace}/start`);
+    // Admins: wait for the team types so a deleted built-in isn't opened.
+    else if (!teamTypes.loading) router.replace(`/${teamTypes.homeId}/start`);
+  }, [loading, user, router, teamTypes.loading, teamTypes.homeId]);
 
   const start = () => {
     setBusy(true);

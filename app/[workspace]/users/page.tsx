@@ -264,7 +264,7 @@ function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDon
   const { configs } = useTeamTypes();
   const toast = useToast();
   const [name, setName] = useState("");
-  const [workspace, setWorkspace] = useState<Ws>("it");
+  const [workspace, setWorkspace] = useState<Ws>(configs[0]?.id ?? "internal");
   const [managerId, setManagerId] = useState("");
   const [busy, setBusy] = useState(false);
 

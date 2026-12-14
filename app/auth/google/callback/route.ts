@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { STATE_COOKIE, appBaseUrl, exchangeCode } from "@/lib/auth/google";
 import { ensureAdmin, findByEmail, updateUser } from "@/lib/db/users";
 import { setSessionCookie } from "@/lib/auth/session";
+import { defaultTypeId } from "@/lib/db/team-types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +45,8 @@ export async function GET(req: NextRequest) {
     }
 
     await setSessionCookie(user);
-    const res = NextResponse.redirect(`${base}/${user.role !== "Admin" && user.workspace ? user.workspace : "it"}/start`);
+    const home = user.role !== "Admin" && user.workspace ? user.workspace : await defaultTypeId();
+    const res = NextResponse.redirect(`${base}/${home}/start`);
     res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });
     return res;
   } catch (err) {

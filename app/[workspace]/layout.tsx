@@ -33,21 +33,24 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   // Employees can't use the Manage pages, so send them home if they open one by URL.
   const page = pathname.split("/")[2] ?? "";
   const memberBlocked = user?.role === "Member" && MEMBER_HIDDEN_PAGES.includes(page);
+  // A built-in team type the Admin deleted: go to the default one instead.
+  const deletedType = !teamTypes.loading && teamTypes.builtinState.hidden.includes(workspace) && teamTypes.homeId !== workspace;
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
     else if (wrongWorkspace) router.replace(`/${home}/start`);
     else if (memberBlocked) router.replace(`/${workspace}/start`);
-  }, [loading, user, router, wrongWorkspace, home, memberBlocked, workspace]);
+    else if (user && deletedType) router.replace(`/${teamTypes.homeId}/${page || "dashboard"}`);
+  }, [loading, user, router, wrongWorkspace, home, memberBlocked, workspace, deletedType, teamTypes.homeId, page]);
 
-  if (wrongWorkspace || memberBlocked || (!config && teamTypes.loading)) return <Splash />;
+  if (wrongWorkspace || memberBlocked || deletedType || (!config && teamTypes.loading)) return <Splash />;
 
   if (!config) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
         <p className="text-lg font-semibold text-foreground">Page not found</p>
         <p className="text-sm text-muted">&ldquo;{workspace}&rdquo; is not a valid team type.</p>
-        <Link href="/it/dashboard">
+        <Link href={`/${teamTypes.homeId}/dashboard`}>
           <Button>Go to the dashboard</Button>
         </Link>
       </div>

@@ -6,7 +6,7 @@
 import { findById, updateUser } from "@/lib/db/users";
 import { memberByEmail } from "@/lib/db/workspace";
 import { ensureTeams } from "@/lib/db/teams";
-import { allConfigs } from "@/lib/db/team-types";
+import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
 import { readSession } from "./session";
 import type { User } from "./types";
 
@@ -37,7 +37,7 @@ async function resolveWorkspace(user: User): Promise<string> {
     const mgr = await findById(user.managerId);
     if (mgr?.workspace) return mgr.workspace;
   }
-  return "it";
+  return defaultTypeId();
 }
 
 /** Admins open every workspace; everyone else only their own. */
