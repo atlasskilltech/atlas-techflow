@@ -1,3 +1,4 @@
+import { refreshRosterTitles } from "@/lib/hr/sync-titles";
 import type { NextRequest } from "next/server";
 import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
 import { can } from "@/lib/auth/permissions";
@@ -42,6 +43,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (!me) return json({ error: "Unauthorized" }, 401);
   if (!canOpenWorkspace(me, id)) return otherWorkspace();
   try {
+    await refreshRosterTitles(); // real HRMS designations on the roster
     const state = await loadWorkspace(id);
     if (state && me.role === "Member") {
       // Performance reviews are private: an employee only gets their own.

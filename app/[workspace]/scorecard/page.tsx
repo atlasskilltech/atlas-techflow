@@ -98,7 +98,7 @@ export default function ScorecardPage() {
           <div className="grid gap-5 lg:grid-cols-3">
             {/* Overall */}
             <Card>
-              <CardHeader title={member.name} subtitle={member.roleGroup} />
+              <CardHeader title={member.name} subtitle={member.title || member.roleGroup} />
               <CardBody className="flex items-center gap-5">
                 <div className="text-center">
                   <div className="text-4xl font-bold text-foreground">{fmtPct(result.score, 0)}</div>
