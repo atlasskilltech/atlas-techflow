@@ -165,11 +165,22 @@ export async function prepareWorkspace(): Promise<void> {
     .filter(([id]) => id !== "github")
     .map(([, label]) => label)
     .filter((l) => !platforms.includes(l));
-  if (missing.length) {
-    lists.platform = [...platforms, ...missing];
-    await patchConfig(cfg.id, { lists });
+  // Tools added to the built-in Platform list later reach a team whose list is
+  // already saved ONCE — an admin who then removes one keeps it removed.
+  const seeds = config.seeds ?? [];
+  const seedNew = !seeds.includes(PLATFORM_SEED.id);
+  const toolsMissing = seedNew ? PLATFORM_SEED.names.filter((n) => !platforms.includes(n) && !missing.includes(n)) : [];
+  if (missing.length || toolsMissing.length || seedNew) {
+    lists.platform = [...platforms, ...missing, ...toolsMissing];
+    await patchConfig(cfg.id, seedNew ? { lists, seeds: [...seeds, PLATFORM_SEED.id] } : { lists });
   }
 }
+
+/** Platforms added to the built-in list in Dec 2026 (also in lib/config/internal.ts). */
+export const PLATFORM_SEED = {
+  id: "platform-tools-2026-12",
+  names: ["Canva", "Figma", "Mailmodo", "WATI", "Adobe Admin", "Google Admin"],
+};
 
 // ── Writing items ───────────────────────────────────────────────────────
 

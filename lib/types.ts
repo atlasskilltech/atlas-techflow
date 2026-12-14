@@ -203,6 +203,8 @@ export interface ConfigState {
   ratingThresholds: RatingThresholds;
   statusThresholds: StatusThresholds;
   lists: Record<string, string[]>;
+  /** One-time list additions already applied to this team (see store.prepareWorkspace). */
+  seeds?: string[];
 }
 
 export interface PeriodState {

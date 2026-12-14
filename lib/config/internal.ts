@@ -341,6 +341,12 @@ export const internalConfig: WorkspaceConfig = {
       "HR & payroll portal",
       "University website",
       "Internal tools & dashboards",
+      "Canva",
+      "Figma",
+      "Mailmodo",
+      "WATI",
+      "Adobe Admin",
+      "Google Admin",
     ],
     department: [
       "Admissions / Outreach",
