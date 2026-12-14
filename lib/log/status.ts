@@ -41,8 +41,10 @@ export function stampStatus(
   const status = String(next);
   if (flow.startOn.includes(status) && !values[flow.startKey]) out[flow.startKey] = at;
   if (flow.doneOn.includes(status)) {
+    const doneAt = values[flow.doneKey] || at;
     if (!values[flow.doneKey]) out[flow.doneKey] = at;
-    if (flow.completedDateKey && !values[flow.completedDateKey]) out[flow.completedDateKey] = toDateInput(now);
+    // the completed date is the day it was resolved
+    if (flow.completedDateKey && !values[flow.completedDateKey]) out[flow.completedDateKey] = toDateInput(doneAt);
   }
   return out;
 }

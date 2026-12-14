@@ -248,7 +248,7 @@ export function LogTable({ logKey }: { logKey: string }) {
               <thead>
                 <tr className="border-b border-border bg-surface-2">
                   {log.hasSource && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                  {log.fields.map((f) => (
+                  {log.fields.filter((f) => !f.hideInTable).map((f) => (
                     <th key={f.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
                       <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
                         {f.label}
@@ -275,7 +275,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                           <SourceBadge source={rec.source} />
                         </td>
                       )}
-                      {log.fields.map((f) => (
+                      {log.fields.filter((f) => !f.hideInTable).map((f) => (
                         <td
                           key={f.key}
                           className="max-w-[220px] truncate px-3 py-2 text-foreground"

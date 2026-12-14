@@ -179,7 +179,7 @@ export function LogEntryForm({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        {log.fields.map((f) => {
+        {log.fields.filter((f) => !f.auto).map((f) => {
           const hr = hrOptions(f, hrDir?.source === "hr" ? hrDir : null, form);
           const base = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
           const choices = f.allowOther

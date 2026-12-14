@@ -52,3 +52,15 @@ describe("workItemHours", () => {
     expect(workItemHours(rec({ startedAt: "2026-12-11T10:00", doneAt: null }))).toBeNull();
   });
 });
+
+describe("resolved / completed are one date", () => {
+  it("sets the completed date from the resolved time, and the form doesn't show them", async () => {
+    const { stampStatus } = await import("./status");
+    const { internalConfig } = await import("@/lib/config/internal");
+    const log = internalConfig.logs.find((l) => l.key === "workItems")!;
+    const out = stampStatus(log.statusFlow!, undefined, { status: "Done", doneAt: "2026-12-10T18:30" }, new Date("2026-12-14T10:00:00"));
+    expect(out.completedDate).toBe("2026-12-10");
+    const auto = log.fields.filter((f) => f.auto).map((f) => f.key);
+    expect(auto).toEqual(["startedAt", "doneAt", "completedDate"]);
+  });
+});
