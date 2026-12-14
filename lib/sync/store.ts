@@ -168,19 +168,24 @@ export async function prepareWorkspace(): Promise<void> {
   // Tools added to the built-in Platform list later reach a team whose list is
   // already saved ONCE — an admin who then removes one keeps it removed.
   const seeds = config.seeds ?? [];
-  const seedNew = !seeds.includes(PLATFORM_SEED.id);
-  const toolsMissing = seedNew ? PLATFORM_SEED.names.filter((n) => !platforms.includes(n) && !missing.includes(n)) : [];
-  if (missing.length || toolsMissing.length || seedNew) {
+  const newSeeds = PLATFORM_SEEDS.filter((s) => !seeds.includes(s.id));
+  const toolsMissing = [...new Set(newSeeds.flatMap((s) => s.names))].filter(
+    (n) => !platforms.includes(n) && !missing.includes(n),
+  );
+  if (missing.length || toolsMissing.length || newSeeds.length) {
     lists.platform = [...platforms, ...missing, ...toolsMissing];
-    await patchConfig(cfg.id, seedNew ? { lists, seeds: [...seeds, PLATFORM_SEED.id] } : { lists });
+    await patchConfig(cfg.id, newSeeds.length ? { lists, seeds: [...seeds, ...newSeeds.map((s) => s.id)] } : { lists });
   }
 }
 
-/** Platforms added to the built-in list in Dec 2026 (also in lib/config/internal.ts). */
-export const PLATFORM_SEED = {
-  id: "platform-tools-2026-12",
-  names: ["Canva", "Figma", "Mailmodo", "WATI", "Adobe Admin", "Google Admin"],
-};
+/**
+ * Platforms added to the built-in list later (also in lib/config/internal.ts).
+ * Each batch is added to a saved list once; add a NEW entry for new names.
+ */
+export const PLATFORM_SEEDS = [
+  { id: "platform-tools-2026-12", names: ["Canva", "Figma", "Mailmodo", "WATI", "Adobe Admin", "Google Admin"] },
+  { id: "platform-aws-2026-12", names: ["AWS"] },
+];
 
 // ── Writing items ───────────────────────────────────────────────────────
 

@@ -355,6 +355,7 @@ export const internalConfig: WorkspaceConfig = {
       "WATI",
       "Adobe Admin",
       "Google Admin",
+      "AWS",
     ],
     department: [
       "Admissions / Outreach",
