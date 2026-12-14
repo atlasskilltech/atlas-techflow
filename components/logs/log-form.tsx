@@ -7,7 +7,8 @@ import { fmtDateTime, toDateInput, toDateTimeInput } from "@/lib/utils";
 import { parseStatusLog, stampStatus } from "@/lib/log/status";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { Combobox } from "@/components/ui/combobox";
 import { hrOptions, keepDependent } from "@/lib/log/hr-options";
 import { useHrDirectory } from "./use-hr-directory";
 
@@ -168,28 +169,22 @@ export function LogEntryForm({
                     placeholder="What was done, blockers, links…"
                   />
                 ) : f.type === "select" || f.type === "yesno" ? (
-                  <Select
+                  <Combobox
                     id={id}
                     value={form[f.key]}
-                    onChange={(e) => set(f.key, e.target.value)}
+                    onChange={(v) => set(f.key, v)}
+                    options={opts}
+                    placeholder={waitingFor ? "Choose the department first" : "—"}
                     disabled={(!!lockedOwner && f.listKey === "members") || (f.hrSource === "people" && opts.length === 0)}
-                  >
-                    <option value="">—</option>
-                    {opts.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                 ) : f.type === "rating" ? (
-                  <Select id={id} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>
-                    <option value="">—</option>
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </Select>
+                  <Combobox
+                    id={id}
+                    value={form[f.key]}
+                    onChange={(v) => set(f.key, v)}
+                    options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
+                    placeholder="—"
+                  />
                 ) : (
                   <Input
                     id={id}

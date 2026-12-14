@@ -8,6 +8,8 @@ import type { LogField } from "@/lib/types";
 export interface Opt {
   value: string;
   label: string;
+  /** Second line, e.g. the designation. */
+  hint?: string;
 }
 
 export interface Directory {
@@ -33,7 +35,7 @@ export function hrOptions(
     const dept = field.dependsOn ? (form[field.dependsOn] ?? "") : "";
     const people = dept && dir ? (dir.people[dept] ?? []) : [];
     return withCurrent(
-      people.map((p) => ({ value: p.name, label: p.designation ? `${p.name} — ${p.designation}` : p.name })),
+      people.map((p) => (p.designation ? { value: p.name, label: p.name, hint: p.designation } : { value: p.name, label: p.name })),
       current,
     );
   }

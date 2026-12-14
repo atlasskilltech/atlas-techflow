@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
+import { Combobox } from "@/components/ui/combobox";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 
@@ -172,23 +173,21 @@ export function LogTable({ logKey }: { logKey: string }) {
             />
           </div>
           {filterFields.map((f) => (
-            <Select
-              key={f.key}
-              value={filters[f.key] ?? ""}
-              onChange={(e) => {
-                setFilters((prev) => ({ ...prev, [f.key]: e.target.value }));
-                setPage(0);
-              }}
-              className="h-9 w-auto"
-              aria-label={`Filter by ${f.label}`}
-            >
-              <option value="">All {f.label.toLowerCase()}</option>
-              {[...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.map((r) => String(r[f.key] ?? "")).filter(Boolean)])].map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </Select>
+            <div key={f.key} className="w-52">
+              <Combobox
+                size="sm"
+                value={filters[f.key] ?? ""}
+                onChange={(v) => {
+                  setFilters((prev) => ({ ...prev, [f.key]: v }));
+                  setPage(0);
+                }}
+                placeholder={`All ${f.label.toLowerCase()}`}
+                aria-label={`Filter by ${f.label}`}
+                options={[
+                  ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.map((r) => String(r[f.key] ?? "")).filter(Boolean)]),
+                ].map((o) => ({ value: o, label: o }))}
+              />
+            </div>
           ))}
           {log.hasSource && (
             <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 w-auto" aria-label="Filter by source">

@@ -30,7 +30,7 @@ describe("HR directory for the Work Item Log", () => {
   it("offers HR departments, and only the chosen department's people", () => {
     expect(hrOptions(dept, dir, {})?.map((o) => o.value)).toEqual(["Examinations", "Finance"]);
     expect(hrOptions(person, dir, {})).toEqual([]);
-    expect(hrOptions(person, dir, { department: "Finance" })).toEqual([{ value: "Asha Rao", label: "Asha Rao — Accountant" }]);
+    expect(hrOptions(person, dir, { department: "Finance" })).toEqual([{ value: "Asha Rao", label: "Asha Rao", hint: "Accountant" }]);
   });
 
   it("falls back to the built-in department list when HRMS can't be read", () => {
