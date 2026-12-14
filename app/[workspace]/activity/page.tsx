@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
+import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/utils";
 
@@ -384,7 +385,7 @@ export default function PortalActivityPage() {
             <option value="all">All types</option>
             {itemTypes.map((t) => (
               <option key={t} value={t}>
-                {t.replace(/_/g, " ")}
+                {typeLabel(t)}
               </option>
             ))}
           </Select>
@@ -408,9 +409,9 @@ export default function PortalActivityPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-xs text-muted">
-                  <th className="px-4 py-2 text-left font-medium">Portal</th>
-                  <th className="px-3 py-2 text-left font-medium">Ref</th>
+                  <th className="px-4 py-2 text-left font-medium">Ref</th>
                   <th className="px-3 py-2 text-left font-medium">Title</th>
+                  <th className="px-3 py-2 text-left font-medium">Category</th>
                   <th className="px-3 py-2 text-left font-medium">Status</th>
                   <th className="px-3 py-2 text-left font-medium">Worked by</th>
                   <th className="px-3 py-2 text-left font-medium">Raised</th>
@@ -420,23 +421,25 @@ export default function PortalActivityPage() {
               <tbody className="divide-y divide-border">
                 {pageItems.map(({ row, people }) => (
                   <tr key={row.itemKey} className="align-top hover:bg-surface-2">
-                    <td className="px-4 py-2 whitespace-nowrap text-muted">{PORTALS[row.source] ?? row.source}</td>
-                    <td className="px-3 py-2 whitespace-nowrap font-mono text-xs">
-                      {row.url ? (
-                        <a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline">
-                          {row.ref} <ExternalLink className="h-3 w-3" />
-                        </a>
-                      ) : (
-                        row.ref
-                      )}
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      <p className="font-mono text-xs">
+                        {row.url ? (
+                          <a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline">
+                            {row.ref} <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          row.ref
+                        )}
+                      </p>
+                      <p className="text-[11px] text-muted">via {portalLabel(row.source)}</p>
                     </td>
                     <td className="max-w-md px-3 py-2">
-                      <p className="text-foreground">{row.title}</p>
-                      <p className="text-[11px] text-muted">
-                        {[row.itemType, row.category, row.priority, row.requester ? `by ${row.requester}` : null]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                      <p className="text-foreground">{cleanTitle(row)}</p>
+                      {titleMeta(row) && <p className="text-[11px] text-muted">{titleMeta(row)}</p>}
+                    </td>
+                    <td className="max-w-[14rem] px-3 py-2">
+                      <p className="text-xs text-foreground">{categoryOf(row).main}</p>
+                      {categoryOf(row).sub && <p className="text-[11px] text-muted">{categoryOf(row).sub}</p>}
                     </td>
                     <td className="px-3 py-2">
                       <Badge tone={statusTone(row.status)}>{row.status.replace(/_/g, " ")}</Badge>
