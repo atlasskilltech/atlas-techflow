@@ -88,7 +88,7 @@ export function LogEntryForm({
       const next = { ...f, [k]: v };
       // a person picked for another department no longer applies
       for (const d of log.fields) {
-        if (d.dependsOn === k && !keepDependent(d, hrDir, next)) next[d.key] = "";
+        if (d.dependsOn === k && !keepDependent(d, hrDir?.source === "hr" ? hrDir : null, next)) next[d.key] = "";
       }
       return next;
     });
@@ -136,16 +136,18 @@ export function LogEntryForm({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {log.fields.map((f) => {
-          const hr = hrOptions(f, hrDir, form);
+          const hr = hrOptions(f, hrDir?.source === "hr" ? hrDir : null, form);
           const opts =
             hr ?? (f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : []).map((o) => ({ value: o, label: o }));
           const waitingFor = f.hrSource === "people" && f.dependsOn && !form[f.dependsOn] ? f.dependsOn : null;
           const help = waitingFor
             ? `Choose the ${(log.fields.find((x) => x.key === waitingFor)?.label ?? "department").toLowerCase()} first.`
             : f.hrSource === "people" && opts.length === 0
-              ? hrDir
-                ? "No one found in this department in HRMS."
-                : "Loading people from HRMS…"
+              ? hrDir === undefined
+                ? "Loading people from HRMS…"
+                : hrDir?.source === "hr"
+                  ? "No one found in this department in HRMS."
+                  : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
               : f.help;
           return (
             <Field

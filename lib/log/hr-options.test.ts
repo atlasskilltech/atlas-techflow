@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDirectory } from "@/lib/hr/directory";
+import { buildDirectory, parseApiDirectory } from "@/lib/hr/directory";
 import type { LogField } from "@/lib/types";
 import { hrOptions, keepDependent } from "./hr-options";
 
@@ -46,5 +46,13 @@ describe("HR directory for the Work Item Log", () => {
     expect(keepDependent(person, dir, { department: "Finance", requestedBy: "Asha Rao" })).toBe(true);
     expect(keepDependent(person, dir, { department: "Examinations", requestedBy: "Asha Rao" })).toBe(false);
     expect(keepDependent(person, dir, { department: "Examinations", requestedBy: "" })).toBe(true);
+  });
+
+  it("reads the HRMS API body defensively", () => {
+    expect(
+      parseApiDirectory({ departments: ["Student Experience", " "], people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive" }, { name: "" }] } }),
+    ).toEqual({ departments: ["Student Experience"], people: { "Student Experience": [{ name: "Priya Nair", designation: "Executive" }] } });
+    expect(parseApiDirectory({ items: [] })).toBeNull();
+    expect(parseApiDirectory(null)).toBeNull();
   });
 });

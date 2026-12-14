@@ -3,13 +3,17 @@
  * database (READ-ONLY, through the portal sync's read-only pool). SERVER-ONLY.
  *
  * Feeds the Work Item Log form: pick a Requesting department, then the person
- * in it who asked for the work. Only names, designations and departments leave
+ * in it who asked for the work. Read through the HRMS Agent API saved on
+ * Portal Activity → Connections (GET {baseUrl}/techtrack/directory, the same
+ * key as the ticket feed); if that is not saved or fails, through the HRMS
+ * database. Only names, designations and departments leave
  * the server — no e-mail, phone or employee code. Cached in process for
  * HR_DIRECTORY_TTL_MIN (default 10) minutes; if HRMS cannot be read the form
  * keeps its built-in department list.
  */
 import type { RowDataPacket } from "mysql2";
 import { ident, portalDbConfigured, read, tableExists } from "@/lib/sync/sources/portal-db";
+import { loadConnections } from "@/lib/sync/connections";
 
 export interface HrPerson {
   name: string;
@@ -60,7 +64,46 @@ export function buildDirectory(
   return { departments, people: byDept };
 }
 
+/** Read it through the HRMS Agent API connection, or null if none is saved. */
+async function loadFromApi(): Promise<HrDirectory | null> {
+  const conn = (await loadConnections()).get("hr");
+  if (!conn?.enabled || !conn.baseUrl || !conn.secret) return null;
+  const res = await fetch(`${conn.baseUrl}/techtrack/directory`, {
+    headers: { Authorization: `Bearer ${conn.secret}`, Accept: "application/json", "User-Agent": "atlas-techtrack" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`HRMS directory API: HTTP ${res.status}`);
+  const body = (await res.json()) as { data?: Partial<HrDirectory> } & Partial<HrDirectory>;
+  return parseApiDirectory(body?.data ?? body);
+}
+
+/** Defensive read of the API body (HRMS is another codebase). Pure — unit tested. */
+export function parseApiDirectory(d: unknown): HrDirectory | null {
+  const o = (d ?? {}) as { departments?: unknown; people?: unknown };
+  if (!Array.isArray(o.departments)) return null;
+  const departments = o.departments.map((x) => String(x ?? "").trim()).filter(Boolean);
+  const people: Record<string, HrPerson[]> = {};
+  const raw = o.people && typeof o.people === "object" ? (o.people as Record<string, unknown>) : {};
+  for (const dept of departments) {
+    const list = Array.isArray(raw[dept]) ? (raw[dept] as { name?: unknown; designation?: unknown }[]) : [];
+    people[dept] = list
+      .map((p) => ({ name: String(p?.name ?? "").trim(), designation: p?.designation ? String(p.designation).trim() || null : null }))
+      .filter((p) => p.name);
+  }
+  return { departments, people };
+}
+
 async function load(): Promise<HrDirectory | null> {
+  try {
+    const viaApi = await loadFromApi();
+    if (viaApi) return viaApi;
+  } catch (err) {
+    console.error("[hr-directory] HRMS API failed, trying the database", err);
+  }
+  return loadFromDb();
+}
+
+async function loadFromDb(): Promise<HrDirectory | null> {
   if (!portalDbConfigured()) return null;
   const D = envName("SYNC_HR_DB", "diceapp_adobe");
   const p = envName("SYNC_HR_PREFIX", "atlas_hrapp_");

@@ -27,9 +27,9 @@ function fetchDirectory(): Promise<HrDirectoryView | null> {
   return pending;
 }
 
-/** The HRMS departments + people, or null while loading / when HRMS can't be read. */
-export function useHrDirectory(enabled: boolean): HrDirectoryView | null {
-  const [dir, setDir] = useState<HrDirectoryView | null>(loaded);
+/** undefined while loading; null when the request failed; source "none" when HRMS can't be read. */
+export function useHrDirectory(enabled: boolean): HrDirectoryView | null | undefined {
+  const [dir, setDir] = useState<HrDirectoryView | null | undefined>(loaded ?? undefined);
   useEffect(() => {
     if (!enabled || loaded) return;
     let alive = true;
