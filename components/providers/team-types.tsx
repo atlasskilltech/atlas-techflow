@@ -4,14 +4,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { WorkspaceConfig } from "@/lib/types";
 import { WORKSPACES } from "@/lib/config";
 import { buildCustomConfig, type TeamTypeDef } from "@/lib/teamtypes/def";
+import { EMPTY_BUILTIN_STATE, applyOverride, type BuiltinState } from "@/lib/teamtypes/builtin";
 import { useAuth } from "./auth";
 
 interface TeamTypesApi {
-  /** Built-in team types first, then the ones made in the builder. */
+  /** Team types to offer: built-in ones (not hidden) first, then the ones made in the builder. */
   configs: WorkspaceConfig[];
   defs: TeamTypeDef[];
+  /** Built-in types an Admin hid ("deleted"); still openable so their entries stay reachable. */
+  hiddenBuiltins: WorkspaceConfig[];
+  builtinState: BuiltinState;
   /** Still fetching the custom team types. */
   loading: boolean;
+  /** Any team type by id, hidden built-ins included. */
   get: (id: string) => WorkspaceConfig | null;
   reload: () => Promise<void>;
 }
@@ -21,6 +26,8 @@ const BUILTIN = Object.values(WORKSPACES);
 const Ctx = createContext<TeamTypesApi>({
   configs: BUILTIN,
   defs: [],
+  hiddenBuiltins: [],
+  builtinState: EMPTY_BUILTIN_STATE,
   loading: false,
   get: (id) => WORKSPACES[id] ?? null,
   reload: async () => {},
@@ -29,12 +36,17 @@ const Ctx = createContext<TeamTypesApi>({
 export function TeamTypesProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [defs, setDefs] = useState<TeamTypeDef[]>([]);
+  const [builtinState, setBuiltinState] = useState<BuiltinState>(EMPTY_BUILTIN_STATE);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
     try {
-      const res = await fetch("/api/team-types", { cache: "no-store" });
+      const [res, bres] = await Promise.all([
+        fetch("/api/team-types", { cache: "no-store" }),
+        fetch("/api/team-types/builtin", { cache: "no-store" }).catch(() => null),
+      ]);
       setDefs(res.ok ? ((await res.json()) as TeamTypeDef[]) : []);
+      if (bres?.ok) setBuiltinState((await bres.json()) as BuiltinState);
     } finally {
       setLoading(false);
     }
@@ -46,10 +58,21 @@ export function TeamTypesProvider({ children }: { children: ReactNode }) {
   }, [user, reload]);
 
   const api = useMemo<TeamTypesApi>(() => {
-    const configs = [...BUILTIN, ...defs.map(buildCustomConfig)];
-    const byId = new Map(configs.map((c) => [c.id, c]));
-    return { configs, defs, loading: !!user && loading, get: (id) => byId.get(id) ?? null, reload };
-  }, [defs, loading, user, reload]);
+    const builtins = BUILTIN.map((c) => applyOverride(c, builtinState));
+    const hidden = new Set(builtinState.hidden);
+    const custom = defs.map(buildCustomConfig);
+    const configs = [...builtins.filter((c) => !hidden.has(c.id)), ...custom];
+    const byId = new Map([...builtins, ...custom].map((c) => [c.id, c]));
+    return {
+      configs,
+      defs,
+      hiddenBuiltins: builtins.filter((c) => hidden.has(c.id)),
+      builtinState,
+      loading: !!user && loading,
+      get: (id) => byId.get(id) ?? null,
+      reload,
+    };
+  }, [defs, builtinState, loading, user, reload]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

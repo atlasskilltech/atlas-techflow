@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Blocks, Lock, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { Blocks, Copy, Lock, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { useTeamTypes } from "@/components/providers/team-types";
 import { useToast } from "@/components/ui/toast";
@@ -11,6 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
+import { Modal } from "@/components/ui/modal";
+import { WORKSPACES } from "@/lib/config";
+import { builtinToDef, copyDef, copyName } from "@/lib/teamtypes/builtin";
+import type { WorkspaceConfig } from "@/lib/types";
 import type { FieldType } from "@/lib/types";
 import {
   BY_KEY,
@@ -436,12 +440,75 @@ function Builder({ initial, isNew, onDone }: { initial: TeamTypeDef; isNew: bool
   );
 }
 
+/** Rename a built-in team type (its logs and KPIs are built into the app). */
+function BuiltinEditModal({ config, onClose }: { config: WorkspaceConfig | null; onClose: () => void }) {
+  const toast = useToast();
+  const { reload } = useTeamTypes();
+  const [name, setName] = useState(config?.name ?? "");
+  const [tagline, setTagline] = useState(config?.tagline ?? "");
+  const [saving, setSaving] = useState(false);
+  if (!config) return null;
+  const base = WORKSPACES[config.id];
+
+  const save = async () => {
+    if (!name.trim()) return toast.error("Give the team type a name.");
+    setSaving(true);
+    try {
+      const res = await fetch("/api/team-types/builtin", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: config.id, action: "edit", name, tagline }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) return toast.error(data.error ?? "Could not save.");
+      await reload();
+      toast.success("Team type saved.");
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit “${config.name}”`}
+      subtitle="Built-in team type"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={saving}>
+            {saving ? <Spinner /> : <Save className="h-4 w-4" />} Save
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Name" required>
+          {(id) => <Input id={id} value={name} placeholder={base?.name} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <Field label="Short description">
+          {(id) => <Input id={id} value={tagline} placeholder={base?.tagline} onChange={(e) => setTagline(e.target.value)} />}
+        </Field>
+        <p className="text-xs text-muted">
+          Its logs and KPI formulas are built into the app. Change targets, weights, SLA hours and dropdown lists on
+          the KPI Targets &amp; Settings page. To change logs or KPIs, use Duplicate — the copy is fully editable.
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
 export default function TeamTypesPage() {
   const { user } = useAuth();
-  const { configs, defs, loading, reload } = useTeamTypes();
+  const { configs, defs, hiddenBuiltins, loading, reload } = useTeamTypes();
   const toast = useToast();
   const confirm = useConfirm();
   const [editing, setEditing] = useState<{ def: TeamTypeDef; isNew: boolean } | null>(null);
+  const [editingBuiltin, setEditingBuiltin] = useState<WorkspaceConfig | null>(null);
 
   if (user?.role !== "Admin") {
     return <EmptyState icon={<Lock className="h-6 w-6" />} title="Admins only" message="Only an admin can create or change team types." />;
@@ -471,6 +538,37 @@ export default function TeamTypesPage() {
   };
 
   const custom = new Set(defs.map((d) => d.id));
+  const takenNames = [...configs, ...hiddenBuiltins].map((c) => c.name);
+
+  /** Open the builder on a copy; it is saved as a new, fully editable type. */
+  const duplicate = (c: WorkspaceConfig) => {
+    const def = defs.find((d) => d.id === c.id);
+    const name = copyName(c.name, takenNames);
+    setEditing({ def: def ? copyDef(def, name) : builtinToDef(c, name), isNew: true });
+    if (!def) toast.success("Copy opened. Built-in KPIs can't be copied as they are — set the KPIs you want, then save.");
+  };
+
+  const builtinAction = async (c: WorkspaceConfig, action: "hide" | "restore") => {
+    if (action === "hide") {
+      const ok = await confirm({
+        title: `Delete “${c.name}”?`,
+        message:
+          "It is removed from the team type list. Its saved entries are kept (portal sync keeps recording into it), and you can restore it any time from the bottom of this page.",
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    const res = await fetch("/api/team-types/builtin", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: c.id, action }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) return toast.error(data.error ?? "Could not change the team type.");
+    await reload();
+    toast.success(action === "hide" ? "Team type deleted." : "Team type restored.");
+  };
 
   return (
     <>
@@ -499,18 +597,30 @@ export default function TeamTypesPage() {
                   }
                   subtitle={c.tagline}
                   action={
-                    custom.has(c.id) && def ? (
-                      <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => setEditing({ def, isNew: false })}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" aria-label={`Delete ${c.name}`} onClick={() => void remove(def)}>
-                          <Trash2 className="h-4 w-4 text-red" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Badge tone="slate">Built-in</Badge>
-                    )
+                    <div className="flex items-center gap-1">
+                      {!(custom.has(c.id) && def) && <Badge tone="slate">Built-in</Badge>}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit ${c.name}`}
+                        title="Edit"
+                        onClick={() => (custom.has(c.id) && def ? setEditing({ def, isNew: false }) : setEditingBuiltin(c))}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label={`Duplicate ${c.name}`} title="Duplicate" onClick={() => duplicate(c)}>
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${c.name}`}
+                        title="Delete"
+                        onClick={() => void (custom.has(c.id) && def ? remove(def) : builtinAction(c, "hide"))}
+                      >
+                        <Trash2 className="h-4 w-4 text-red" />
+                      </Button>
+                    </div>
                   }
                 />
                 <CardBody className="space-y-2 text-sm">
@@ -532,6 +642,22 @@ export default function TeamTypesPage() {
           })}
         </div>
       )}
+      {hiddenBuiltins.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader title="Deleted built-in team types" subtitle="Their saved entries are kept. Restore to use them again." />
+          <CardBody className="space-y-2">
+            {hiddenBuiltins.map((c) => (
+              <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
+                <span>{c.name}</span>
+                <Button variant="outline" size="sm" onClick={() => void builtinAction(c, "restore")}>
+                  <RotateCcw className="h-4 w-4" /> Restore
+                </Button>
+              </div>
+            ))}
+          </CardBody>
+        </Card>
+      )}
+      {editingBuiltin && <BuiltinEditModal key={editingBuiltin.id} config={editingBuiltin} onClose={() => setEditingBuiltin(null)} />}
     </>
   );
 }
