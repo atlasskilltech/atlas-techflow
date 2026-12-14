@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Member } from "@/lib/types";
-import { titleUpdates } from "./titles";
+import { titleMatches, titleUpdates } from "./titles";
 
 const dir = {
   departments: ["Tech", "Admin"],
@@ -23,5 +23,25 @@ describe("HRMS designations on the roster", () => {
     );
     expect(out.map((u) => [u.member.name, u.title])).toEqual([["Faizan S.", "Software Engineer"]]);
     expect(out[0].member.roleGroup).toBe("Senior Associate - Backend Development");
+  });
+});
+
+describe("HRMS designation matching report", () => {
+  it("falls back to first + last name, and explains every miss", () => {
+    const d = {
+      departments: ["Tech"],
+      people: {
+        Tech: [
+          { name: "Sumaira Aslam Saifee", designation: "Software Developer", email: null },
+          { name: "No Title", designation: null, email: null },
+        ],
+      },
+    };
+    const out = titleMatches([m("Sumaira Saifee", null), m("No Title", null), m("Nobody Here", null)], d);
+    expect(out.map((r) => [r.how, r.designation])).toEqual([
+      ["first-last", "Software Developer"],
+      ["no-designation", null],
+      ["not-found", null],
+    ]);
   });
 });

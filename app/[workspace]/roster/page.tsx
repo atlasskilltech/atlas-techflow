@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Link2, Pencil, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { BadgeCheck, Link2, Pencil, RefreshCw, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
@@ -29,7 +29,7 @@ interface FormState {
 const empty = (roleGroup: string): FormState => ({ email: "", name: "", title: "", roleGroup, shiftArea: "", notes: "" });
 
 export default function RosterPage() {
-  const { config, state, addMember, updateMember, deleteMember } = useWorkspace();
+  const { config, state, addMember, updateMember, deleteMember, reload } = useWorkspace();
   const { user } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
@@ -128,6 +128,34 @@ export default function RosterPage() {
     }
   };
 
+  // Designations come from HRMS. This reads HRMS now and says, per member, why
+  // a designation did or did not match.
+  type HrRow = { memberId: string; name: string; how: string; designation: string | null; hrName: string | null; updated: boolean };
+  const [hrBusy, setHrBusy] = useState(false);
+  const [hrReport, setHrReport] = useState<{ connected: boolean; members: HrRow[] } | null>(null);
+  const syncDesignations = async () => {
+    setHrBusy(true);
+    try {
+      const res = await fetch(`/api/hr/titles?workspace=${encodeURIComponent(config.id)}`, { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || "Could not read HRMS.");
+      setHrReport(body);
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read HRMS.");
+    } finally {
+      setHrBusy(false);
+    }
+  };
+  const HOW: Record<string, string> = {
+    email: "Matched by e-mail",
+    name: "Matched by name",
+    "first-last": "Matched by first and last name",
+    ambiguous: "More than one person in HRMS has this name — add their official e-mail on the roster",
+    "no-designation": "Found in HRMS, but no designation is set there",
+    "not-found": "Not found in HRMS — check the e-mail on the roster",
+  };
+
   return (
     <div>
       <PageHeader
@@ -135,9 +163,14 @@ export default function RosterPage() {
         description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. The role group decides which targets and weights apply.`}
         action={
           canEdit ? (
+            <div className="flex gap-2">
+            <Button variant="secondary" onClick={syncDesignations} disabled={hrBusy}>
+              <RefreshCw className={`h-4 w-4 ${hrBusy ? "animate-spin" : ""}`} /> Update designations from HRMS
+            </Button>
             <Button onClick={openAdd}>
               <Plus className="h-4 w-4" /> Add member
             </Button>
+            </div>
           ) : undefined
         }
       />
@@ -160,6 +193,31 @@ export default function RosterPage() {
             <UserPlus className="h-4 w-4" /> Add {notOnRoster.length === 1 ? "them" : "all"}
           </Button>
         </Card>
+      )}
+
+      {hrReport && (
+        <Modal open onClose={() => setHrReport(null)} title="Designations from HRMS">
+          {!hrReport.connected ? (
+            <p className="text-sm text-muted">HRMS could not be read. Check the HRMS connection under Integrations.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {hrReport.members.map((r) => (
+                <li key={r.memberId} className="rounded-lg border border-border p-2.5">
+                  <div className="flex items-center gap-2 font-medium text-foreground">
+                    {r.designation && <BadgeCheck className="h-4 w-4 text-primary" />}
+                    {r.name}
+                    {r.updated && <Badge tone="green">Updated</Badge>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted">
+                    {r.designation ? `${r.designation} · ` : ""}
+                    {HOW[r.how] ?? r.how}
+                    {r.hrName && r.hrName !== r.name ? ` (HRMS name: ${r.hrName})` : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
       )}
 
       <Card className="overflow-hidden">
