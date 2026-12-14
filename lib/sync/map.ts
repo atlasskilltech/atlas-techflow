@@ -89,6 +89,33 @@ export function creditsFor(item: SyncItem, team: TeamPerson[], aliases?: AliasMa
   return [...byEmail.values()];
 }
 
+/** Prefix of a GitHub contributor who is not on the roster (shown on Portal Activity, never in KPIs). */
+export const OUTSIDE_PREFIX = "github:";
+
+const NOT_A_PERSON = /(noreply@anthropic\.com|\[bot\]|^claude$|github-actions|dependabot)/i;
+
+/**
+ * GitHub people on the item who match NO roster member: everyone who worked in
+ * any repo shows on Portal Activity, labelled "not on roster". Keyed by login,
+ * else e-mail, else name; bots are left out. Never used for KPIs.
+ */
+export function outsideCredits(item: SyncItem, team: TeamPerson[], aliases?: AliasMap): Credit[] {
+  if (item.source !== "github") return [];
+  const out = new Map<string, Credit>();
+  for (const p of item.people) {
+    if (matchPerson(p, item.source, team, aliases)) continue;
+    const handle = String(p.login || p.email || p.name || "").trim();
+    if (!handle || NOT_A_PERSON.test(handle) || NOT_A_PERSON.test(String(p.email ?? ""))) continue;
+    const id = `${OUTSIDE_PREFIX}${foldName(handle) || handle.toLowerCase()}`.slice(0, 200);
+    const name = String(p.name || p.login || p.email || handle).trim();
+    const c = out.get(id) ?? { member: { email: id, name }, roles: new Set<SyncRole>(), lastAt: null };
+    c.roles.add(p.role);
+    if (p.at && (!c.lastAt || p.at > c.lastAt)) c.lastAt = p.at;
+    out.set(id, c);
+  }
+  return [...out.values()];
+}
+
 /**
  * The one person a KPI record is credited to (a log row has one "Assigned to"):
  * whoever resolved it, else the assignee, else the latest team member to reply,

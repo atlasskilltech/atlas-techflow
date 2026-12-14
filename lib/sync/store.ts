@@ -15,6 +15,7 @@ import {
   SYNC_WORKSPACE,
   aliasKey,
   creditsFor,
+  outsideCredits,
   itemKeyFor,
   mergeRecord,
   primaryCredit,
@@ -230,7 +231,7 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
     const credits = creditsFor(item, team, aliases);
     const key = itemKeyFor(item);
     if (credits.length) result.credited++;
-    for (const c of credits) {
+    for (const c of [...credits, ...outsideCredits(item, team, aliases)]) {
       activityRows.push([
         `${key}|${c.member.email}`.slice(0, 191),
         key,
