@@ -92,11 +92,14 @@ export function scoreSubject(
 ): { cells: CellResult[]; score: number | null; rating: Rating | null; weakestKpiId: string | null } {
   const ctx = buildContext(wsConfig, state, memberName, period, now);
   const { config } = state;
+  // KPIs set N/A for this one person (KPI Targets & Settings → Not applicable by person).
+  const memberId = memberName === null ? null : (state.roster.find((m) => m.name === memberName)?.id ?? null);
+  const naForMember = new Set(memberId ? (config.memberNa?.[memberId] ?? []) : []);
 
   const raw: { kpi: KpiDef; actual: number | null; target: number; weight: number; attain: number | null }[] =
     wsConfig.kpis.map((kpi) => {
       const target = targetFor(config, kpi.id, roleGroup);
-      const weight = weightFor(config, kpi.id, roleGroup);
+      const weight = naForMember.has(kpi.id) ? 0 : weightFor(config, kpi.id, roleGroup);
       let actual = kpi.actual(ctx);
       // count KPIs: blank when the period starts in the future
       if (kpi.isCount && ctx.start.getTime() > ctx.today.getTime()) actual = null;

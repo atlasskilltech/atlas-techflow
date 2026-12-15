@@ -39,6 +39,7 @@ export default function TargetsPage() {
     storyPointDefaults: Record<string, number>;
     turnaroundDays: Record<string, number>;
     platformOwners: Record<string, string>;
+    memberNa: Record<string, string[]>;
   };
   // Only team types with a Work Item Log that has story points (Software Development) get defaults.
   const hasStoryPoints = !!config.defaultStoryPoints;
@@ -52,6 +53,7 @@ export default function TargetsPage() {
     storyPointDefaults: storyPointDefaults(config, c) ?? {},
     turnaroundDays: turnaroundDays(config, c) ?? {},
     platformOwners: c.platformOwners ?? {},
+    memberNa: c.memberNa ?? {},
   });
   const toPatch = (d: Draft): Partial<ConfigState> => ({
     targets: d.targets,
@@ -60,6 +62,7 @@ export default function TargetsPage() {
     ratingThresholds: d.ratingThresholds,
     statusThresholds: d.statusThresholds,
     lists: d.lists,
+    memberNa: d.memberNa,
     ...(hasStoryPoints
       ? { storyPointDefaults: d.storyPointDefaults, turnaroundDays: d.turnaroundDays, platformOwners: d.platformOwners }
       : {}),
@@ -285,6 +288,64 @@ export default function TargetsPage() {
               </div>
             </div>
           </CardBody>
+        </Card>
+
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="Not applicable — by person"
+            subtitle="Tick a KPI to make it N/A for that person only: it shows N/A in the Productivity Matrix and Scorecard and is left out of their score (the rest re-weight). A greyed tick is N/A for their whole role group (weight 0 in the targets above)."
+          />
+          <div className="scroll-thin overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-2/60 text-[11px] text-muted">
+                <tr>
+                  <th className="sticky left-0 z-10 min-w-[200px] bg-surface-2 px-4 py-2 text-left font-medium">Team member</th>
+                  {config.kpis.map((k) => (
+                    <th key={k.id} className="min-w-[96px] px-2 py-2 text-center font-medium leading-snug" title={k.name}>
+                      {k.shortName}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {state.roster.map((m) => {
+                  const mine = new Set(cfg.memberNa[m.id] ?? []);
+                  return (
+                    <tr key={m.id} className="border-t border-border">
+                      <td className="sticky left-0 z-10 bg-surface px-4 py-1.5">
+                        <span className="block font-medium text-foreground">{m.name}</span>
+                        <span className="block text-[11px] text-muted">{m.roleGroup}</span>
+                      </td>
+                      {config.kpis.map((k) => {
+                        const byRole = (cfg.weights[k.id]?.byRole[m.roleGroup] ?? 0) === 0;
+                        return (
+                          <td key={k.id} className="px-2 py-1.5 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`${k.shortName} not applicable for ${m.name}`}
+                              title={byRole ? `N/A for every ${m.roleGroup}` : mine.has(k.id) ? "N/A for this person" : "Applies"}
+                              disabled={!canEdit || byRole}
+                              checked={byRole || mine.has(k.id)}
+                              onChange={(e) => {
+                                const next = new Set(mine);
+                                if (e.target.checked) next.add(k.id);
+                                else next.delete(k.id);
+                                const all = { ...cfg.memberNa };
+                                if (next.size) all[m.id] = [...next];
+                                else delete all[m.id];
+                                patch({ memberNa: all });
+                              }}
+                              className="h-4 w-4 accent-[var(--primary)]"
+                            />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </Card>
 
         {hasStoryPoints && (

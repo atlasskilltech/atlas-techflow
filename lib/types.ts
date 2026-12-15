@@ -251,6 +251,8 @@ export interface ConfigState {
   turnaroundDays?: Record<string, number>;
   /** Who owns each platform (roster name), for the uptime rows filled from Web Insights. */
   platformOwners?: Record<string, string>;
+  /** KPIs that are N/A for one person (roster member id → KPI ids), on top of their role group's weights. */
+  memberNa?: Record<string, string[]>;
   /** One-time list additions already applied to this team (see store.prepareWorkspace). */
   seeds?: string[];
 }
