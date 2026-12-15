@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/misc";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAuth } from "@/components/providers/auth";
 import { useTeamTypes } from "@/components/providers/team-types";
+import { isAdmin } from "@/lib/auth/roles";
 
 const ERRORS: Record<string, string> = {
   not_registered:
@@ -38,7 +39,7 @@ function LoginView() {
 
   useEffect(() => {
     if (loading || !user) return;
-    if (user.role !== "Admin" && user.workspace) router.replace(`/${user.workspace}/start`);
+    if (!isAdmin(user.role) && user.workspace) router.replace(`/${user.workspace}/start`);
     // Admins: wait for the team types so a deleted built-in isn't opened.
     else if (!teamTypes.loading) router.replace(`/${teamTypes.homeId}/start`);
   }, [loading, user, router, teamTypes.loading, teamTypes.homeId]);

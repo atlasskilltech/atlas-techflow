@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { WorkspaceConfig } from "@/lib/types";
 import type { Role } from "@/lib/auth/types";
+import { isAdmin } from "@/lib/auth/roles";
 
 export interface NavItem {
   label: string;
@@ -30,7 +31,7 @@ export interface NavSection {
 
 export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
   const base = `/${config.id}`;
-  const canManageUsers = role === "Admin" || role === "Manager";
+  const canManageUsers = isAdmin(role) || role === "Manager";
   // Employees only add their own log entries; the Manage pages are read-only for them.
   const isMember = role === "Member";
   const sections: NavSection[] = [
@@ -68,7 +69,7 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
               { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings } as NavItem,
               { label: "Export", href: `${base}/export`, icon: Download } as NavItem,
             ]),
-        ...(role === "Admin" ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
+        ...(isAdmin(role) ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
       ],
     },
   ];

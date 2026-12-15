@@ -13,6 +13,7 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 import { UserMenu } from "./user-menu";
 import { ThemeToggle } from "./theme-toggle";
 import { HeaderExport } from "@/components/export/header-export";
+import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 
 function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -124,7 +125,7 @@ function SidebarBody({
 export function AppShell({ config, children }: { config: WorkspaceConfig; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const { user } = useAuth();
-  const isAdmin = user?.role === "Admin";
+  const isAdmin = isAdminRole(user?.role);
 
   return (
     <div className="min-h-screen bg-background">

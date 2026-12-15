@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth/guard";
 import { typeExists } from "@/lib/db/team-types";
 import { createTeam, listTeams, teamOfManager } from "@/lib/db/teams";
 import { findById } from "@/lib/db/users";
+import { canLeadTeam, isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role === "Admin") return Response.json(await listTeams());
+  if (isAdmin(me.role)) return Response.json(await listTeams());
   if (me.role === "Manager") {
     const team = await teamOfManager(me.id);
     return Response.json(team ? [team] : []);
@@ -23,7 +24,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin") return Response.json({ error: "Only admins can create teams." }, { status: 403 });
+  if (!isAdmin(me.role)) return Response.json({ error: "Only admins can create teams." }, { status: 403 });
 
   const body = (await req.json()) as { name?: string; workspace?: string; managerId?: string | null };
   const name = String(body.name ?? "").trim();
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   }
   if (body.managerId) {
     const mgr = await findById(body.managerId);
-    if (!mgr || mgr.role !== "Manager") return Response.json({ error: "Pick a user with the Manager role." }, { status: 400 });
+    if (!mgr || !canLeadTeam(mgr.role)) return Response.json({ error: "Pick a Manager, Admin or Super Admin." }, { status: 400 });
     const leads = await teamOfManager(mgr.id);
     if (leads) return Response.json({ error: `${mgr.name || mgr.email} already leads ${leads.name}.` }, { status: 409 });
   }

@@ -1,4 +1,5 @@
-export type Role = "Admin" | "Manager" | "Member";
+/** Access roles. "Member" is shown as "Standard User". Admins and Super Admins can also lead a team. */
+export type Role = "Super Admin" | "Admin" | "Manager" | "Member";
 
 export interface User {
   id: string;

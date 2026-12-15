@@ -12,6 +12,7 @@ import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/utils";
+import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 
 interface Activity {
   id: string;
@@ -111,8 +112,8 @@ export default function PortalActivityPage() {
   const { config } = useWorkspace();
   const { user } = useAuth();
   const toast = useToast();
-  const canSeeSync = user?.role === "Admin" || user?.role === "Manager";
-  const isAdmin = user?.role === "Admin";
+  const canSeeSync = isAdminRole(user?.role) || user?.role === "Manager";
+  const isAdmin = isAdminRole(user?.role);
 
   const [from, setFrom] = useState("2026-07-01");
   const [to, setTo] = useState(todayIso());

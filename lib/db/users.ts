@@ -32,6 +32,7 @@ export function ensureAdmin(): Promise<void> {
   if (!adminReady) {
     adminReady = (async () => {
       await ensureSchema();
+      await ensureSuperAdmin();
       const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
       if (!email) return; // no bootstrap configured
       const pool = getPool();
@@ -41,7 +42,7 @@ export function ensureAdmin(): Promise<void> {
       );
       if (rows.length > 0) return; // already seeded; never overwrite
       await pool.query(
-        "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, 'Admin', NULL)",
+        "INSERT INTO users_techtrack (id, email, password_hash, name, role, manager_id) VALUES (?, ?, ?, ?, 'Super Admin', NULL)",
         [uid("u"), email, NO_PASSWORD, ""],
       );
     })().catch((err) => {
@@ -193,12 +194,31 @@ export async function deleteUser(id: string): Promise<void> {
   await pool.query("DELETE FROM users_techtrack WHERE id = ?", [id]);
 }
 
+/** Users with Admin-level access (Super Admin + Admin). */
 export async function countAdmins(): Promise<number> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT COUNT(*) AS n FROM users_techtrack WHERE role = 'Admin'",
+    "SELECT COUNT(*) AS n FROM users_techtrack WHERE role IN ('Admin', 'Super Admin')",
   );
   return Number(rows[0]?.n ?? 0);
+}
+
+export async function countSuperAdmins(): Promise<number> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS n FROM users_techtrack WHERE role = 'Super Admin'",
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * Super Admin arrived after Admin. While nobody is a Super Admin yet, every
+ * Admin becomes one — they keep exactly the powers they had (Admins could
+ * already manage other Admins). After that, Super Admins hand the role out.
+ */
+async function ensureSuperAdmin(): Promise<void> {
+  if ((await countSuperAdmins()) > 0) return;
+  await getPool().query("UPDATE users_techtrack SET role = 'Super Admin' WHERE role = 'Admin'");
 }
 
 export async function emailExists(email: string): Promise<boolean> {

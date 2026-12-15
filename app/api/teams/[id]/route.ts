@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth/guard";
 import { typeExists } from "@/lib/db/team-types";
 import { deleteTeam, getTeam, listTeams, renameTeam, setTeamManager, setTeamWorkspace, teamOfManager } from "@/lib/db/teams";
 import { findById } from "@/lib/db/users";
+import { canLeadTeam, isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin" && me.role !== "Manager") {
+  if (!isAdmin(me.role) && me.role !== "Manager") {
     return Response.json({ error: "Only admins and the team's manager can change a team." }, { status: 403 });
   }
   const { id } = await ctx.params;
@@ -43,7 +44,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (body.managerId !== undefined) {
     if (body.managerId) {
       const mgr = await findById(body.managerId);
-      if (!mgr || mgr.role !== "Manager") return Response.json({ error: "Pick a user with the Manager role." }, { status: 400 });
+      if (!mgr || !canLeadTeam(mgr.role)) return Response.json({ error: "Pick a Manager, Admin or Super Admin." }, { status: 400 });
       const leads = await teamOfManager(mgr.id);
       if (leads && leads.id !== id) {
         return Response.json({ error: `${mgr.name || mgr.email} already leads ${leads.name}.` }, { status: 409 });
@@ -58,7 +59,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin") return Response.json({ error: "Only admins can delete teams." }, { status: 403 });
+  if (!isAdmin(me.role)) return Response.json({ error: "Only admins can delete teams." }, { status: 403 });
   const { id } = await ctx.params;
   await deleteTeam(id);
   return Response.json({ ok: true });

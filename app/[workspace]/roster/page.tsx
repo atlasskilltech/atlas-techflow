@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
+import { isAdmin } from "@/lib/auth/roles";
 
 interface FormState {
   email: string;
@@ -90,7 +91,7 @@ export default function RosterPage() {
     () => new Set(state.roster.map((m) => (m.email ?? "").toLowerCase()).filter(Boolean)),
     [state.roster],
   );
-  const notOnRoster = users.filter((u) => u.role !== "Admin" && !linked.has(u.email.toLowerCase()));
+  const notOnRoster = users.filter((u) => !isAdmin(u.role) && !linked.has(u.email.toLowerCase()));
 
   const addUsers = (list: User[]) => {
     const names = new Set(state.roster.map((m) => m.name.trim().toLowerCase()));

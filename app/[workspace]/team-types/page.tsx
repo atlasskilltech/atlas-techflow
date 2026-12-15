@@ -31,6 +31,7 @@ import {
   type KpiKind,
   type TeamTypeDef,
 } from "@/lib/teamtypes/def";
+import { isAdmin } from "@/lib/auth/roles";
 
 const AS_PERCENT: KpiKind[] = ["percent", "within"];
 
@@ -510,7 +511,7 @@ export default function TeamTypesPage() {
   const [editing, setEditing] = useState<{ def: TeamTypeDef; isNew: boolean } | null>(null);
   const [editingBuiltin, setEditingBuiltin] = useState<WorkspaceConfig | null>(null);
 
-  if (user?.role !== "Admin") {
+  if (!isAdmin(user?.role)) {
     return <EmptyState icon={<Lock className="h-6 w-6" />} title="Admins only" message="Only an admin can create or change team types." />;
   }
   if (editing) {

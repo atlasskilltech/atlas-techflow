@@ -13,6 +13,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PageHeader, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 
 async function loadState(cfg: WorkspaceConfig): Promise<WorkspaceState> {
   const existing = await repository.load(cfg.id);
@@ -22,7 +23,7 @@ async function loadState(cfg: WorkspaceConfig): Promise<WorkspaceState> {
 export default function ExportPage() {
   const { config, state } = useWorkspace();
   const { user } = useAuth();
-  const isAdmin = user?.role === "Admin";
+  const isAdmin = isAdminRole(user?.role);
   const { configs } = useTeamTypes();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);

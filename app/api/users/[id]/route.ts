@@ -1,11 +1,12 @@
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
-import { countAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
+import { countAdmins, countSuperAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
 import { allConfigs } from "@/lib/db/team-types";
 import { getTeam, releaseManager, releaseMember, setMemberTeam, setTeamManager, teamOfManager } from "@/lib/db/teams";
 import { listRoster, renameInRecords, writeMember } from "@/lib/db/workspace";
 import { ownerFields } from "@/lib/repo/ops";
+import { canAssignRole, canLeadTeam, canManageRole, isAdmin, isRole, isSuperAdmin } from "@/lib/auth/roles";
 
 /** Keep roster entries linked to this user in step with their name / email. */
 async function syncRoster(oldEmail: string, patch: UpdateUserInput) {
@@ -26,8 +27,6 @@ async function syncRoster(oldEmail: string, patch: UpdateUserInput) {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ROLES: Role[] = ["Admin", "Manager", "Member"];
-
 /** Is `target` an employee in the team `managerId` leads? */
 async function inMyTeam(managerId: string, target: { role: string; teamId?: string | null }): Promise<boolean> {
   const team = await teamOfManager(managerId);
@@ -35,8 +34,9 @@ async function inMyTeam(managerId: string, target: { role: string; teamId?: stri
 }
 
 /**
- * PUT — Admin edits anyone: name, email, role, teamId (Member: their team;
- * Manager: the team they lead; null = none). Manager edits own employee's name.
+ * PUT — Admin edits anyone but a Super Admin (a Super Admin edits anyone): name,
+ * email, role, teamId (Standard User: their team; Manager / Admin / Super Admin:
+ * the team they lead; null = none). Manager edits own employee's name.
  */
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
@@ -53,7 +53,10 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
   };
   if (typeof body.name === "string") body.name = body.name.trim();
 
-  if (me.role === "Admin") {
+  if (isAdmin(me.role)) {
+    if (!canManageRole(me.role, target.role)) {
+      return Response.json({ error: "Only a Super Admin can change a Super Admin." }, { status: 403 });
+    }
     const patch: UpdateUserInput = {};
     if (typeof body.name === "string") patch.name = body.name;
     if (typeof body.email === "string") {
@@ -69,29 +72,35 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
         patch.email = email;
       }
     }
-    if (ROLES.includes(body.role as Role) && body.role !== target.role) patch.role = body.role as Role;
-    if (patch.role && target.role === "Admin" && (await countAdmins()) <= 1) {
+    if (isRole(body.role) && body.role !== target.role) patch.role = body.role;
+    if (patch.role && !canAssignRole(me.role, patch.role)) {
+      return Response.json({ error: "Only a Super Admin can make someone a Super Admin." }, { status: 403 });
+    }
+    if (patch.role && isSuperAdmin(target.role) && (await countSuperAdmins()) <= 1) {
+      return Response.json({ error: "Cannot change the role of the only Super Admin." }, { status: 400 });
+    }
+    if (patch.role && isAdmin(target.role) && !isAdmin(patch.role) && (await countAdmins()) <= 1) {
       return Response.json({ error: "Cannot change the role of the only admin." }, { status: 400 });
     }
-    const role = patch.role ?? target.role;
+    const role: Role = patch.role ?? target.role;
     if (body.teamId) {
       const team = await getTeam(body.teamId);
       if (!team) return Response.json({ error: "Team not found." }, { status: 404 });
-      if (role === "Manager" && team.managerId && team.managerId !== id) {
+      if (canLeadTeam(role) && team.managerId && team.managerId !== id) {
         return Response.json({ error: `${team.name} already has a manager.` }, { status: 409 });
       }
     }
     await updateUser(id, patch);
     await syncRoster(target.email, patch);
 
-    // Role change: leave what the old role had.
-    if (patch.role && target.role === "Manager") await releaseManager(id);
+    // Role change: leave what the old role had. Someone who can still lead a team keeps it.
+    if (patch.role && canLeadTeam(target.role) && !canLeadTeam(role)) await releaseManager(id);
     if (patch.role && target.role === "Member") await releaseMember(id);
     const who = { id, name: patch.name ?? target.name, email: patch.email ?? target.email };
-    const teamId = body.teamId !== undefined ? body.teamId || null : patch.role ? null : undefined;
+    const teamId = body.teamId !== undefined ? body.teamId || null : patch.role && !canLeadTeam(role) ? null : undefined;
     if (teamId !== undefined) {
       if (role === "Member") await setMemberTeam(who, teamId);
-      else if (role === "Manager") {
+      else if (canLeadTeam(role)) {
         if (teamId) await setTeamManager(teamId, id);
         else await releaseManager(id);
       }
@@ -117,8 +126,14 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   const target = await findById(id);
   if (!target) return Response.json({ error: "User not found" }, { status: 404 });
 
-  if (me.role === "Admin") {
-    if (target.role === "Admin" && (await countAdmins()) <= 1) {
+  if (isAdmin(me.role)) {
+    if (!canManageRole(me.role, target.role)) {
+      return Response.json({ error: "Only a Super Admin can remove a Super Admin." }, { status: 403 });
+    }
+    if (isSuperAdmin(target.role) && (await countSuperAdmins()) <= 1) {
+      return Response.json({ error: "Cannot delete the only Super Admin." }, { status: 400 });
+    }
+    if (isAdmin(target.role) && (await countAdmins()) <= 1) {
       return Response.json({ error: "Cannot delete the only admin." }, { status: 400 });
     }
     await deleteUser(id);
