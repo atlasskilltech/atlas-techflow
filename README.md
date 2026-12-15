@@ -192,11 +192,13 @@ Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Develop
   kept on re-sync.
 - A ticket's due date (TAT) becomes the work item's **Committed date**, so *Work items on
   time* is measured for synced work too.
-- A GitHub pull request **merged into its repository's default branch** becomes a row in the
-  **Release Log** (Production release, credited to its author, platform = repository). A merged
-  revert (GitHub's "Reverts owner/repo#N") marks that release **Rolled back**. Type, developers
-  and outcome are only filled while blank, so corrections typed by hand stay. *Critical defect
-  within 7 days* is still entered by hand.
+- **Releases = UAT → Production.** Every successful run of a repo's **Promote to Production**
+  workflow (`promote-to-prod.yml` in the `uat-*` repos, which pushes `staging` to the
+  production repo) becomes a **Release Log** row: released by whoever ran it, developers =
+  team members whose commits it shipped (since the previous promotion), platform = the portal
+  the repo serves (`uat-crm` → CRM, `uat-hr` → HRMS, … see `REPO_PLATFORMS` in
+  `lib/sync/map.ts`). `SYNC_RELEASE_WORKFLOW` (a regex) overrides which workflow counts. The
+  GitHub token needs read access to Actions. Type and outcome are only filled while blank.
 
 **Settings**
 
@@ -270,9 +272,14 @@ The engine is pure, framework-free TypeScript in `lib/kpi/*` and is unit-tested.
 - **Score** = Σ(attainment × weight) ÷ Σ(weight of KPIs that have data).
 - **Rating bands**: Excellent ≥ 90%, Good ≥ 75%, Needs improvement ≥ 60%, else Critical focus.
 - **KPI status colours**: green ≥ 90% attainment, amber ≥ 70%, red below.
-- **Story points**: a work item with none typed counts the default for its work type
-  (Feature 5, Enhancement 3, Support 1, …; editable in **KPI Targets & Settings**). The
-  Work Item Log shows the number used in its *Points counted* column.
+- **Filled automatically after every sync** (`lib/kpi/autofill.ts`), for synced and typed
+  entries alike; a value someone changes by hand is kept:
+  - Work Item **Story points** and, when there is no due date, **Committed date** (date
+    created + turnaround days), both from the work type (**KPI Targets & Settings → Work type
+    rules**).
+  - Release **Post-release defects (7 days)** and **Critical defect within 7 days**: bugs on
+    the release's platform reported in the 7 days after it went live (P1 = critical; "No"
+    once the 7 days are over).
 - **SLA hours**, dropdown **Lists**, targets and weights **per role group and whole team**
   are all seeded from the workbooks and editable in **KPI Targets & Settings**.
 
