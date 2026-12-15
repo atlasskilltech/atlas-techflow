@@ -178,7 +178,7 @@ export default function UsersPage() {
         </p>
       </div>
 
-      {isAdmin ? <RolesGuide /> : null}
+      <RolesGuide myRole={me.role} canAssign={isAdmin} />
 
       {isAdmin ? (
         <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
@@ -885,14 +885,24 @@ function RoleOptions({ actorRole }: { actorRole: Role }) {
 }
 
 /** What each role can do, so an admin picks the right one. */
-function RolesGuide() {
+function RolesGuide({ myRole, canAssign }: { myRole: Role; canAssign: boolean }) {
   return (
     <Card>
-      <CardHeader title="Roles" subtitle="Leading a team is separate: a Super Admin or Admin can also be a team's manager." />
+      <CardHeader
+        title="Roles"
+        subtitle={
+          canAssign
+            ? "Leading a team is separate: a Super Admin or Admin can also be a team's manager. Change anyone's role in the Access column below."
+            : `Your role is ${roleLabel(myRole)}. Roles are given by an Admin or Super Admin — ask one to change yours (Users & Teams → Access). A Super Admin or Admin can also lead a team.`
+        }
+      />
       <CardBody className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {ROLES.map((r) => (
           <div key={r} className="rounded-lg border border-border bg-surface-2/50 p-3">
-            <Badge tone={isAdminRole(r) ? "primary" : r === "Manager" ? "amber" : "slate"}>{roleLabel(r)}</Badge>
+            <div className="flex items-center gap-2">
+              <Badge tone={isAdminRole(r) ? "primary" : r === "Manager" ? "amber" : "slate"}>{roleLabel(r)}</Badge>
+              {r === myRole ? <span className="text-xs font-medium text-primary">You</span> : null}
+            </div>
             <p className="mt-2 text-xs text-muted">{ROLE_INFO[r]}</p>
           </div>
         ))}
