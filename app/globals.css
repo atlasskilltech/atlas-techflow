@@ -10,10 +10,10 @@
  * only surfaces/text/shadows flip — the brand colours stay the same.
  */
 :root {
-  --background: #f4f9f6;
+  --background: #f3f8f5;
   --surface: #ffffff;
-  --surface-2: #eef4f0;
-  --border: #dde8e2;
+  --surface-2: #f0f6f2;
+  --border: #e1ebe5;
   --foreground: #0e1b16;
   --muted: #5a6b63;
 
@@ -39,7 +39,7 @@
   --info: #2563eb;
   --info-soft: #eff6ff;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 2px rgba(11, 18, 15, 0.04), 0 1px 3px rgba(11, 18, 15, 0.04);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07), 0 2px 4px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
@@ -104,12 +104,19 @@
   --color-navy: var(--navy);
   --color-navy-light: var(--navy-light);
   --color-navy-lighter: var(--navy-lighter);
+  --shadow-card: var(--shadow-sm);
+  --shadow-card-hover: var(--shadow-md);
   --font-sans: var(--font-poppins), "Poppins", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
 }
 
-* {
-  border-color: var(--border);
+/* Default border colour. In @layer base so a `border-primary` / `border-red` utility still wins. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
 }
 
 html {
@@ -120,7 +127,11 @@ html.dark {
 }
 
 body {
-  background: var(--background);
+  /* A faint emerald wash at the top of every page: the ATLAS Tech identifier. */
+  background:
+    radial-gradient(1200px 380px at 70% -120px, color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%),
+    var(--background);
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -180,4 +191,35 @@ body {
 }
 .animate-in {
   animation: fade-in 0.18s ease-out;
+}
+
+/*
+ * Table headings across every log, matrix and list: a quiet green-grey band with
+ * small uppercase labels. In @layer base so any utility class on a cell still wins.
+ */
+@layer base {
+  thead tr {
+    background: var(--surface-2);
+  }
+  thead th {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  tbody tr {
+    transition: background-color 0.12s ease;
+  }
+}
+
+/* Dark brand panel (sidebar) scrollbar. */
+.scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+.scroll-dark::-webkit-scrollbar {
+  width: 8px;
+}
+.scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
 }

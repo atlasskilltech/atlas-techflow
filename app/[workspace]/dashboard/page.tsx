@@ -20,6 +20,14 @@ import { attainBg, attainTone, formatActual, formatTarget } from "@/components/k
 
 const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
 
+/** The colour behind each attainment tone, for the KPI tiles' accent line and bar. */
+const TONE_VAR: Record<string, string> = {
+  green: "var(--green)",
+  amber: "var(--amber)",
+  red: "var(--red)",
+  muted: "var(--border)",
+};
+
 export default function DashboardPage() {
   const { config, state, now, setPeriod } = useWorkspace();
   const st = state.config.statusThresholds;
@@ -91,7 +99,7 @@ export default function DashboardPage() {
             <div className="w-full space-y-1.5">
               {RATINGS.map((r) => (
                 <div key={r} className="flex items-center gap-2">
-                  <span className="w-28 shrink-0 text-xs text-muted">{r}</span>
+                  <span className="w-32 shrink-0 text-xs text-muted">{r}</span>
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
                       className="h-full rounded-full"
@@ -122,22 +130,35 @@ export default function DashboardPage() {
       </div>
 
       {/* KPI attainment cards */}
-      <h2 className="mt-8 mb-3 text-sm font-semibold text-foreground">KPI attainment (whole team)</h2>
+      <h2 className="mt-8 mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+        <span className="h-4 w-1 rounded-full bg-primary" aria-hidden />
+        KPI attainment (whole team)
+      </h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {team.cells.map((cell) => {
           const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
           const tone = attainTone(cell.attainment, st);
           return (
-            <Card key={cell.kpiId}>
+            <Card key={cell.kpiId} className="relative overflow-hidden hover:shadow-card-hover">
+              <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: TONE_VAR[tone] }} aria-hidden />
               <CardBody className="p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-medium text-muted">{kpi.shortName}</p>
+                  <p className="text-xs font-medium leading-snug text-muted">{kpi.shortName}</p>
                   <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
                     {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
                   </span>
                 </div>
-                <p className="mt-2 text-xl font-bold text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
-                <p className="mt-0.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
+                <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{
+                      width: `${Math.max(0, Math.min(1, cell.attainment ?? 0)) * 100}%`,
+                      background: TONE_VAR[tone],
+                    }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
               </CardBody>
             </Card>
           );

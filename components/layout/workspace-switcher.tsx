@@ -37,7 +37,7 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
           <span
             className={cn(
               "block text-[10px] font-medium uppercase tracking-wide",
-              onDark ? "text-slate-400" : "text-muted",
+              onDark ? "text-emerald-200/50" : "text-muted",
             )}
           >
             Viewing
@@ -46,7 +46,7 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
             {active.name}
           </span>
         </span>
-        <ChevronsUpDown className={cn("h-4 w-4 shrink-0", onDark ? "text-slate-400" : "text-muted")} />
+        <ChevronsUpDown className={cn("h-4 w-4 shrink-0", onDark ? "text-emerald-200/50" : "text-muted")} />
       </button>
       {open && (
         <>
