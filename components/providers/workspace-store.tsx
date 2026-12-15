@@ -39,7 +39,7 @@ interface Store {
   deleteRecord: (logKey: string, id: string) => void;
   importRecords: (logKey: string, recs: Partial<LogRecord>[]) => number;
   addMember: (m: Omit<Member, "id">) => void;
-  updateMember: (id: string, patch: Partial<Member>) => void;
+  updateMember: (id: string, patch: Partial<Member>) => Promise<boolean> | void;
   deleteMember: (id: string) => void;
   /** Set the roster sequence (KPI views list members in this order). */
   reorderMembers: (ids: string[]) => void;

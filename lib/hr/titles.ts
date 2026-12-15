@@ -25,11 +25,14 @@ export interface TitleMatch {
   how: TitleMatchHow;
   designation: string | null;
   hrName: string | null;
+  /** E-mails HRMS holds for a person found by name only — why the e-mail didn't match. */
+  hrEmails?: string[];
 }
 
 interface Hit {
   name: string;
   designation: string | null;
+  emails: string[];
 }
 
 /** How each roster member matches HRMS. Pure. */
@@ -45,8 +48,9 @@ export function titleMatches(roster: Member[], dir: HrDirectory, opts: { emailOn
   };
   for (const list of Object.values(dir.people)) {
     for (const p of list) {
-      const h = { name: p.name, designation: p.designation };
-      if (p.email) byEmail.set(p.email.toLowerCase(), h);
+      const emails = [...new Set([p.email, ...(p.emails ?? [])].filter((e): e is string => Boolean(e)).map((e) => e.toLowerCase()))];
+      const h = { name: p.name, designation: p.designation, emails };
+      for (const e of emails) if (!byEmail.has(e)) byEmail.set(e, h);
       add(byName, fold(p.name), h);
       add(byLoose, loose(p.name), h);
     }
@@ -61,7 +65,7 @@ export function titleMatches(roster: Member[], dir: HrDirectory, opts: { emailOn
     if (opts.emailOnly) {
       // Found only by name: say who, but write nothing.
       if (near && near.length === 1) {
-        return { member, how: "name-only", designation: near[0].designation, hrName: near[0].name };
+        return { member, how: "name-only", designation: near[0].designation, hrName: near[0].name, hrEmails: near[0].emails };
       }
       if (near && near.length > 1) return { member, how: "ambiguous", designation: null, hrName: null };
       return { member, how: "not-found", designation: null, hrName: null };
@@ -99,6 +103,8 @@ export interface TitleSyncRow {
   email: string | null;
   how: TitleMatchHow;
   hrName: string | null;
+  /** E-mails HRMS has for a name-only match (shown so the roster e-mail can be fixed). */
+  hrEmails: string[];
   /** HRMS designation (also set for a name-only match, which is never written). */
   designation: string | null;
   currentTitle: string;
@@ -130,6 +136,7 @@ export function planTitleSync(roster: Member[], dir: HrDirectory, roleGroups: st
       email: m.member.email ?? null,
       how: m.how,
       hrName: m.hrName,
+      hrEmails: m.hrEmails ?? [],
       designation: m.designation,
       currentTitle,
       newTitle,
