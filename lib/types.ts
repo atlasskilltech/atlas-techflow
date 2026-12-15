@@ -18,6 +18,14 @@ export interface Member {
   notes?: string;
   /** Login email of the user this roster entry belongs to (links Users ↔ Roster). */
   email?: string | null;
+  /** Position in the roster (lower = earlier). Decides the order members are listed in, KPI views included. */
+  sortOrder?: number;
+  /**
+   * Display-only label for the Role group (team) column, e.g. "Leadership"
+   * for the team's own manager. Changes nothing else — targets, access and
+   * team membership are unaffected.
+   */
+  teamLabel?: string;
 }
 
 /** A generic log record. Fields beyond id/source are defined per log. */

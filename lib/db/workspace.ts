@@ -51,7 +51,7 @@ export async function loadWorkspace(workspaceId: string): Promise<WorkspaceState
   }
 
   const [rosterRows] = await pool.query<RowDataPacket[]>(
-    "SELECT member_id, name, title, role_group, shift_area, notes, email FROM roster_techtrack WHERE workspace_id = ? ORDER BY created_at ASC, member_id ASC",
+    "SELECT member_id, name, title, role_group, shift_area, notes, email, sort_order, team_label FROM roster_techtrack WHERE workspace_id = ? ORDER BY sort_order IS NULL, sort_order ASC, created_at ASC, member_id ASC",
     [workspaceId],
   );
   const roster: Member[] = rosterRows.map((r) => {
@@ -64,6 +64,8 @@ export async function loadWorkspace(workspaceId: string): Promise<WorkspaceState
     if (r.shift_area != null) m.shiftArea = r.shift_area;
     if (r.notes != null) m.notes = r.notes;
     if (r.email != null) m.email = r.email;
+    if (r.sort_order != null) m.sortOrder = Number(r.sort_order);
+    if (r.team_label != null) m.teamLabel = r.team_label;
     return m;
   });
 
@@ -246,7 +248,7 @@ export async function getMember(workspaceId: string, memberId: string): Promise<
 export async function listRoster(workspaceId: string): Promise<Member[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT member_id, name, title, role_group, shift_area, notes, email FROM roster_techtrack WHERE workspace_id = ? ORDER BY created_at ASC, member_id ASC",
+    "SELECT member_id, name, title, role_group, shift_area, notes, email, sort_order, team_label FROM roster_techtrack WHERE workspace_id = ? ORDER BY sort_order IS NULL, sort_order ASC, created_at ASC, member_id ASC",
     [workspaceId],
   );
   return rows.map((r) => ({
@@ -257,6 +259,8 @@ export async function listRoster(workspaceId: string): Promise<Member[]> {
     shiftArea: r.shift_area ?? undefined,
     notes: r.notes ?? undefined,
     email: r.email ?? null,
+    sortOrder: r.sort_order != null ? Number(r.sort_order) : undefined,
+    teamLabel: r.team_label ?? undefined,
   }));
 }
 
@@ -270,7 +274,7 @@ export async function memberByEmail(workspaceId: string, email: string): Promise
 export async function insertMember(workspaceId: string, m: Member): Promise<void> {
   await ensureSchema();
   await getPool().query(
-    "INSERT INTO roster_techtrack (member_id, workspace_id, name, title, role_group, shift_area, notes, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO roster_techtrack (member_id, workspace_id, name, title, role_group, shift_area, notes, email, sort_order, team_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       m.id,
       workspaceId,
@@ -280,6 +284,8 @@ export async function insertMember(workspaceId: string, m: Member): Promise<void
       m.shiftArea ?? null,
       m.notes ?? null,
       m.email ? m.email.trim().toLowerCase() : null,
+      m.sortOrder ?? null,
+      m.teamLabel ?? null,
     ],
   );
 }
@@ -287,7 +293,7 @@ export async function insertMember(workspaceId: string, m: Member): Promise<void
 export async function writeMember(workspaceId: string, m: Member): Promise<void> {
   await ensureSchema();
   await getPool().query(
-    "UPDATE roster_techtrack SET name = ?, title = ?, role_group = ?, shift_area = ?, notes = ?, email = ? WHERE workspace_id = ? AND member_id = ?",
+    "UPDATE roster_techtrack SET name = ?, title = ?, role_group = ?, shift_area = ?, notes = ?, email = ?, sort_order = ?, team_label = ? WHERE workspace_id = ? AND member_id = ?",
     [
       m.name ?? null,
       m.title ?? null,
@@ -295,10 +301,25 @@ export async function writeMember(workspaceId: string, m: Member): Promise<void>
       m.shiftArea ?? null,
       m.notes ?? null,
       m.email ? m.email.trim().toLowerCase() : null,
+      m.sortOrder ?? null,
+      m.teamLabel ?? null,
       workspaceId,
       m.id,
     ],
   );
+}
+
+/** Set the roster sequence: each listed member gets its index as sort_order. */
+export async function reorderMembers(workspaceId: string, ids: string[]): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  for (let i = 0; i < ids.length; i++) {
+    await pool.query("UPDATE roster_techtrack SET sort_order = ? WHERE workspace_id = ? AND member_id = ?", [
+      i,
+      workspaceId,
+      ids[i],
+    ]);
+  }
 }
 
 export async function deleteMember(workspaceId: string, memberId: string): Promise<void> {

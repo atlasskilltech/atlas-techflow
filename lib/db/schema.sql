@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS roster_techtrack (
   shift_area   VARCHAR(255) NULL,
   notes        TEXT         NULL,
   email        VARCHAR(255) NULL,
+  sort_order   INT          NULL,
+  team_label   VARCHAR(255) NULL,
   created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (member_id),
   KEY idx_roster_ws (workspace_id)
