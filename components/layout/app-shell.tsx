@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Menu, X } from "lucide-react";
+import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import type { WorkspaceConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/brand";
@@ -15,7 +15,43 @@ import { ThemeToggle } from "./theme-toggle";
 import { HeaderExport } from "@/components/export/header-export";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 
-function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?: () => void }) {
+/** Desktop sidebar collapsed state, persisted in localStorage. */
+const COLLAPSE_KEY = "techtrack.sidebar-collapsed";
+const collapseListeners = new Set<() => void>();
+function readCollapse(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeCollapse(value: boolean) {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
+  } catch {}
+  collapseListeners.forEach((l) => l());
+}
+function subscribeCollapse(listener: () => void) {
+  collapseListeners.add(listener);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === COLLAPSE_KEY) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    collapseListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function NavLinks({
+  config,
+  onNavigate,
+  collapsed = false,
+}: {
+  config: WorkspaceConfig;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
   const pathname = usePathname();
   const { user } = useAuth();
   const sections = buildNav(config, user?.role);
@@ -23,7 +59,9 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
     <nav className="flex flex-col gap-5">
       {sections.map((section, i) => (
         <div key={i}>
-          {section.heading ? (
+          {section.heading && collapsed ? (
+            <div className="mx-3 mb-2 border-t border-white/10" aria-hidden />
+          ) : section.heading ? (
             <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-200/45">
               {section.heading}
             </p>
@@ -37,8 +75,11 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
                   <Link
                     href={item.href}
                     onClick={onNavigate}
+                    title={collapsed ? item.label : undefined}
+                    aria-label={collapsed ? item.label : undefined}
                     className={cn(
-                      "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
+                      "group relative flex items-center gap-2.5 rounded-lg py-2 text-[13px] transition-colors",
+                      collapsed ? "justify-center px-0" : "px-3",
                       active
                         ? "bg-primary/15 font-semibold text-white"
                         : "text-white/65 hover:bg-white/5 hover:text-white",
@@ -54,7 +95,7 @@ function NavLinks({ config, onNavigate }: { config: WorkspaceConfig; onNavigate?
                         active ? "text-primary" : "text-white/45 group-hover:text-emerald-300",
                       )}
                     />
-                    <span className="truncate">{item.label}</span>
+                    {collapsed ? null : <span className="truncate">{item.label}</span>}
                   </Link>
                 </li>
               );
@@ -84,10 +125,12 @@ function SidebarBody({
   config,
   isAdmin,
   onNavigate,
+  collapsed = false,
 }: {
   config: WorkspaceConfig;
   isAdmin: boolean;
   onNavigate?: () => void;
+  collapsed?: boolean;
 }) {
   return (
     <>
@@ -96,28 +139,35 @@ function SidebarBody({
         className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(240px_140px_at_30%_0%,rgba(16,185,129,0.22),transparent_70%)]"
         aria-hidden
       />
-      <div className="relative px-5 pb-4 pt-5">
+      <div className={cn("relative pb-4 pt-5", collapsed ? "flex justify-center px-2" : "px-5")}>
         <Link href={`/${config.id}/dashboard`} aria-label="ATLAS TechTrack home" onClick={onNavigate}>
-          <Wordmark variant="dark" />
+          <Wordmark variant="dark" compact={collapsed} />
         </Link>
-        {isAdmin ? null : (
+        {isAdmin || collapsed ? null : (
         <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
           <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
           {config.name}
         </p>
         )}
       </div>
-      {isAdmin ? (
+      {isAdmin && !collapsed ? (
         <div className="relative px-3 pb-3">
           <WorkspaceSwitcher current={config.id} onDark />
         </div>
       ) : null}
-      <div className="scroll-dark relative flex-1 overflow-y-auto border-t border-white/5 px-3 pb-6 pt-4">
-        <NavLinks config={config} onNavigate={onNavigate} />
+      <div
+        className={cn(
+          "scroll-dark relative flex-1 overflow-y-auto overflow-x-hidden border-t border-white/5 pb-6 pt-4",
+          collapsed ? "px-2" : "px-3",
+        )}
+      >
+        <NavLinks config={config} onNavigate={onNavigate} collapsed={collapsed} />
       </div>
-      <div className="relative border-t border-white/5 px-5 py-3 text-[10px] text-white/35">
-        ATLAS SkillTech University · TechTrack
-      </div>
+      {collapsed ? null : (
+        <div className="relative border-t border-white/5 px-5 py-3 text-[10px] text-white/35">
+          ATLAS SkillTech University · TechTrack
+        </div>
+      )}
     </>
   );
 }
@@ -126,12 +176,31 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   const [drawer, setDrawer] = useState(false);
   const { user } = useAuth();
   const isAdmin = isAdminRole(user?.role);
+  const collapsed = useSyncExternalStore(subscribeCollapse, readCollapse, () => false);
+  const toggleCollapsed = useCallback(() => writeCollapse(!readCollapse()), []);
+
+  // Ctrl/Cmd + B toggles the sidebar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleCollapsed();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleCollapsed]);
 
   return (
     <div className="min-h-screen bg-background">
       {/* Desktop sidebar: the dark ATLAS-green brand panel */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-white/5 bg-navy lg:flex">
-        <SidebarBody config={config} isAdmin={isAdmin} />
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-white/5 bg-navy transition-[width] duration-200 lg:flex",
+          collapsed ? "w-16" : "w-64",
+        )}
+      >
+        <SidebarBody config={config} isAdmin={isAdmin} collapsed={collapsed} />
       </aside>
 
       {/* Mobile drawer */}
@@ -152,7 +221,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       )}
 
       {/* Main column */}
-      <div className="lg:pl-64">
+      <div className={cn("transition-[padding] duration-200", collapsed ? "lg:pl-16" : "lg:pl-64")}>
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border/80 bg-surface/75 px-4 backdrop-blur-md sm:px-6">
           <button
             onClick={() => setDrawer(true)}
@@ -160,6 +229,15 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
             aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
+          </button>
+          <button
+            onClick={toggleCollapsed}
+            className="hidden text-muted hover:text-foreground lg:inline-flex"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            title={`${collapsed ? "Expand" : "Collapse"} sidebar (Ctrl+B)`}
+          >
+            {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
           </button>
           <div className="min-w-0 flex-1">
             <Breadcrumbs config={config} />
