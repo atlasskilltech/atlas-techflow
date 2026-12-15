@@ -282,7 +282,7 @@ const logs: LogDef[] = [
       { key: "reportedAt", label: "Reported at", type: "datetime", required: true },
       { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true },
       { key: "severity", label: "Severity", type: "select", listKey: "severity", required: true },
-      { key: "reportedBy", label: "Reported by (department)", type: "select", listKey: "department" },
+      { key: "reportedBy", label: "Reported by department/portal", type: "select", listKey: "department", allowOther: true },
       { key: "assignedTo", label: "Assigned to", type: "select", listKey: "members", required: true },
       { key: "resolvedAt", label: "Resolved at", type: "datetime" },
       { key: "rootCause", label: "Root cause", type: "select", listKey: "rootCause" },
