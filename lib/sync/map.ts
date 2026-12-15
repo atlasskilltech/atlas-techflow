@@ -4,6 +4,7 @@
  */
 import type { LogRecord } from "@/lib/types";
 import type { SyncItem, SyncPerson, SyncRole, TeamPerson } from "./types";
+import { joinMulti } from "@/lib/log/multi";
 
 /** The TechTrack team type the sync feeds (Software Development). */
 export const SYNC_WORKSPACE = "internal";
@@ -148,7 +149,7 @@ export const OUTSIDE_PREFIX = "github:";
  * else the code author. Everyone else still shows on the Portal Activity page.
  */
 export function primaryCredit(credits: Credit[]): Credit | null {
-  const order: SyncRole[] = ["resolved", "assignee", "replied", "author"];
+  const order: SyncRole[] = ["released", "resolved", "assignee", "replied", "author"];
   for (const role of order) {
     const hits = credits.filter((c) => c.roles.has(role));
     if (hits.length) {
@@ -298,48 +299,53 @@ export const SYNC_OWNED_FIELDS = [
   "syncUrl",
   // Release Log rows made from merged pull requests
   "releaseDate",
+  "releasedAt",
   "version",
   "releasedBy",
+  "developers",
 ] as const;
 
 /**
  * Filled by the sync only while blank, so a value typed by hand stays:
- * the department that reported a bug, and a release's type, developers and
- * outcome ("Rolled back" is also set by a revert, see store.markRolledBack).
+ * the department that reported a bug, and a release's type and outcome.
  */
-const SYNC_FILL_IF_BLANK = ["reportedBy", "releaseType", "developers", "outcome"] as const;
+const SYNC_FILL_IF_BLANK = ["reportedBy", "releaseType", "outcome"] as const;
 
-/** Release type given to a merged pull request. */
+/** Release type given to a promotion to production. */
 export const SYNC_RELEASE_TYPE = "Production release";
 
 /**
- * A pull request merged into its repository's default branch is a deployment
- * (the default branch is what CI deploys). A revert is not a release: it marks
- * the release it undoes as "Rolled back" instead.
+ * The Platform a UAT repository deploys, as the portals' tickets name it, so a
+ * release and the bugs reported after it meet on the same platform. Any other
+ * repository keeps its own name.
  */
-export function isReleasePr(item: SyncItem): boolean {
-  return (
-    item.source === "github" &&
-    item.kind === "pr" &&
-    item.status === "merged" &&
-    item.toDefaultBranch === true &&
-    !item.revertsRef &&
-    !/^revert\b/i.test(item.title.trim())
-  );
+export const REPO_PLATFORMS: Record<string, string> = {
+  "uat-crm": "CRM",
+  atlas_crm: "CRM",
+  "uat-carrerservice": "Career Service",
+  "uat-careerservice": "Career Service",
+  "uat-international": "ATLAS International",
+  "uat-hr": "HRMS",
+  "uat-dashboard": "ATLAS Dashboard",
+  "uat-admissions": "Admissions portal",
+  "uat-learnx": "Academics / LMS platform",
+  "uat-webinsight": "Web Insights",
+};
+
+export function platformForRepo(repo: string): string {
+  return REPO_PLATFORMS[repo.trim().toLowerCase()] ?? repo.trim();
 }
 
-/** A merged revert of a release on the default branch: the release it undoes, as a record id. */
-export function revertedRecordId(item: SyncItem): string | null {
-  if (item.source !== "github" || item.kind !== "pr" || item.status !== "merged" || !item.toDefaultBranch) return null;
-  return item.revertsRef ? recordIdFor({ source: "github", externalId: item.revertsRef }) : null;
-}
-
-/** The TechTrack log record for an item, credited to `owner`: tickets and merged release PRs. Null otherwise. */
+/**
+ * The TechTrack log record for an item, credited to `owner`: tickets, and
+ * promotions to production (with the team members whose code shipped). Null otherwise.
+ */
 export function recordFor(
   item: SyncItem,
   owner: string,
+  developers: string[] = [],
 ): { logKey: "bugs" | "workItems" | "releases"; record: LogRecord } | null {
-  if (isReleasePr(item)) return { logKey: "releases", record: releaseRecordFor(item, owner) };
+  if (item.kind === "release") return { logKey: "releases", record: releaseRecordFor(item, owner, developers) };
   const logKey = logKeyFor(item);
   if (!logKey) return null;
   const portal = sourceLabel(item.source);
@@ -386,20 +392,22 @@ export function recordFor(
   return { logKey, record };
 }
 
-/** A Release Log row for a pull request merged into the default branch, credited to its author. */
-function releaseRecordFor(item: SyncItem, owner: string): LogRecord {
-  const repo = String(item.category ?? "").trim() || item.ref.split("#")[0];
+/** A Release Log row for a promotion to production, credited to whoever ran it. */
+function releaseRecordFor(item: SyncItem, owner: string, developers: string[]): LogRecord {
+  const repo = String(item.category ?? "").trim() || item.ref.split(" ")[0];
+  const at = item.resolvedAt ?? item.updatedAt;
   return {
     id: recordIdFor(item),
     source: "sync",
-    releaseDate: istDate(item.resolvedAt ?? item.updatedAt),
-    platform: repo,
-    version: `${item.ref} — ${item.title}`.slice(0, 300),
+    releaseDate: istDate(at),
+    releasedAt: istDateTime(at),
+    platform: platformForRepo(repo),
+    version: item.ref,
     releasedBy: owner,
-    developers: owner,
+    developers: joinMulti(developers.length ? developers : [owner]),
     releaseType: SYNC_RELEASE_TYPE,
     outcome: "Successful",
-    remarks: `[GitHub ${item.ref}] ${item.title} · merged`.slice(0, 500),
+    remarks: `[GitHub ${item.ref}] ${item.title}`.slice(0, 500),
     syncPortal: sourceLabel(item.source),
     syncRef: item.ref,
     syncStatus: item.status,

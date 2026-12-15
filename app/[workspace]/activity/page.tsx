@@ -70,7 +70,11 @@ const CONNECT_HELP: Record<string, { url: string; key: string }> = {
   international: { url: "https://<international domain>/api/intos/v1", key: "International → Settings → VOYA → create a key with scope voya.read" },
   hr: { url: "https://<hrms domain>/agent-api", key: "HRMS → Admin → Agent API → create a key with scope admin.read" },
   dashboard: { url: "https://<dashboard domain>/agent-api", key: "ATLAS Dashboard → Agent API keys → create a key with scope tickets.read and 'Require user' OFF" },
-  github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents + Pull requests" },
+  github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents, Pull requests and Actions (Actions = releases)" },
+  webinsight: {
+    url: "https://<web insights domain>/api/agent-api",
+    key: "Web Insights → Settings → Agent API → generate a key with scope operations.read (Backend & server). Feeds platform uptime into the Platform Health Log.",
+  },
 };
 
 const PORTALS: Record<string, string> = {
@@ -81,6 +85,7 @@ const PORTALS: Record<string, string> = {
   dashboard: "ATLAS Dashboard",
   github: "GitHub",
   techtrack: "TechTrack",
+  webinsight: "Web Insights (uptime)",
 };
 
 const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
@@ -299,7 +304,7 @@ export default function PortalActivityPage() {
           </Select>
           <Select value={portal} onChange={(e) => setPortal(e.target.value)} className="h-9 w-auto" aria-label="Portal">
             <option value="all">All portals</option>
-            {Object.entries(PORTALS).map(([id, label]) => (
+            {Object.entries(PORTALS).filter(([id]) => id !== "webinsight").map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
               </option>
@@ -310,6 +315,7 @@ export default function PortalActivityPage() {
             <option value="ticket">Tickets</option>
             <option value="commit">Commits</option>
             <option value="pr">Pull requests</option>
+            <option value="release">Releases (UAT → Production)</option>
           </Select>
           <Input
             placeholder="Search ticket no, subject…"

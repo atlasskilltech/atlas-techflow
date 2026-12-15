@@ -249,3 +249,21 @@ CREATE TABLE IF NOT EXISTS claude_usage_techtrack (
   cost_cents    DECIMAL(14,2) NOT NULL DEFAULT 0,
   PRIMARY KEY (account_id, day, actor)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Uptime history built from Atlas Web Insights' site monitor (it only keeps each
+-- site's current state). Every sync adds the time since the last look to the
+-- state seen then. One row per monitored site per month (YYYY-MM).
+CREATE TABLE IF NOT EXISTS uptime_techtrack (
+  asset_id     VARCHAR(191) NOT NULL,
+  month        CHAR(7)      NOT NULL,
+  name         VARCHAR(255) NULL,
+  url          VARCHAR(600) NULL,
+  platform     VARCHAR(255) NOT NULL,
+  up_ms        BIGINT       NOT NULL DEFAULT 0,
+  down_ms      BIGINT       NOT NULL DEFAULT 0,
+  incidents    INT          NOT NULL DEFAULT 0,
+  last_state   VARCHAR(16)  NULL,
+  last_seen_at DATETIME(3)  NULL,
+  PRIMARY KEY (asset_id, month),
+  KEY idx_uptime_month (month)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

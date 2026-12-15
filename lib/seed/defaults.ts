@@ -85,6 +85,7 @@ export function defaultConfigState(cfg: WorkspaceConfig): ConfigState {
     weights: buildTargets(cfg, custom ? custom.weights : isIt ? IT_WEIGHTS : IN_WEIGHTS),
     slaHours: { ...cfg.defaultSlaHours },
     ...(cfg.defaultStoryPoints ? { storyPointDefaults: { ...cfg.defaultStoryPoints } } : {}),
+    ...(cfg.defaultTurnaroundDays ? { turnaroundDays: { ...cfg.defaultTurnaroundDays } } : {}),
     ratingThresholds: { excellent: 0.9, good: 0.75, needsImprovement: 0.6 },
     statusThresholds: { green: 0.9, amber: 0.7 },
     lists: structuredClone(cfg.defaultLists),
