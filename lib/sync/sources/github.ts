@@ -115,15 +115,56 @@ interface GhPull {
   merged_at: string | null;
   closed_at: string | null;
   user: { login?: string } | null;
-  body?: string | null;
-  base?: { ref?: string; repo?: { default_branch?: string } | null } | null;
+}
+interface GhWorkflow {
+  id: number;
+  name: string;
+  path: string;
+  state?: string;
+}
+interface GhRun {
+  id: number;
+  run_number: number;
+  name?: string | null;
+  head_sha: string;
+  conclusion: string | null;
+  created_at: string;
+  updated_at: string;
+  run_started_at?: string | null;
+  html_url: string;
+  actor?: { login?: string } | null;
+  triggering_actor?: { login?: string } | null;
+}
+interface GhCompare {
+  commits: GhCommit[];
 }
 
-/** "Reverts owner/repo#12" (the body GitHub's Revert button writes) → "repo#12". */
-export function revertedRef(body: string | null | undefined, repo: string): string | null {
-  const m = /\bReverts\s+(?:[\w.-]+\/)?([\w.-]+)?#(\d+)/i.exec(String(body ?? ""));
-  if (m) return `${m[1] || repo}#${m[2]}`;
-  return null;
+/**
+ * The workflow that pushes UAT to production ("Promote to Production",
+ * promote-to-prod.yml in every uat-* repo). SYNC_RELEASE_WORKFLOW (a regex)
+ * overrides the match.
+ */
+export function isPromoteWorkflow(w: Pick<GhWorkflow, "name" | "path">): boolean {
+  const custom = (process.env.SYNC_RELEASE_WORKFLOW ?? "").trim();
+  const text = `${w.name} ${w.path}`;
+  if (custom) {
+    try {
+      return new RegExp(custom, "i").test(text);
+    } catch {
+      return false;
+    }
+  }
+  return /promot/i.test(text) && /prod/i.test(text);
+}
+
+/** Pull request numbers named in commit messages ("Merge pull request #12", "Title (#12)"). */
+export function prNumbersIn(messages: string[]): number[] {
+  const out = new Set<number>();
+  for (const m of messages) {
+    const first = m.split("\n")[0];
+    for (const hit of first.matchAll(/(?:pull request #|\(#)(\d+)/gi)) out.add(Number(hit[1]));
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 async function repos(): Promise<string[]> {
@@ -185,8 +226,6 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
             itemType: "pull request",
             category: repo,
             status: p.merged_at ? "merged" : p.state === "closed" ? "closed" : "open",
-            toDefaultBranch: Boolean(p.base?.ref && p.base.ref === p.base.repo?.default_branch),
-            revertsRef: revertedRef(p.body, repo),
             createdAt: created,
             resolvedAt: toDateOrNull(p.merged_at) ?? toDateOrNull(p.closed_at),
             url: p.html_url,
@@ -195,6 +234,14 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
           });
         }
         if (pulls.length < 100) break;
+      }
+
+      try {
+        await readReleases(repo);
+      } catch (e) {
+        // No Actions access on this repo (token scope) must not drop its commits and PRs.
+        if (!(e instanceof GhError) || ![403, 404].includes(e.status) || /rate limit/.test(e.message)) throw e;
+        noActions.push(repo);
       }
     } catch (e) {
       // One repo must not stop the rest: an EMPTY repo answers 409 on
@@ -208,12 +255,77 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
     }
   };
 
+  /**
+   * Production releases: every SUCCESSFUL run of the repo's "Promote to Production"
+   * workflow. Credited to whoever ran it; the commits it shipped (since the previous
+   * successful run) name the developers. Runs are re-read from the start date each
+   * time (there are few) so the previous run is always known.
+   */
+  const readReleases = async (repo: string): Promise<void> => {
+    const flows = await gh<{ workflows: GhWorkflow[] }>(`/repos/${org()}/${repo}/actions/workflows?per_page=100`);
+    for (const wf of (flows.workflows ?? []).filter(isPromoteWorkflow)) {
+      const runs: GhRun[] = [];
+      const created = encodeURIComponent(`>=${since.toISOString().slice(0, 10)}`);
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const batch = await gh<{ workflow_runs: GhRun[] }>(
+          `/repos/${org()}/${repo}/actions/workflows/${wf.id}/runs?status=success&created=${created}&per_page=100&page=${page}`,
+        );
+        const got = batch.workflow_runs ?? [];
+        runs.push(...got.filter((r) => r.conclusion === "success"));
+        if (got.length < 100) break;
+      }
+      runs.sort((a, b) => a.created_at.localeCompare(b.created_at));
+      for (let i = 0; i < runs.length; i++) {
+        const run = runs[i];
+        const at = toDateOrNull(run.updated_at);
+        if (at && at < from) continue;
+        const prev = runs[i - 1];
+        let commits: GhCommit[] = [];
+        if (prev && prev.head_sha !== run.head_sha) {
+          try {
+            commits = (await gh<GhCompare>(`/repos/${org()}/${repo}/compare/${prev.head_sha}...${run.head_sha}`)).commits ?? [];
+          } catch (e) {
+            if (!(e instanceof GhError) || e.status !== 404) throw e; // history rewritten: no developer list
+          }
+        }
+        const prs = prNumbersIn(commits.map((c) => c.commit.message));
+        const releaser = run.triggering_actor?.login ?? run.actor?.login ?? null;
+        items.push({
+          source: "github",
+          kind: "release",
+          externalId: `${repo}@run${run.id}`,
+          ref: `${repo} #${run.run_number}`,
+          title: `Promoted to production${commits.length ? ` · ${commits.length} commit${commits.length === 1 ? "" : "s"}` : ""}${prs.length ? ` · PR ${prs.map((n) => `#${n}`).join(", ")}` : ""}`.slice(0, 300),
+          itemType: "release",
+          category: repo,
+          status: "deployed",
+          createdAt: toDateOrNull(run.run_started_at) ?? toDateOrNull(run.created_at),
+          resolvedAt: at,
+          url: run.html_url,
+          people: [
+            { login: releaser, role: "released", at },
+            ...commits.map((c) => ({
+              login: c.author?.login ?? null,
+              name: c.commit.author?.name ?? null,
+              email: c.commit.author?.email ?? null,
+              role: "author" as const,
+              at: toDateOrNull(c.commit.author?.date),
+            })),
+          ],
+          updatedAt: at,
+        });
+      }
+    }
+  };
+
   const list = await repos();
   const skipped: string[] = [];
+  const noActions: string[] = [];
   // A few repos at a time: 75 repos one by one takes minutes.
   for (let i = 0; i < list.length; i += REPO_CONCURRENCY) {
     await Promise.all(list.slice(i, i + REPO_CONCURRENCY).map(readRepo));
   }
+  if (noActions.length) console.warn(`[sync:github] no Actions access (releases not read) on: ${noActions.join(", ")}`);
   if (skipped.length) console.warn(`[sync:github] skipped ${skipped.length} repo(s): ${skipped.join(", ")}`);
   return { items, cursor: new Date(startedAt.getTime() - OVERLAP_MS).toISOString(), more: false };
 }

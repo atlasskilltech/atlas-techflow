@@ -310,6 +310,7 @@ export default function PortalActivityPage() {
             <option value="ticket">Tickets</option>
             <option value="commit">Commits</option>
             <option value="pr">Pull requests</option>
+            <option value="release">Releases (UAT → Production)</option>
           </Select>
           <Input
             placeholder="Search ticket no, subject…"

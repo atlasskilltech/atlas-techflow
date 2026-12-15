@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
-import { SLA_FALLBACK_HOURS, storyPointDefaults } from "@/lib/kpi/derive";
+import { SLA_FALLBACK_HOURS, storyPointDefaults, turnaroundDays } from "@/lib/kpi/derive";
 import { WORKSPACES } from "@/lib/config";
 import Link from "next/link";
 import { useAuth } from "@/components/providers/auth";
@@ -37,6 +37,7 @@ export default function TargetsPage() {
   // Edits go to a DRAFT; nothing reaches the server until "Save changes".
   type Draft = Pick<ConfigState, "targets" | "weights" | "slaHours" | "ratingThresholds" | "statusThresholds" | "lists"> & {
     storyPointDefaults: Record<string, number>;
+    turnaroundDays: Record<string, number>;
   };
   // Only team types with a Work Item Log that has story points (Software Development) get defaults.
   const hasStoryPoints = !!config.defaultStoryPoints;
@@ -48,6 +49,7 @@ export default function TargetsPage() {
     statusThresholds: c.statusThresholds,
     lists: c.lists,
     storyPointDefaults: storyPointDefaults(config, c) ?? {},
+    turnaroundDays: turnaroundDays(config, c) ?? {},
   });
   const toPatch = (d: Draft): Partial<ConfigState> => ({
     targets: d.targets,
@@ -56,7 +58,7 @@ export default function TargetsPage() {
     ratingThresholds: d.ratingThresholds,
     statusThresholds: d.statusThresholds,
     lists: d.lists,
-    ...(hasStoryPoints ? { storyPointDefaults: d.storyPointDefaults } : {}),
+    ...(hasStoryPoints ? { storyPointDefaults: d.storyPointDefaults, turnaroundDays: d.turnaroundDays } : {}),
   });
   const savedPatch = useMemo(() => JSON.stringify(toPatch(toDraft(saved))), [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraft] = useState<Draft>(() => toDraft(saved));
@@ -282,36 +284,57 @@ export default function TargetsPage() {
         </Card>
 
         {hasStoryPoints && (
-          <Card>
+          <Card className="overflow-hidden">
             <CardHeader
-              title="Story points by work type"
-              subtitle="Counted for any work item with no story points typed, including items synced from the portals. A number typed on the item always wins. An item with several work types counts the largest. Blank = 0."
+              title="Work type rules — filled automatically"
+              subtitle="Every work item (from the portals or typed in) gets its Story points and, when it has no due date, its Committed date (date created + turnaround days) from its work type, within one sync (about 2 minutes). A value changed by hand on an entry is kept. An item with several work types takes the largest. Blank = not filled."
             />
-            <CardBody>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                {[
-                  ...new Set([...(cfg.lists.workType ?? []), ...Object.keys(cfg.storyPointDefaults)]),
-                ].map((name) => (
-                  <label
-                    key={name}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm"
-                  >
-                    <span className="truncate text-muted" title={name}>
-                      {name}
-                    </span>
-                    <Input
-                      type="number"
-                      disabled={!canEdit}
-                      min={0}
-                      value={cfg.storyPointDefaults[name] ?? ""}
-                      placeholder="0"
-                      onChange={(e) => patch({ storyPointDefaults: setSla(cfg.storyPointDefaults, name, e.target.value) })}
-                      className="h-8 w-16 shrink-0 text-right"
-                    />
-                  </label>
-                ))}
-              </div>
-            </CardBody>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-surface-2/60 text-xs text-muted">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-medium">Work type</th>
+                    <th className="px-4 py-2 text-right font-medium">Story points</th>
+                    <th className="px-4 py-2 text-right font-medium">Turnaround (days)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ...new Set([
+                      ...(cfg.lists.workType ?? []),
+                      ...Object.keys(cfg.storyPointDefaults),
+                      ...Object.keys(cfg.turnaroundDays),
+                    ]),
+                  ].map((name) => (
+                    <tr key={name} className="border-t border-border">
+                      <td className="px-4 py-1.5 text-foreground">{name}</td>
+                      <td className="px-4 py-1.5">
+                        <Input
+                          type="number"
+                          aria-label={`${name} story points`}
+                          disabled={!canEdit}
+                          min={0}
+                          value={cfg.storyPointDefaults[name] ?? ""}
+                          onChange={(e) => patch({ storyPointDefaults: setSla(cfg.storyPointDefaults, name, e.target.value) })}
+                          className="ml-auto h-8 w-20 text-right"
+                        />
+                      </td>
+                      <td className="px-4 py-1.5">
+                        <Input
+                          type="number"
+                          aria-label={`${name} turnaround days`}
+                          disabled={!canEdit}
+                          min={0}
+                          value={cfg.turnaroundDays[name] ?? ""}
+                          onChange={(e) => patch({ turnaroundDays: setSla(cfg.turnaroundDays, name, e.target.value) })}
+                          className="ml-auto h-8 w-20 text-right"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )}
 

@@ -375,6 +375,19 @@ export const internalConfig: WorkspaceConfig = {
     "Research / spike": 2,
     Support: 1,
   },
+  // Committed date = date created + these days, for a work item with no due date
+  // (from its portal) or committed date typed by hand.
+  defaultTurnaroundDays: {
+    Feature: 15,
+    "Integration / API": 10,
+    Enhancement: 7,
+    "UI / UX design": 5,
+    "Infrastructure / DevOps": 5,
+    "Research / spike": 5,
+    "Bug fix": 3,
+    "Code / architecture review": 2,
+    Support: 2,
+  },
   defaultLists: {
     workStatus: ["To do", "In progress", "On hold", "In review", "Done"],
     platform: [

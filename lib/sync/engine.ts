@@ -28,6 +28,7 @@ import {
   writeItems,
 } from "./store";
 import { withKnownAliases } from "./map";
+import { runAutoFill } from "./autofill-store";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
 
@@ -100,6 +101,8 @@ export interface RunReport {
   team: number;
   /** Why this run re-read every portal from the start date, if it did. */
   fullResync?: FullResyncReason;
+  /** Entries whose story points, committed date or post-release defects were filled. */
+  autoFilled?: number;
   sources: SourceRunReport[];
 }
 
@@ -184,6 +187,13 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
           console.error(`[sync:${src.id}]`, err);
           await saveState(stateKey, { error: row.error, count: row.items }).catch(() => undefined);
         }
+      }
+
+      // Story points, committed dates and post-release defects, for synced and typed entries alike.
+      try {
+        report.autoFilled = await runAutoFill();
+      } catch (err) {
+        console.error("[sync:autofill]", err);
       }
     });
     if (!locked.ran) return { ...report, reason: "Another server process is syncing right now." };

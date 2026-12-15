@@ -211,6 +211,8 @@ export interface WorkspaceConfig {
   defaultSlaHours: Record<string, number>;
   /** Story points counted for a work item left blank, by work type. Absent = no defaults. */
   defaultStoryPoints?: Record<string, number>;
+  /** Days from "Date created" to the committed date of a work item, by work type. */
+  defaultTurnaroundDays?: Record<string, number>;
   /** which logs feed the "projects" (source-aware) views. */
   projectLogKey: string;
   rosterHasShift: boolean;
@@ -245,6 +247,8 @@ export interface ConfigState {
   lists: Record<string, string[]>;
   /** Story points counted for a blank work item, by work type. Absent = the team type's defaults. */
   storyPointDefaults?: Record<string, number>;
+  /** Days from "Date created" to a work item's committed date, by work type. Absent = the team type's defaults. */
+  turnaroundDays?: Record<string, number>;
   /** One-time list additions already applied to this team (see store.prepareWorkspace). */
   seeds?: string[];
 }

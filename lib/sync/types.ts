@@ -19,10 +19,14 @@ export interface SyncPerson {
   at?: Date | null;
 }
 
-/** assignee = item assigned to them · replied = wrote on it · resolved = closed it · author = wrote the code. */
-export type SyncRole = "assignee" | "replied" | "resolved" | "author";
+/**
+ * assignee = item assigned to them · replied = wrote on it · resolved = closed it ·
+ * author = wrote the code · released = ran the promotion to production.
+ */
+export type SyncRole = "assignee" | "replied" | "resolved" | "author" | "released";
 
-export type SyncKind = "ticket" | "commit" | "pr";
+/** release = a successful "Promote to Production" run (UAT → production). */
+export type SyncKind = "ticket" | "commit" | "pr" | "release";
 
 export interface SyncItem {
   /** Source id, e.g. "crm", "career", "github". */
@@ -45,10 +49,6 @@ export interface SyncItem {
   dueAt?: Date | null;
   reopenCount?: number;
   csat?: number | null;
-  /** Pull requests: true when it targets the repository's default branch (what gets deployed). */
-  toDefaultBranch?: boolean;
-  /** Pull requests: the PR this one reverts ("repo#12"), from GitHub's "Reverts owner/repo#12" body. */
-  revertsRef?: string | null;
   requester?: string | null;
   requesterDept?: string | null;
   url?: string | null;

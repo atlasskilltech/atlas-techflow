@@ -102,6 +102,14 @@ export function storyPointDefaults(
   return config?.storyPointDefaults ?? cfg.defaultStoryPoints;
 }
 
+/** The team's turnaround days: as saved in settings, else the team type's built-in ones. */
+export function turnaroundDays(
+  cfg: Pick<WorkspaceConfig, "defaultTurnaroundDays">,
+  config: Pick<ConfigState, "turnaroundDays"> | undefined,
+): Record<string, number> | undefined {
+  return config?.turnaroundDays ?? cfg.defaultTurnaroundDays;
+}
+
 /**
  * Story points a work item counts for: the number typed on it, else the default
  * for its work type (the largest when it has several), else null.
