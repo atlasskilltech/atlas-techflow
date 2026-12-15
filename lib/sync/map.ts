@@ -64,8 +64,55 @@ export function matchPerson(
     viaAlias(person.login) ??
     viaAlias(person.name) ??
     byName(person.login) ??
-    byName(person.name)
+    byName(person.name) ??
+    byName(emailHandle(person.email)) ??
+    byHandlePrefix(person.login, team) ??
+    byHandlePrefix(emailHandle(person.email), team)
   );
+}
+
+/** Local part of an e-mail; GitHub's "12345+login@users.noreply.github.com" gives the login. */
+export function emailHandle(email: string | null | undefined): string {
+  const local = String(email ?? "").trim().toLowerCase().split("@")[0] ?? "";
+  return local.includes("+") ? local.slice(local.indexOf("+") + 1) : local;
+}
+
+/**
+ * A handle that is a member's full name plus a suffix ("prasunpakhira19",
+ * "aamirkhan1600-atlas", "SushantAmin17") is that member. Only a full name of
+ * two or more words and at least 8 letters counts, and only when exactly one
+ * member fits — never a guess between two people, never a first name alone.
+ */
+export function byHandlePrefix(handle: string | null | undefined, team: TeamPerson[]): TeamPerson | null {
+  const h = foldName(handle);
+  if (h.length < 8) return null;
+  const hits = team.filter((t) => {
+    const words = String(t.name ?? "").trim().split(/\s+/).filter(Boolean);
+    const full = foldName(t.name);
+    return words.length >= 2 && full.length >= 8 && h.startsWith(full);
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * GitHub logins the data itself ties to a member: a commit carries both the
+ * author's login and their e-mail, so when the e-mail is a member's, every
+ * pull request from that login (which has no e-mail) is theirs too.
+ */
+export function learnedLogins(items: SyncItem[], team: TeamPerson[], aliases: AliasMap = new Map()): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const item of items) {
+    if (item.source !== "github") continue;
+    for (const p of item.people) {
+      const login = String(p.login ?? "").trim();
+      const email = String(p.email ?? "").trim().toLowerCase();
+      if (!login || !email || NOT_A_PERSON.test(login)) continue;
+      const m = team.find((t) => t.email.toLowerCase() === email);
+      if (!m || aliases.has(aliasKey("github", login))) continue;
+      out.set(login, m.email.toLowerCase());
+    }
+  }
+  return out;
 }
 
 export interface Credit {
@@ -325,4 +372,26 @@ export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRe
   out.id = fresh.id;
   out.source = "sync";
   return out as LogRecord;
+}
+
+/**
+ * Other GitHub logins confirmed by the team lead (no name or e-mail ties them
+ * to the member). Matched to the roster by the member's name, so a changed
+ * e-mail doesn't break them; an alias saved under Aliases wins.
+ */
+export const KNOWN_ALIASES: { alias: string; member: string }[] = [
+  { alias: "MerajAhemad", member: "Meraj Syed" },
+  { alias: "MujtabaMK", member: "Mujtaba Khan" },
+  { alias: "MujtabaISDI", member: "Mujtaba Khan" },
+];
+
+export function withKnownAliases(aliases: AliasMap, team: TeamPerson[]): AliasMap {
+  for (const { alias, member } of KNOWN_ALIASES) {
+    const hits = team.filter((t) => foldName(t.name) === foldName(member));
+    const key = aliasKey("*", alias);
+    if (hits.length === 1 && !aliases.has(key) && !aliases.has(aliasKey("github", alias))) {
+      aliases.set(key, hits[0].email.toLowerCase());
+    }
+  }
+  return aliases;
 }

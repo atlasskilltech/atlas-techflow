@@ -7,6 +7,7 @@ import type { WorkspaceId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth";
 import { useTeamTypes } from "@/components/providers/team-types";
+import { isAdmin } from "@/lib/auth/roles";
 
 export function WorkspaceSwitcher({ current, onDark = false }: { current: WorkspaceId; onDark?: boolean }) {
   const router = useRouter();
@@ -15,7 +16,7 @@ export function WorkspaceSwitcher({ current, onDark = false }: { current: Worksp
   const { configs, get } = useTeamTypes();
   const active = get(current) ?? configs[0];
   // Only Admins move between team types (IT Support / Software Development).
-  const canSwitch = user?.role === "Admin";
+  const canSwitch = isAdmin(user?.role);
 
   // Managers and employees only ever see their own team's data: nothing to switch.
   if (!canSwitch) return null;

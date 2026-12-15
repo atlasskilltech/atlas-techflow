@@ -9,6 +9,7 @@ import { WorkspaceStoreProvider } from "@/components/providers/workspace-store";
 import { AppShell } from "@/components/layout/app-shell";
 import { MEMBER_HIDDEN_PAGES } from "@/components/layout/nav";
 import { Button } from "@/components/ui/button";
+import { isAdmin } from "@/lib/auth/roles";
 
 function Splash() {
   return (
@@ -28,7 +29,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   const config = teamTypes.get(workspace);
 
   // Managers and employees only ever see their own team's workspace.
-  const home = user && user.role !== "Admin" && user.workspace ? user.workspace : null;
+  const home = user && !isAdmin(user.role) && user.workspace ? user.workspace : null;
   const wrongWorkspace = !!home && home !== workspace;
   // Employees can't use the Manage pages, so send them home if they open one by URL.
   const page = pathname.split("/")[2] ?? "";

@@ -1,11 +1,12 @@
 /** Who may use Claude Projects. SERVER-ONLY. Admin: everything. Manager: read, sync, edit projects. */
 import { currentUser } from "@/lib/auth/guard";
 import type { User } from "@/lib/auth/types";
+import { isAdmin } from "@/lib/auth/roles";
 
 export async function claudeUser(need: "read" | "projects" | "accounts"): Promise<User | Response> {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role === "Admin") return me;
+  if (isAdmin(me.role)) return me;
   if (me.role === "Manager" && need !== "accounts") return me;
   return Response.json({ error: "Only an Admin can do this." }, { status: 403 });
 }

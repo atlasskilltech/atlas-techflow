@@ -5,6 +5,7 @@ import { clearWorkspace, initWorkspace, loadWorkspace, patchConfig } from "@/lib
 import { listTeams } from "@/lib/db/teams";
 import { emptyState } from "@/lib/seed/seed";
 import { buildCustomConfig, validateDef, type TeamTypeDef } from "@/lib/teamtypes/def";
+import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 async function adminOnly() {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin") return Response.json({ error: "Only admins can change team types." }, { status: 403 });
+  if (!isAdmin(me.role)) return Response.json({ error: "Only admins can change team types." }, { status: 403 });
   return null;
 }
 

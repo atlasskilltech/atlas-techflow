@@ -10,6 +10,7 @@ import {
   usageTotals,
 } from "@/lib/claude/store";
 import { loadConnections } from "@/lib/sync/connections";
+import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function GET() {
       accounts: accounts.map((a) => accountView(a, shared)),
       usage,
       sharedGithub: shared,
-      canManageAccounts: me.role === "Admin",
+      canManageAccounts: isAdmin(me.role),
     });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Could not load projects" }, { status: 500 });

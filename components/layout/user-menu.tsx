@@ -6,6 +6,7 @@ import { LogOut, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
+import { roleLabel } from "@/lib/auth/roles";
 
 export function UserMenu() {
   const { user, signOut } = useAuth();
@@ -41,7 +42,7 @@ export function UserMenu() {
                 </div>
               </div>
               <div className="mt-2">
-                <Badge tone="primary">{user.role}</Badge>
+                <Badge tone="primary">{roleLabel(user.role)}</Badge>
               </div>
             </div>
             <button

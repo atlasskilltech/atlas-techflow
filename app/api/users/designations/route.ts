@@ -1,6 +1,7 @@
 import { currentUser } from "@/lib/auth/guard";
 import { listTeams, teamOfManager } from "@/lib/db/teams";
 import { listRoster } from "@/lib/db/workspace";
+import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export async function GET() {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
   let workspaces: string[] = [];
-  if (me.role === "Admin") workspaces = [...new Set((await listTeams()).map((t) => t.workspace))];
+  if (isAdmin(me.role)) workspaces = [...new Set((await listTeams()).map((t) => t.workspace))];
   else if (me.role === "Manager") {
     const team = await teamOfManager(me.id);
     workspaces = team ? [team.workspace] : [];

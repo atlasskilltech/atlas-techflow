@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth/guard";
 import { getBuiltinState, saveBuiltinState } from "@/lib/db/team-types";
 import { listTeams } from "@/lib/db/teams";
 import { WORKSPACES } from "@/lib/config";
+import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ interface Body {
 export async function PUT(req: NextRequest) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin") return Response.json({ error: "Only admins can change team types." }, { status: 403 });
+  if (!isAdmin(me.role)) return Response.json({ error: "Only admins can change team types." }, { status: 403 });
 
   const body = (await req.json().catch(() => ({}))) as Body;
   const id = String(body.id ?? "");

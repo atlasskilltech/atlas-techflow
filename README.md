@@ -83,7 +83,8 @@ GOOGLE_CLIENT_ID=...apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=...
 # optional: GOOGLE_REDIRECT_URI (defaults to ${APP_URL}/auth/google/callback)
 # optional: GOOGLE_ALLOWED_DOMAIN=atlasuniversity.edu.in
-ADMIN_EMAIL=you@example.com            # first admin, seeded on first sign-in
+ADMIN_EMAIL=you@example.com            # first Super Admin, seeded on first sign-in
+SUPER_ADMIN_EMAILS=                    # optional: comma list, always Super Admin when they sign in
 
 # Invite emails (optional)
 EMAIL_PROVIDER=sendgrid
@@ -110,7 +111,7 @@ that already exist in `users_techtrack` are let in (anyone else sees "no access"
 - **New users**: an Admin (any role) or a Manager (their own employees) adds the email on
   the **Users & Teams** page; that person can then sign in with Google straight away. An
   invite email is sent when SendGrid is configured.
-- The first admin is seeded from `ADMIN_EMAIL`.
+- The first Super Admin is seeded from `ADMIN_EMAIL`; anyone in `SUPER_ADMIN_EMAILS` is made Super Admin when they sign in.
 - Authorized redirect URI in Google Cloud: `${APP_URL}/auth/google/callback`.
 
 Flow: `app/auth/google/route.ts` starts sign-in → `app/auth/google/callback/route.ts`

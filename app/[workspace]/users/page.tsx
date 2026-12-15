@@ -26,6 +26,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { useTeamTypes } from "@/components/providers/team-types";
 import type { Role, Team, User } from "@/lib/auth/types";
+import { ROLE_INFO, ROLES, canAssignRole, canLeadTeam, canManageRole, isAdmin as isAdminRole, roleLabel } from "@/lib/auth/roles";
 
 type Ws = string;
 
@@ -56,7 +57,7 @@ export default function UsersPage() {
   const [designations, setDesignations] = useState<Record<string, string>>({});
   const [editTeamOpen, setEditTeamOpen] = useState(false);
 
-  const isAdmin = me?.role === "Admin";
+  const isAdmin = isAdminRole(me?.role);
   const isManager = me?.role === "Manager";
 
   const load = useCallback(async () => {
@@ -92,7 +93,7 @@ export default function UsersPage() {
 
   // ── user actions ──
   const changeRole = (u: User, role: Role) =>
-    run(send(`/api/users/${u.id}`, "PUT", { role }), `${u.name || u.email} is now ${role === "Member" ? "an employee" : role}.`, "Could not update role.");
+    run(send(`/api/users/${u.id}`, "PUT", { role }), `${u.name || u.email} is now ${roleLabel(role)}.`, "Could not update role.");
 
   const changeTeam = (u: User, teamId: string) =>
     run(send(`/api/users/${u.id}`, "PUT", { teamId: teamId || null }), "Team updated.", "Could not change team.");
@@ -111,8 +112,8 @@ export default function UsersPage() {
     const ok = await confirm({
       title: `Delete ${u.name || u.email}?`,
       message:
-        u.role === "Manager"
-          ? "Their account will be removed. Their team and its employees are kept, without a manager."
+        canLeadTeam(u.role) && teams.some((t) => t.managerId === u.id)
+          ? "Their account will be removed. The team they lead and its people are kept, without a manager."
           : "This user will be permanently removed. This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
@@ -148,13 +149,15 @@ export default function UsersPage() {
   }
 
   const all = users ?? [];
-  const admins = all.filter((u) => u.role === "Admin");
+  const admins = all.filter((u) => isAdminRole(u.role));
   const managers = all.filter((u) => u.role === "Manager");
   const teamIds = new Set(teams.map((t) => t.id));
   const membersOf = (teamId: string) => all.filter((u) => u.role === "Member" && u.teamId === teamId);
   const unassigned = all.filter((u) => u.role === "Member" && !(u.teamId && teamIds.has(u.teamId)));
   const ledTeam = new Map(teams.filter((t) => t.managerId).map((t) => [t.managerId!, t]));
   const managersWithoutTeam = managers.filter((m) => !ledTeam.has(m.id));
+  // Who can be made a team's manager: Managers without a team, and Admins / Super Admins who lead none yet.
+  const leadChoices = all.filter((u) => canLeadTeam(u.role) && !ledTeam.has(u.id));
   const myTeam = isManager ? (teams[0] ?? null) : null;
 
   const designationOf = (u: User) => designations[(u.email ?? "").trim().toLowerCase()] ?? "";
@@ -175,13 +178,15 @@ export default function UsersPage() {
         </p>
       </div>
 
+      {isAdmin ? <RolesGuide /> : null}
+
       {isAdmin ? (
         <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
-          <CreateTeamForm managers={managersWithoutTeam} onDone={load} />
-          <AddUserForm isAdmin teams={teams} onDone={load} />
+          <CreateTeamForm managers={leadChoices} onDone={load} />
+          <AddUserForm isAdmin actorRole={me.role} teams={teams} onDone={load} />
         </div>
       ) : myTeam ? (
-        <AddUserForm isAdmin={false} teams={teams} onDone={load} />
+        <AddUserForm isAdmin={false} actorRole={me.role} teams={teams} onDone={load} />
       ) : null}
 
       {users === null ? (
@@ -223,9 +228,12 @@ export default function UsersPage() {
       ) : (
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Admins" subtitle="Admins can see every team." />
+            <CardHeader
+              title="Super Admins & Admins"
+              subtitle="They see every team. An admin can also lead a team: pick it in the Leads team column."
+            />
             <CardBody>
-              <UserTable users={admins} {...rowProps} showTeam={false} />
+              <UserTable users={admins} {...rowProps} showTeam />
             </CardBody>
           </Card>
 
@@ -242,7 +250,7 @@ export default function UsersPage() {
               key={t.id}
               team={t}
               manager={t.managerId ? (byId.get(t.managerId) ?? null) : null}
-              managerChoices={managersWithoutTeam}
+              managerChoices={leadChoices}
               members={membersOf(t.id)}
               onUpdate={updateTeam}
               onDelete={removeTeam}
@@ -436,10 +444,12 @@ function CreateTeamForm({ managers: choices, onDone }: { managers: User[]; onDon
 
 function AddUserForm({
   isAdmin: admin,
+  actorRole,
   teams: allTeams,
   onDone,
 }: {
   isAdmin: boolean;
+  actorRole: Role;
   teams: Team[];
   onDone: () => Promise<void>;
 }) {
@@ -452,8 +462,8 @@ function AddUserForm({
     teamId: "",
   });
   const [busy, setBusy] = useState(false);
-  // A Manager can only lead a team that has no manager yet.
-  const teamChoices = form.role === "Manager" ? allTeams.filter((t) => !t.managerId) : allTeams;
+  // Someone who leads (Manager / Admin / Super Admin) can only lead a team that has no manager yet.
+  const teamChoices = canLeadTeam(form.role) ? allTeams.filter((t) => !t.managerId) : allTeams;
   const chosen = allTeams.find((t) => t.id === form.teamId);
 
   const submit = async (e: React.FormEvent) => {
@@ -468,7 +478,7 @@ function AddUserForm({
         name: form.name.trim(),
         email: form.email.trim(),
         role: admin ? form.role : "Member",
-        teamId: admin && form.role !== "Admin" ? form.teamId || null : undefined,
+        teamId: admin ? form.teamId || null : undefined,
       });
       if (!ok) {
         toast.error((data.error as string) || "Could not create user.");
@@ -516,21 +526,19 @@ function AddUserForm({
                     value={form.role}
                     onChange={(e) => setForm({ ...form, role: e.target.value as Role, teamId: "" })}
                   >
-                    <option value="Member">Employee</option>
-                    <option value="Manager">Manager</option>
-                    <option value="Admin">Admin</option>
+                    <RoleOptions actorRole={actorRole} />
                   </Select>
                 )}
               </Field>
             ) : null}
-            {admin && form.role !== "Admin" ? (
+            {admin ? (
               <Field
-                label={form.role === "Manager" ? "Manager of team" : "Team"}
+                label={form.role === "Member" ? "Team" : form.role === "Manager" ? "Manager of team" : "Also leads team (optional)"}
                 help={chosen ? `Team type: ${typeName(chosen.workspace)}` : undefined}
               >
                 {(id) => (
                   <Select id={id} value={form.teamId} onChange={(e) => setForm({ ...form, teamId: e.target.value })}>
-                    <option value="">— No team yet —</option>
+                    <option value="">{isAdminRole(form.role) ? "— Doesn't lead a team —" : "— No team yet —"}</option>
                     {teamChoices.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name} ({typeName(t.workspace)})
@@ -606,7 +614,7 @@ function TeamCard({
                   if (e.key === "Enter") void saveName();
                   if (e.key === "Escape") setRenaming(false);
                 }}
-                className="h-8 w-56"
+                className="h-8 w-56 py-1"
                 aria-label="Team name"
                 autoFocus
               />
@@ -733,7 +741,9 @@ function UserTable({
             <th className="py-2 pr-3 font-medium">Email</th>
             <th className="py-2 pr-3 font-medium">Designation</th>
             {isAdmin ? <th className="py-2 pr-3 font-medium">Access</th> : null}
-            {isAdmin && showTeam ? <th className="py-2 pr-3 font-medium">Team</th> : null}
+            {isAdmin && showTeam ? (
+              <th className="py-2 pr-3 font-medium">{users.every((u) => u.role === "Member") ? "Team" : "Team / leads"}</th>
+            ) : null}
             <th className="py-2 pl-3 text-right font-medium">Actions</th>
           </tr>
         </thead>
@@ -751,7 +761,7 @@ function UserTable({
                         value={draft.name}
                         onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                         onKeyDown={keys(u)}
-                        className="h-8 w-44"
+                        className="h-8 w-44 py-1"
                         aria-label="Name"
                         autoFocus
                       />
@@ -770,7 +780,7 @@ function UserTable({
                       value={draft.email}
                       onChange={(e) => setDraft({ ...draft, email: e.target.value })}
                       onKeyDown={keys(u)}
-                      className="h-8 w-64"
+                      className="h-8 w-64 py-1"
                       aria-label="Email"
                     />
                   ) : (
@@ -788,32 +798,34 @@ function UserTable({
                 </td>
                 {isAdmin ? (
                   <td className="py-2.5 pr-3">
-                    <Select
-                      value={u.role}
-                      onChange={(e) => onRole(u, e.target.value as Role)}
-                      className="h-8 w-32"
-                      aria-label="Change role"
-                    >
-                      <option value="Member">Employee</option>
-                      <option value="Manager">Manager</option>
-                      <option value="Admin">Admin</option>
-                    </Select>
+                    {canManageRole(me.role, u.role) ? (
+                      <Select
+                        value={u.role}
+                        onChange={(e) => onRole(u, e.target.value as Role)}
+                        className="h-8 w-40 py-1"
+                        aria-label="Change role"
+                      >
+                        <RoleOptions actorRole={me.role} />
+                      </Select>
+                    ) : (
+                      <Badge tone="primary">{roleLabel(u.role)}</Badge>
+                    )}
                   </td>
                 ) : null}
                 {isAdmin && showTeam ? (
                   <td className="py-2.5 pr-3">
-                    {u.role === "Admin" ? (
-                      <span className="text-muted">—</span>
+                    {!canManageRole(me.role, u.role) ? (
+                      <span className="text-muted">{ledTeam ? `Leads ${ledTeam.name}` : "—"}</span>
                     ) : (
                       <Select
-                        value={u.role === "Manager" ? (ledTeam?.id ?? "") : (u.teamId ?? "")}
+                        value={canLeadTeam(u.role) ? (ledTeam?.id ?? "") : (u.teamId ?? "")}
                         onChange={(e) => onTeam(u, e.target.value)}
-                        className="h-8 w-60"
-                        aria-label="Change team"
+                        className="h-8 w-60 py-1"
+                        aria-label={canLeadTeam(u.role) ? "Team they lead" : "Change team"}
                       >
-                        <option value="">— No team —</option>
+                        <option value="">{isAdminRole(u.role) ? "— Doesn't lead a team —" : "— No team —"}</option>
                         {teams
-                          .filter((t) => u.role !== "Manager" || !t.managerId || t.managerId === u.id)
+                          .filter((t) => !canLeadTeam(u.role) || !t.managerId || t.managerId === u.id)
                           .map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name} ({typeName(t.workspace)})
@@ -836,10 +848,12 @@ function UserTable({
                       </>
                     ) : (
                       <>
-                        <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        {u.id !== me.id ? (
+                        {canManageRole(me.role, u.role) || !isAdmin ? (
+                          <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                        {u.id !== me.id && (canManageRole(me.role, u.role) || !isAdmin) ? (
                           <Button variant="outline" onClick={() => onDelete(u)} aria-label="Delete user">
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -854,5 +868,35 @@ function UserTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Role choices an actor may hand out: only a Super Admin offers Super Admin. */
+function RoleOptions({ actorRole }: { actorRole: Role }) {
+  return (
+    <>
+      {ROLES.filter((r) => canAssignRole(actorRole, r)).map((r) => (
+        <option key={r} value={r}>
+          {roleLabel(r)}
+        </option>
+      ))}
+    </>
+  );
+}
+
+/** What each role can do, so an admin picks the right one. */
+function RolesGuide() {
+  return (
+    <Card>
+      <CardHeader title="Roles" subtitle="Leading a team is separate: a Super Admin or Admin can also be a team's manager." />
+      <CardBody className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {ROLES.map((r) => (
+          <div key={r} className="rounded-lg border border-border bg-surface-2/50 p-3">
+            <Badge tone={isAdminRole(r) ? "primary" : r === "Manager" ? "amber" : "slate"}>{roleLabel(r)}</Badge>
+            <p className="mt-2 text-xs text-muted">{ROLE_INFO[r]}</p>
+          </div>
+        ))}
+      </CardBody>
+    </Card>
   );
 }

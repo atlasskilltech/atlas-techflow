@@ -9,6 +9,7 @@ export type Permission =
   | "resetDemo";
 
 const MATRIX: Record<Role, Permission[]> = {
+  "Super Admin": ["editLogs", "deleteLogs", "editRoster", "editTargets", "addOwnEntries", "resetDemo"],
   Admin: ["editLogs", "deleteLogs", "editRoster", "editTargets", "addOwnEntries", "resetDemo"],
   Manager: ["editLogs", "deleteLogs", "editRoster", "editTargets", "addOwnEntries"],
   Member: ["addOwnEntries"],

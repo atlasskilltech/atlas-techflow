@@ -6,6 +6,7 @@ import { addAlias, deleteAlias, listAliases, listTeam, loadStates, resetStates }
 import { cleanBaseUrl, deleteConnection, loadConnections, saveConnection, viewOf } from "@/lib/sync/connections";
 import { fetchFeed } from "@/lib/sync/sources/portal-api";
 import { listOwnerRepos } from "@/lib/sync/sources/github";
+import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export async function GET() {
         };
       }),
       // Keys are never sent back — only whether one is saved.
-      connections: me.role === "Admin" ? SOURCE_IDS.map((id) => viewOf(conns.get(id), id)) : [],
+      connections: isAdmin(me.role) ? SOURCE_IDS.map((id) => viewOf(conns.get(id), id)) : [],
       team: await listTeam(),
       aliases: await listAliases(),
     });
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
     switch (body.action) {
       case "run":
       case "resync": {
-        if (me.role !== "Admin") return adminOnly();
+        if (!isAdmin(me.role)) return adminOnly();
         if (isRunning()) return json({ started: false, reason: "A sync is already running." });
         if (body.action === "resync") await resetStates();
         // Runs in the background (a first sync can take minutes); the page polls GET for progress.
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
       }
 
       case "connection.save": {
-        if (me.role !== "Admin") return adminOnly();
+        if (!isAdmin(me.role)) return adminOnly();
         if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
         let baseUrl = String(body.baseUrl ?? "").trim();
         if (source !== "github") {
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
       }
 
       case "connection.test": {
-        if (me.role !== "Admin") return adminOnly();
+        if (!isAdmin(me.role)) return adminOnly();
         if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
         const saved = (await loadConnections()).get(source);
         const key = String(body.key ?? "").trim() || saved?.secret || "";
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest) {
       }
 
       case "connection.delete":
-        if (me.role !== "Admin") return adminOnly();
+        if (!isAdmin(me.role)) return adminOnly();
         await deleteConnection(source);
         return json({ ok: true });
 

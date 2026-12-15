@@ -9,16 +9,17 @@ import { ensureTeams } from "@/lib/db/teams";
 import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
 import { readSession } from "./session";
 import type { User } from "./types";
+import { isAdmin } from "@/lib/auth/roles";
 
 export async function currentUser(): Promise<User | null> {
   const session = await readSession();
   if (!session) return null;
   let user = await findById(session.sub);
-  if (user && user.role !== "Admin" && !user.workspace) {
+  if (user && !isAdmin(user.role) && !user.workspace) {
     await ensureTeams(); // the one-time teams upgrade sets most people's workspace
     user = await findById(session.sub);
   }
-  if (user && user.role !== "Admin" && !user.workspace) {
+  if (user && !isAdmin(user.role) && !user.workspace) {
     user.workspace = await resolveWorkspace(user);
     await updateUser(user.id, { workspace: user.workspace }); // remember it
   }
@@ -42,5 +43,5 @@ async function resolveWorkspace(user: User): Promise<string> {
 
 /** Admins open every workspace; everyone else only their own. */
 export function canOpenWorkspace(user: User, workspace: string): boolean {
-  return user.role === "Admin" || user.workspace === workspace;
+  return isAdmin(user.role) || user.workspace === workspace;
 }
