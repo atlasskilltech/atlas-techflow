@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
+import { Modal } from "@/components/ui/modal";
 import { Combobox } from "@/components/ui/combobox";
 import { hasValue, splitMulti } from "@/lib/log/multi";
 import { ownerFieldOf } from "@/lib/repo/ops";
@@ -93,6 +94,7 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<LogRecord | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
+  const [viewing, setViewing] = useState<LogRecord | undefined>(undefined);
 
   // choose up to two select fields as quick filters
   const filterFields = log.fields.filter((f) => f.type === "select" && f.listKey !== "members").slice(0, 2);
@@ -248,6 +250,7 @@ export function LogTable({ logKey }: { logKey: string }) {
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border bg-surface-2">
+                  {showActions && <th className="px-3 py-2.5 text-left font-medium text-muted">Actions</th>}
                   {log.hasSource && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
                   {log.fields.filter((f) => !f.hideInTable).map((f) => (
                     <th key={f.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
@@ -262,7 +265,6 @@ export function LogTable({ logKey }: { logKey: string }) {
                       {d.label}
                     </th>
                   ))}
-                  {showActions && <th className="px-3 py-2.5 text-right font-medium text-muted">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -270,7 +272,37 @@ export function LogTable({ logKey }: { logKey: string }) {
                   const red = isRedRow(logKey, rec, env);
                   const derived = deriveFields(logKey, rec, env);
                   return (
-                    <tr key={rec.id} className={`border-b border-border last:border-0 ${red ? "bg-red-row" : "hover:bg-surface-2/40"}`}>
+                    <tr
+                      key={rec.id}
+                      onClick={() => {
+                        // Selecting text in a row is not a click to open it.
+                        if (window.getSelection()?.toString()) return;
+                        setViewing(rec);
+                      }}
+                      className={`cursor-pointer border-b border-border last:border-0 ${red ? "bg-red-row" : "hover:bg-surface-2/40"}`}
+                    >
+                      {showActions && (
+                        <td className="whitespace-nowrap px-3 py-2 " onClick={(e) => e.stopPropagation()}>
+                          {canEditRow(rec) && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Edit"
+                              onClick={() => {
+                                setEditing(rec);
+                                setFormOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
+                              <Trash2 className="h-4 w-4 text-red" />
+                            </Button>
+                          )}
+                        </td>
+                      )}
                       {log.hasSource && (
                         <td className="px-3 py-2">
                           <SourceBadge source={rec.source} />
@@ -302,28 +334,6 @@ export function LogTable({ logKey }: { logKey: string }) {
                           )}
                         </td>
                       ))}
-                      {showActions && (
-                        <td className="whitespace-nowrap px-3 py-2 text-right">
-                          {canEditRow(rec) && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Edit"
-                              onClick={() => {
-                                setEditing(rec);
-                                setFormOpen(true);
-                              }}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {canDelete && (
-                            <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
-                              <Trash2 className="h-4 w-4 text-red" />
-                            </Button>
-                          )}
-                        </td>
-                      )}
                     </tr>
                   );
                 })}
@@ -386,6 +396,24 @@ export function LogTable({ logKey }: { logKey: string }) {
         )}
       </div>
 
+      {viewing && (
+        <LogDetail
+          log={log}
+          rec={viewing}
+          derived={deriveFields(logKey, viewing, env)}
+          red={isRedRow(logKey, viewing, env)}
+          onClose={() => setViewing(undefined)}
+          onEdit={
+            canEditRow(viewing)
+              ? () => {
+                  setEditing(viewing);
+                  setViewing(undefined);
+                  setFormOpen(true);
+                }
+              : undefined
+          }
+        />
+      )}
       {formOpen && (
         <LogEntryForm
           open={formOpen}
@@ -414,5 +442,95 @@ export function LogTable({ logKey }: { logKey: string }) {
         }}
       />
     </div>
+  );
+}
+
+/** Every field of one entry — the hidden-in-table ones and the full text of long ones too. */
+function LogDetail({
+  log,
+  rec,
+  derived,
+  red,
+  onClose,
+  onEdit,
+}: {
+  log: LogDef;
+  rec: LogRecord;
+  derived: Record<string, unknown>;
+  red: boolean;
+  onClose: () => void;
+  onEdit?: () => void;
+}) {
+  const title = log.fields.map((f) => cellText(f, rec[f.key])).find((t) => t && t.length > 3) ?? log.singular;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={title.length > 90 ? `${title.slice(0, 90)}…` : title}
+      subtitle={
+        <>
+          {log.label}
+          {red ? <span className="ml-2 font-medium text-red">· Overdue, late or reworked</span> : null}
+        </>
+      }
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          {onEdit && (
+            <Button onClick={onEdit}>
+              <Pencil className="h-4 w-4" /> Edit
+            </Button>
+          )}
+        </>
+      }
+    >
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+        {log.hasSource && (
+          <div>
+            <dt className="text-xs text-muted">Source</dt>
+            <dd className="mt-0.5">
+              <SourceBadge source={rec.source} />
+            </dd>
+          </div>
+        )}
+        {log.fields.map((f) => {
+          const text = cellText(f, rec[f.key]);
+          return (
+            <div key={f.key} className={f.multiline ? "sm:col-span-2" : undefined}>
+              <dt className="text-xs text-muted">{f.label}</dt>
+              <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">
+                {f.key === log.statusFlow?.field && text ? (
+                  <StatusPill status={text} done={log.statusFlow.doneOn} />
+                ) : (
+                  text || <span className="text-muted">—</span>
+                )}
+              </dd>
+            </div>
+          );
+        })}
+        {log.derived.map((d) => {
+          const v = derived[d.key];
+          return (
+            <div key={d.key}>
+              <dt className="text-xs italic text-muted">{d.label}</dt>
+              <dd className="mt-0.5 text-foreground">
+                {d.render === "flag" ? (
+                  <FlagBadge v={(v as LogValue) ?? null} />
+                ) : d.render === "hours" ? (
+                  v === null || v === undefined ? "—" : `${v}h`
+                ) : d.render === "date" ? (
+                  fmtDate(v as LogValue) || "—"
+                ) : (
+                  String(v ?? "—")
+                )}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </Modal>
   );
 }
