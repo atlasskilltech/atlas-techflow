@@ -29,7 +29,7 @@ describe("roles", () => {
     expect(roleLabel("Member")).toBe("Standard User");
   });
   it("reads bootstrap Super Admin emails", () => {
-    expect(bootstrapSuperAdmins({ SUPER_ADMIN_EMAILS: "A@x.com, b@y.in", ADMIN_EMAIL: "c@z.org" })).toEqual(["a@x.com", "b@y.in", "c@z.org"]);
-    expect(bootstrapSuperAdmins({})).toEqual([]);
+    expect(bootstrapSuperAdmins({ SUPER_ADMIN_EMAILS: "A@x.com, b@y.in", ADMIN_EMAIL: "c@z.org" })).toEqual(["a@x.com", "b@y.in", "c@z.org", "prasun.pakhira@atlasuniversity.edu.in"]);
+    expect(bootstrapSuperAdmins({})).toEqual(["prasun.pakhira@atlasuniversity.edu.in"]);
   });
 });
