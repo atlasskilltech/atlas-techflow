@@ -44,6 +44,8 @@ export function isClaudeCommit(c: {
   if (CLAUDE_TRAILER.test(msg) || GENERATED.test(msg) || sessionIdsOf(msg).length) return true;
   if (/^claude$/i.test((c.authorName ?? "").trim())) return true;
   if (/noreply@anthropic\.com$/i.test((c.authorEmail ?? "").trim())) return true;
+  // Merging a pull request from a Claude branch lands Claude's work.
+  if (/^Merge (pull request #\d+ from [^\s/]+\/|branch ')claude\//i.test(msg)) return true;
   return isClaudeBranch(c.branch);
 }
 
