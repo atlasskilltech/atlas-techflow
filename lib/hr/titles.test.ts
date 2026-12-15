@@ -85,3 +85,32 @@ describe("HRMS sync plan (e-mail only, targets follow the designation)", () => {
     expect(targetRoleFor("CTO", groups)).toBeNull();
   });
 });
+
+describe("any e-mail HRMS holds counts, whatever the name", () => {
+  it("matches a second e-mail, a differently written name, and HRMS whitespace", async () => {
+    const { buildDirectory, parseApiDirectory } = await import("./directory");
+    const built = buildDirectory(
+      [{ id: 1, name: "Tech" }],
+      [
+        { name: "Aamir Khan Pathan", designation: "Senior Associate - Backend Development", departmentId: 1, email: "aamir.khan@atlasuniversity.edu.in", emails: ["Aamir.Khan@isdi.in "] },
+        { name: "Sumaira Asgar Hussain Saifee", designation: "Cloud Server Architect", departmentId: 1, email: " sumaira.saifee@atlasuniversity.edu.in​" },
+      ],
+    );
+    const plan = planTitleSync([m("Aamir Khan", "aamir.khan@isdi.in"), m("Sumaira Saifee", "sumaira.saifee@atlasuniversity.edu.in")], built, [
+      "Senior Associate - Backend Development",
+      "Cloud Server Architect",
+    ]);
+    expect(plan.map((r) => [r.how, r.newTitle])).toEqual([
+      ["email", "Senior Associate - Backend Development"],
+      ["email", "Cloud Server Architect"],
+    ]);
+    const api = parseApiDirectory({ departments: ["Tech"], people: { Tech: [{ name: "X Y", designation: "Dev", personal_email: "x@y.com", officialEmail: "x@atlas.edu" }] } });
+    expect(api?.people.Tech[0].emails).toEqual(["x@atlas.edu", "x@y.com"]);
+  });
+
+  it("a name-only match says which e-mail HRMS has", () => {
+    const plan = planTitleSync([m("Faizan Shaikh", "faizan.shaikh@other.in")], dir, ["Software Engineer"]);
+    expect(plan[0].how).toBe("name-only");
+    expect(plan[0].hrEmails).toEqual(["faizan@atlas.edu"]);
+  });
+});

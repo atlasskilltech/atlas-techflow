@@ -212,7 +212,7 @@ export default function RosterPage() {
   };
   const HOW: Record<string, string> = {
     email: "Matched by e-mail",
-    "name-only": "Found in HRMS by name only — add their official e-mail on the roster to sync",
+    "name-only": "Found in HRMS by name, but HRMS has a different e-mail",
     ambiguous: "More than one person in HRMS has this name — add their official e-mail on the roster",
     "no-designation": "Found in HRMS, but no designation is set there",
     "not-found": "Not found in HRMS by e-mail — check the e-mail on the roster",
@@ -342,6 +342,32 @@ export default function RosterPage() {
                               {r.designation ? `${r.designation} · ` : ""}
                               {HOW[r.how] ?? r.how}
                               {r.hrName && r.hrName !== r.name ? ` (HRMS name: ${r.hrName})` : ""}
+                            </div>
+                          )}
+                          {r.how === "name-only" && (
+                            <div className="mt-1.5 text-xs">
+                              {r.hrEmails?.length ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-muted">Roster: {r.email || "no e-mail"} · HRMS:</span>
+                                  {r.hrEmails.map((e) => (
+                                    <Button
+                                      key={e}
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={hrBusy}
+                                      onClick={async () => {
+                                        if ((await updateMember(r.memberId, { email: e })) === false) return;
+                                        toast.info(`${r.name}'s roster e-mail is now ${e}.`);
+                                        void callHr(false);
+                                      }}
+                                    >
+                                      Use {e}
+                                    </Button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-amber">HRMS has no e-mail for this person — add it in HRMS, then sync.</span>
+                              )}
                             </div>
                           )}
                           {r.noTargetColumn && (

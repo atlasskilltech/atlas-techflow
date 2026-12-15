@@ -12,7 +12,7 @@
  * keeps its built-in department list.
  */
 import type { RowDataPacket } from "mysql2";
-import { ident, portalDbConfigured, read, tableExists } from "@/lib/sync/sources/portal-db";
+import { columnsOf, ident, portalDbConfigured, read, tableExists } from "@/lib/sync/sources/portal-db";
 import { loadConnections } from "@/lib/sync/connections";
 
 export interface HrPerson {
@@ -20,6 +20,8 @@ export interface HrPerson {
   designation: string | null;
   /** Official e-mail — server-side only; stripped before the directory reaches the browser. */
   email?: string | null;
+  /** Every e-mail HRMS holds for the person (official, personal, work…) — server-side only. */
+  emails?: string[];
 }
 
 export interface HrDirectory {
@@ -40,8 +42,39 @@ let cache: { at: number; value: HrDirectory } | null = null;
 let inflight: Promise<HrDirectory | null> | null = null;
 
 function cleanEmail(v: unknown): string | null {
-  const s = String(v ?? "").trim().toLowerCase();
+  // invisible characters and spaces pasted into HRMS don't make a different address
+  const s = String(v ?? "")
+    .replace(/[\u200b-\u200d\ufeff\u00a0\s]+/g, "")
+    .replace(/^mailto:/i, "")
+    .toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : null;
+}
+
+/** Every distinct valid e-mail among the values given (strings or lists). */
+export function cleanEmails(...values: unknown[]): string[] {
+  const out: string[] = [];
+  const add = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(add);
+    for (const part of String(v ?? "").split(/[,;]/)) {
+      const e = cleanEmail(part);
+      if (e && !out.includes(e)) out.push(e);
+    }
+  };
+  values.forEach(add);
+  return out;
+}
+
+/** The list, only when it holds more than the one primary e-mail (keeps records small). */
+function beyond(primary: string | null, all: string[]): string[] | undefined {
+  return all.length > 1 || (all.length === 1 && all[0] !== primary) ? all : undefined;
+}
+
+/** All e-mail-looking fields of an HRMS record ("email", "official_email", "personalEmail"…). */
+function emailFields(rec: Record<string, unknown>): unknown[] {
+  return Object.entries(rec)
+    .filter(([k]) => /e-?mail/i.test(k))
+    .sort(([a], [b]) => Number(/official|work/i.test(b)) - Number(/official|work/i.test(a)))
+    .map(([, v]) => v);
 }
 
 /** The directory as the browser gets it: no e-mails. */
@@ -75,7 +108,7 @@ export function emailsOf(dir: HrDirectory, names: string[], departments: string[
 /** Group raw rows into the directory shape (pure — unit tested). */
 export function buildDirectory(
   depts: { id: number; name: string }[],
-  people: { name: string; designation: string | null; departmentId: number; email?: string | null }[],
+  people: { name: string; designation: string | null; departmentId: number; email?: string | null; emails?: unknown[] }[],
 ): HrDirectory {
   const nameById = new Map<number, string>();
   for (const d of depts) {
@@ -91,6 +124,7 @@ export function buildDirectory(
       name,
       designation: p.designation ? String(p.designation).trim() || null : null,
       email: cleanEmail(p.email),
+      emails: beyond(cleanEmail(p.email), cleanEmails(p.email, p.emails ?? [])),
     });
   }
   const sortByName = (a: HrPerson, b: HrPerson) => a.name.localeCompare(b.name);
@@ -124,13 +158,18 @@ export function parseApiDirectory(d: unknown): HrDirectory | null {
   const people: Record<string, HrPerson[]> = {};
   const raw = o.people && typeof o.people === "object" ? (o.people as Record<string, unknown>) : {};
   for (const dept of departments) {
-    const list = Array.isArray(raw[dept]) ? (raw[dept] as { name?: unknown; designation?: unknown; email?: unknown }[]) : [];
+    const list = Array.isArray(raw[dept]) ? (raw[dept] as Record<string, unknown>[]) : [];
     people[dept] = list
-      .map((p) => ({
-        name: String(p?.name ?? "").trim(),
-        designation: p?.designation ? String(p.designation).trim() || null : null,
-        email: cleanEmail(p?.email),
-      }))
+      .map((p) => {
+        const emails = cleanEmails(...emailFields(p ?? {}));
+        const email = cleanEmail(p?.email) ?? emails[0] ?? null;
+        return {
+          name: String(p?.name ?? "").trim(),
+          designation: p?.designation ? String(p.designation).trim() || null : null,
+          email,
+          emails: beyond(email, emails),
+        };
+      })
       .filter((p) => p.name);
   }
   return { departments, people };
@@ -155,12 +194,15 @@ async function loadFromDb(): Promise<HrDirectory | null> {
   const desT = `${p}designation`;
   if (!(await tableExists(D, deptT)) || !(await tableExists(D, empT))) return null;
   const hasDes = await tableExists(D, desT);
+  const cols = await columnsOf(D, empT);
+  const extra = ["personal_email", "email", "work_email", "alternate_email", "other_email"].filter((c) => cols.has(c));
   const depts = await read<RowDataPacket[]>(
     `SELECT \`id\`, \`name\` FROM ${ident(D)}.${ident(deptT)}
       WHERE \`is_active\` = 1 AND \`deleted_at\` IS NULL`,
   );
   const people = await read<RowDataPacket[]>(
     `SELECT e.\`display_name\` AS name, e.\`department_id\` AS departmentId, e.\`official_email\` AS email
+            ${extra.map((c, i) => `, e.${ident(c)} AS x${i}`).join("")}
             ${hasDes ? ", d.`name` AS designation" : ", NULL AS designation"}
        FROM ${ident(D)}.${ident(empT)} e
        ${hasDes ? `LEFT JOIN ${ident(D)}.${ident(desT)} d ON d.\`id\` = e.\`designation_id\`` : ""}
@@ -173,6 +215,7 @@ async function loadFromDb(): Promise<HrDirectory | null> {
       designation: r.designation ?? null,
       departmentId: Number(r.departmentId),
       email: r.email ?? null,
+      emails: extra.map((_, i) => r[`x${i}`]),
     })),
   );
 }
