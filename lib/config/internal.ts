@@ -1,6 +1,6 @@
-import type { KpiContext, KpiDef, LogDef, WorkspaceConfig } from "@/lib/types";
+import type { KpiContext, KpiDef, LogDef, LogRecord, WorkspaceConfig } from "@/lib/types";
 import { average, count, flagRatio, inPeriod, ownedBy, share } from "@/lib/kpi/calc";
-import { bugWithinSla, effectiveStoryPoints, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
+import { bugWithinSla, effectiveStoryPoints, ratingCounted, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
 import { toDate } from "@/lib/utils";
 
 function onOrBefore(value: unknown, limit: Date): boolean {
@@ -85,13 +85,22 @@ const kpis: KpiDef[] = [
     shortName: "Stakeholder rating",
     area: "Delivery",
     unit: "rating",
-    measure: "Average rating from the requesting department on completed work items.",
-    actual: (c) =>
-      average(
-        workItems(c),
-        "stakeholderRating",
-        (r) => inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member),
-      ),
+    measure:
+      "Average requester rating (1-5) of the work items completed and bugs / incidents resolved in the period. A resolved ticket nobody rated counts as 5 (problem resolved).",
+    actual: (c) => {
+      let total = 0;
+      let n = 0;
+      const add = (r: LogRecord) => {
+        const v = ratingCounted(r);
+        if (v !== null) {
+          total += v;
+          n++;
+        }
+      };
+      for (const r of workItems(c)) if (inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member)) add(r);
+      for (const r of bugs(c)) if (inPeriod(r.resolvedAt, c.start, c.end) && ownedBy(r, "assignedTo", c.member)) add(r);
+      return n ? total / n : null;
+    },
   },
   {
     id: "in_releases",
@@ -245,6 +254,7 @@ const logs: LogDef[] = [
       { key: "timeTaken", label: "Time taken", render: "hours" },
       { key: "onTime", label: "On time", render: "flag" },
       { key: "pointsCounted", label: "Points counted", render: "number" },
+      { key: "ratingCounted", label: "Rating counted", render: "number" },
     ],
     statusFlow: {
       field: "status",
@@ -296,11 +306,13 @@ const logs: LogDef[] = [
       { key: "resolvedAt", label: "Resolved at", type: "datetime" },
       { key: "rootCause", label: "Root cause", type: "select", listKey: "rootCause" },
       { key: "reopened", label: "Reopened?", type: "yesno" },
+      { key: "stakeholderRating", label: "Requester rating (1-5)", type: "rating", min: 1, max: 5, appOnly: true },
       { key: "remarks", label: "Remarks", type: "text" },
     ],
     derived: [
       { key: "resolutionHours", label: "Resolution hours", render: "hours" },
       { key: "withinSla", label: "Within SLA", render: "flag" },
+      { key: "ratingCounted", label: "Rating counted", render: "number" },
     ],
   },
   {

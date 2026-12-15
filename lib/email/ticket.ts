@@ -7,6 +7,7 @@
 import type { LogRecord, LogValue } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
+import { ratingBlockHtml, ratingBlockText } from "@/lib/rating/email";
 
 export const TECH_BCC = "tech@atlasuniversity.edu.in";
 
@@ -25,6 +26,8 @@ export interface TicketMailInput {
   link?: string;
   /** When the mail is built (for the "raised on" time). */
   now?: Date;
+  /** A requester whose ticket is resolved gets "How did we do?" score links. */
+  rateLink?: (score: number) => string;
 }
 
 const esc = (s: string) =>
@@ -158,6 +161,7 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
       ? `<div style="margin-top:18px;padding:12px 16px;border-left:4px solid #16a34a;background:#f9fafb;border-radius:4px"><div style="color:#6b7280;font-size:12px;font-weight:700;margin-bottom:4px">REMARKS</div><div style="color:#111827;font-size:13px;line-height:1.55;white-space:pre-wrap">${esc(remarks)}</div></div>`
       : ""
   }
+  ${input.rateLink ? ratingBlockHtml(input.rateLink) : ""}
   ${
     input.link
       ? `<div style="margin-top:22px"><a href="${esc(input.link)}" style="display:inline-block;padding:11px 20px;border-radius:8px;background:#16a34a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">Open in TechTrack</a></div>`
@@ -175,6 +179,7 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...(remarks ? ["", `Remarks: ${remarks}`] : []),
+    ...(input.rateLink ? ["", ratingBlockText(input.rateLink)] : []),
     ...(input.link ? ["", `Open in TechTrack: ${input.link}`] : []),
     "",
     roleLine,

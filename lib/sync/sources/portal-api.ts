@@ -39,6 +39,7 @@ interface TicketDTO {
   csat?: unknown;
   requester?: unknown;
   requesterDept?: unknown;
+  requesterEmail?: unknown;
   url?: unknown;
   people?: unknown;
 }
@@ -77,6 +78,7 @@ export function fromDto(source: string, t: TicketDTO): SyncItem | null {
     csat: Number.isFinite(csat) && csat > 0 ? csat : null,
     requester: s(t.requester) || null,
     requesterDept: s(t.requesterDept) || null,
+    requesterEmail: s(t.requesterEmail) || null,
     url: /^https?:\/\//i.test(url) ? url : null,
     people,
   };

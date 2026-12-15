@@ -12,6 +12,7 @@ import type { ConfigState, LogRecord } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import {
   SOURCE_LABELS,
+  sourceLabel,
   SYNC_WORKSPACE,
   aliasKey,
   creditsFor,
@@ -27,6 +28,9 @@ import {
   type AliasMap,
 } from "./map";
 import type { SyncItem, TeamPerson } from "./types";
+import { emailsOf, getHrDirectory, type HrDirectory } from "@/lib/hr/directory";
+import { ratingMailsOn, shouldAskForRating } from "@/lib/rating/rules";
+import { sendRatingRequest } from "@/lib/rating/send";
 
 function parseJson<T>(value: unknown, fallback: T): T {
   if (typeof value !== "string" || !value) return fallback;
@@ -241,6 +245,7 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
   }
 
   const activityRows: unknown[][] = [];
+  let directory: HrDirectory | null | undefined;
   for (const item of list) {
     const credits = creditsFor(item, team, aliases);
     const key = itemKeyFor(item);
@@ -280,6 +285,27 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
       continue;
     }
     const merged = mergeRecord(prev ?? null, built.record);
+    // Going forward: ask whoever raised a just-resolved ticket to rate it (once).
+    if (built.logKey !== "releases" && ratingMailsOn() && shouldAskForRating(merged, new Date())) {
+      let to = String(merged.requesterEmail ?? "").trim();
+      if (!to && item.requester) {
+        directory ??= await getHrDirectory().catch(() => null);
+        to = directory ? (emailsOf(directory, [item.requester], item.requesterDept ? [item.requesterDept] : [])[0]?.email ?? "") : "";
+      }
+      if (to) {
+        const sent = await sendRatingRequest({
+          workspace: SYNC_WORKSPACE,
+          recordId: recId,
+          to,
+          name: item.requester ?? "",
+          title: item.title,
+          ref: item.ref,
+          portal: sourceLabel(item.source),
+          resolvedBy: primary?.member.name ?? "",
+        });
+        if (sent) merged.ratingRequestedAt = new Date().toISOString();
+      }
+    }
     const { id: _id, source: _source, ...fields } = merged as LogRecord;
     void _id;
     void _source;

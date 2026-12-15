@@ -51,6 +51,8 @@ export interface SyncItem {
   csat?: number | null;
   requester?: string | null;
   requesterDept?: string | null;
+  /** The requester's e-mail, when the portal knows it (for the rating request). */
+  requesterEmail?: string | null;
   url?: string | null;
   people: SyncPerson[];
   /** Last change in the source — drives the incremental cursor. */

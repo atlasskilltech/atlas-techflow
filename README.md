@@ -285,6 +285,18 @@ The engine is pure, framework-free TypeScript in `lib/kpi/*` and is unit-tested.
 - **Score** = Σ(attainment × weight) ÷ Σ(weight of KPIs that have data).
 - **Rating bands**: Excellent ≥ 90%, Good ≥ 75%, Needs improvement ≥ 60%, else Critical focus.
 - **KPI status colours**: green ≥ 90% attainment, amber ≥ 70%, red below.
+- **Stakeholder rating** = the average requester rating (1-5) of the work items completed and
+  bugs / incidents resolved in the period. A resolved ticket nobody rated counts as **5/5**
+  (problem resolved), old tickets included. Portal ratings (CSAT) are kept on bug rows too, and
+  both logs show the number used in a *Rating counted* column. Tickets a portal closed as
+  invalid are not counted.
+- **Rating request e-mail** (going forward; needs SendGrid and `APP_URL`; `RATING_MAILS=false`
+  turns it off): when a portal ticket is resolved, its requester gets one "How did we do?" mail
+  with 1-5 links (address from the portal, else HRMS by name). A Work Item marked **Done** in
+  TechTrack adds the same links to the requester's "Ticket resolved" mail. The links open
+  `/rate/<token>` (no sign-in; the link is signed with `AUTH_SECRET` and works 30 days), where
+  they confirm the score and can add a comment. Only tickets resolved in the last 24 hours are
+  asked, each once.
 - **Filled automatically after every sync** (`lib/kpi/autofill.ts`), for synced and typed
   entries alike; a value someone changes by hand is kept:
   - Work Item **Story points** and, when there is no due date, **Committed date** (date

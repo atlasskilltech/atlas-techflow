@@ -10,6 +10,8 @@ import { splitMulti } from "@/lib/log/multi";
 import { emailsOf, getHrDirectory } from "@/lib/hr/directory";
 import { sendMail } from "./sendgrid";
 import { TECH_BCC, renderTicketEmail, type RecipientRole, type TicketEvent } from "./ticket";
+import { ratingLink } from "@/lib/rating/email";
+import { ratingToken } from "@/lib/rating/token";
 
 /** The log ticket mails are sent for. */
 export const TICKET_LOG_KEY = "workItems";
@@ -59,6 +61,10 @@ export async function sendTicketMails(params: {
     const link = base ? `${base}/${params.workspace}/logs/${TICKET_LOG_KEY}` : undefined;
 
     const list: TicketRecipient[] = recipients.length ? recipients : [{ name: "Tech Team", email: TECH_BCC, role: "assignee" }];
+    // Resolved: the requester is asked to rate it (unless it is rated already).
+    const rated = Number(record.stakeholderRating) >= 1;
+    const resolved = params.event === "status" && String(record.status ?? "").trim().toLowerCase() === "done";
+    const token = resolved && !rated && base && record.id ? ratingToken(params.workspace, String(record.id)) : null;
     let bccDone = false;
     for (const r of list) {
       const mail = renderTicketEmail({
@@ -68,6 +74,7 @@ export async function sendTicketMails(params: {
         actor: params.actor,
         recipient: r,
         link,
+        rateLink: token && r.role === "requester" ? (n: number) => ratingLink(base, token, n) : undefined,
       });
       const bcc: string[] = !bccDone && r.email !== TECH_BCC ? [TECH_BCC] : [];
       const res = await sendMail({ to: r.email, bcc, subject: mail.subject, html: mail.html, text: mail.text, replyTo: params.actorEmail });
