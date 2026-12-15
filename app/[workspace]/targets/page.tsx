@@ -12,7 +12,7 @@ import { can } from "@/lib/auth";
 import type { ConfigState, KpiTargets } from "@/lib/types";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/field";
 import { RoleTargets, AllRolesGlance } from "@/components/targets/role-targets";
 import { KpiGuide } from "@/components/targets/kpi-guide";
 import { ListsEditor } from "@/components/targets/list-editor";
@@ -38,6 +38,7 @@ export default function TargetsPage() {
   type Draft = Pick<ConfigState, "targets" | "weights" | "slaHours" | "ratingThresholds" | "statusThresholds" | "lists"> & {
     storyPointDefaults: Record<string, number>;
     turnaroundDays: Record<string, number>;
+    platformOwners: Record<string, string>;
   };
   // Only team types with a Work Item Log that has story points (Software Development) get defaults.
   const hasStoryPoints = !!config.defaultStoryPoints;
@@ -50,6 +51,7 @@ export default function TargetsPage() {
     lists: c.lists,
     storyPointDefaults: storyPointDefaults(config, c) ?? {},
     turnaroundDays: turnaroundDays(config, c) ?? {},
+    platformOwners: c.platformOwners ?? {},
   });
   const toPatch = (d: Draft): Partial<ConfigState> => ({
     targets: d.targets,
@@ -58,7 +60,9 @@ export default function TargetsPage() {
     ratingThresholds: d.ratingThresholds,
     statusThresholds: d.statusThresholds,
     lists: d.lists,
-    ...(hasStoryPoints ? { storyPointDefaults: d.storyPointDefaults, turnaroundDays: d.turnaroundDays } : {}),
+    ...(hasStoryPoints
+      ? { storyPointDefaults: d.storyPointDefaults, turnaroundDays: d.turnaroundDays, platformOwners: d.platformOwners }
+      : {}),
   });
   const savedPatch = useMemo(() => JSON.stringify(toPatch(toDraft(saved))), [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraft] = useState<Draft>(() => toDraft(saved));
@@ -335,6 +339,64 @@ export default function TargetsPage() {
                 </tbody>
               </table>
             </div>
+          </Card>
+        )}
+
+        {hasStoryPoints && (
+          <Card className="overflow-hidden">
+            <CardHeader
+              title="Platform owners"
+              subtitle="Platform uptime is read from Web Insights (Portal Activity → Connections) into the Platform Health Log, one row per platform per month. The owner chosen here is credited with that platform's uptime. Changing the owner on a row by hand keeps it."
+            />
+            {(() => {
+              const platforms = [
+                ...new Set([
+                  ...(state.records.platformHealth ?? []).filter((r) => r.source === "sync").map((r) => String(r.platform ?? "")),
+                  ...Object.keys(cfg.platformOwners),
+                ]),
+              ]
+                .filter(Boolean)
+                .sort();
+              if (!platforms.length) {
+                return (
+                  <CardBody>
+                    <p className="text-sm text-muted">
+                      Platforms appear here once Web Insights is connected and its first uptime reading is in (within one sync).
+                    </p>
+                  </CardBody>
+                );
+              }
+              return (
+                <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {platforms.map((p) => (
+                    <label key={p} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+                      <span className="truncate text-muted" title={p}>
+                        {p}
+                      </span>
+                      <Select
+                        aria-label={`${p} owner`}
+                        disabled={!canEdit}
+                        value={cfg.platformOwners[p] ?? ""}
+                        onChange={(e) => {
+                          const next = { ...cfg.platformOwners };
+                          if (e.target.value) next[p] = e.target.value;
+                          else delete next[p];
+                          patch({ platformOwners: next });
+                        }}
+                        className="h-8 w-48 shrink-0"
+                      >
+                        <option value="">No owner</option>
+                        {state.roster.map((m) => (
+                          <option key={m.id} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ))}
+                </div>
+              );
+            })()}
           </Card>
         )}
 

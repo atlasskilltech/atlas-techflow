@@ -1,11 +1,13 @@
 import type { NextRequest } from "next/server";
 import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
-import { SOURCE_IDS, isRunning, resolveSources, runSync, syncEnabled, syncIntervalMin, syncSince } from "@/lib/sync/engine";
+import { CONNECTION_IDS, SOURCE_IDS, isRunning, resolveSources, runSync, syncEnabled, syncIntervalMin, syncSince } from "@/lib/sync/engine";
 import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { addAlias, deleteAlias, listAliases, listTeam, loadStates, resetStates } from "@/lib/sync/store";
 import { cleanBaseUrl, deleteConnection, loadConnections, saveConnection, viewOf } from "@/lib/sync/connections";
 import { fetchFeed } from "@/lib/sync/sources/portal-api";
-import { listOwnerRepos } from "@/lib/sync/sources/github";
+import { canReadActions, listOwnerRepos } from "@/lib/sync/sources/github";
+import { fetchWebInsightAssets, WEBINSIGHT } from "@/lib/sync/uptime-store";
+import { isProductionSite, platformForSite } from "@/lib/sync/uptime";
 import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
@@ -39,7 +41,7 @@ export async function GET() {
         };
       }),
       // Keys are never sent back — only whether one is saved.
-      connections: isAdmin(me.role) ? SOURCE_IDS.map((id) => viewOf(conns.get(id), id)) : [],
+      connections: isAdmin(me.role) ? CONNECTION_IDS.map((id) => viewOf(conns.get(id), id)) : [],
       team: await listTeam(),
       aliases: await listAliases(),
     });
@@ -95,7 +97,7 @@ export async function POST(req: NextRequest) {
 
       case "connection.save": {
         if (!isAdmin(me.role)) return adminOnly();
-        if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
+        if (!CONNECTION_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
         let baseUrl = String(body.baseUrl ?? "").trim();
         if (source !== "github") {
           const clean = cleanBaseUrl(baseUrl);
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest) {
 
       case "connection.test": {
         if (!isAdmin(me.role)) return adminOnly();
-        if (!SOURCE_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
+        if (!CONNECTION_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
         const saved = (await loadConnections()).get(source);
         const key = String(body.key ?? "").trim() || saved?.secret || "";
         if (!key) return json({ ok: false, message: "Enter the API key first." });
@@ -118,10 +120,15 @@ export async function POST(req: NextRequest) {
           const org = String(body.baseUrl ?? "").trim() || saved?.baseUrl || "atlasskilltech";
           try {
             const found = await listOwnerRepos(key, org, 1);
+            if (!found.length) {
+              return json({ ok: false, message: `The token works but sees no repos under ${org}. Check the token's resource owner and repository access.` });
+            }
+            const repos = `${found.length}${found.length >= 100 ? "+" : ""} repos readable under ${org}`;
+            const actions = await canReadActions(key, org, found);
             return json(
-              found.length
-                ? { ok: true, message: `GitHub token works — ${found.length}${found.length >= 100 ? "+" : ""} repos readable under ${org}.` }
-                : { ok: false, message: `The token works but sees no repos under ${org}. Check the token's resource owner and repository access.` },
+              actions && !actions.ok
+                ? { ok: false, message: `GitHub token works (${repos}), but it can't read Actions on ${actions.repo}, so releases (Promote to Production / deploy runs) won't be counted. Give the token read access to Actions.` }
+                : { ok: true, message: `GitHub token works — ${repos}, Actions readable (releases are counted).` },
             );
           } catch (e) {
             return json({ ok: false, message: e instanceof Error ? e.message : "GitHub could not be reached." });
@@ -129,6 +136,20 @@ export async function POST(req: NextRequest) {
         }
         const baseUrl = cleanBaseUrl(body.baseUrl ?? saved?.baseUrl ?? "");
         if (!baseUrl) return json({ ok: false, message: "Enter the portal's API address first." });
+        if (source === WEBINSIGHT) {
+          try {
+            const sites = await fetchWebInsightAssets(baseUrl, key);
+            const live = sites.filter(isProductionSite);
+            const platforms = [...new Set(live.map(platformForSite))];
+            return json(
+              live.length
+                ? { ok: true, message: `Connected — ${live.length} production site${live.length === 1 ? "" : "s"} monitored (${platforms.join(", ")}). Uptime is recorded from the next sync.` }
+                : { ok: false, message: `Connected, but none of the ${sites.length} site(s) is a monitored production site. In Web Insights → Backend & Server, add the portals' live domains and turn monitoring on.` },
+            );
+          } catch (err) {
+            return json({ ok: false, message: err instanceof Error ? err.message : String(err) });
+          }
+        }
         try {
           const r = await fetchFeed(source, baseUrl, key, null, syncSince(), 1);
           return json({ ok: true, message: `Connected. ${r.items.length ? "Tickets are readable." : "No tickets yet, but the connection works."}` });

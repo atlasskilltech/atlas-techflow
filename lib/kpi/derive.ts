@@ -158,6 +158,8 @@ export function bugWithinSla(rec: LogRecord, slaHours: Record<string, number>, n
 
 export function platformAllOk(rec: LogRecord): Flag {
   if (!toDate(rec.month)) return null;
+  // An uptime-only row (filled from Web Insights) has no checks yet: no data, not a fail.
+  if (!str(rec.backupsVerified) && !str(rec.patchesOnTime) && num(rec.cloudCost) === null) return null;
   const cost = num(rec.cloudCost);
   const budget = num(rec.budget);
   const costOk = cost === null || budget === null ? true : cost <= budget;

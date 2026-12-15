@@ -94,6 +94,24 @@ export async function listOwnerRepos(key: string, owner: string, maxPages = 5): 
   return out;
 }
 
+/**
+ * Whether `key` can read GitHub Actions (workflow runs), needed for releases.
+ * Tries the UAT repos first. Null when there is no repo to try.
+ */
+export async function canReadActions(key: string, owner: string, repos: string[]): Promise<{ ok: boolean; repo: string } | null> {
+  const order = [...repos.filter((r) => /^uat-/i.test(r)), ...repos.filter((r) => !/^uat-/i.test(r))].slice(0, 3);
+  for (const repo of order) {
+    try {
+      await ghWith(key, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows?per_page=1`);
+      return { ok: true, repo };
+    } catch (e) {
+      if (e instanceof GhError && (e.status === 403 || e.status === 404)) return { ok: false, repo };
+      throw e;
+    }
+  }
+  return null;
+}
+
 interface GhRepo {
   name: string;
   archived?: boolean;
@@ -116,7 +134,7 @@ interface GhPull {
   closed_at: string | null;
   user: { login?: string } | null;
 }
-interface GhWorkflow {
+export interface GhWorkflow {
   id: number;
   name: string;
   path: string;
@@ -155,6 +173,34 @@ export function isPromoteWorkflow(w: Pick<GhWorkflow, "name" | "path">): boolean
     }
   }
   return /promot/i.test(text) && /prod/i.test(text);
+}
+
+/**
+ * Repos that are LIVE from their staging branch (no Promote to Production step):
+ * every successful deploy on a push is a release. SYNC_DIRECT_DEPLOY_REPOS (comma
+ * list) adds more.
+ */
+export const DIRECT_DEPLOY_REPOS = ["uat-hr", "uat-international", "uat-webinsight"];
+
+export function isDirectDeployRepo(repo: string): boolean {
+  const extra = (process.env.SYNC_DIRECT_DEPLOY_REPOS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const r = repo.trim().toLowerCase();
+  return DIRECT_DEPLOY_REPOS.includes(r) || extra.includes(r);
+}
+
+/**
+ * The workflows whose successful runs are releases: the Promote to Production
+ * workflow; or, in a repo that goes live straight from staging, its deploy workflow
+ * (runs started by a push only).
+ */
+export function releaseWorkflows(repo: string, flows: GhWorkflow[]): { wf: GhWorkflow; mode: "promote" | "deploy" }[] {
+  const promote = flows.filter(isPromoteWorkflow);
+  if (promote.length) return promote.map((wf) => ({ wf, mode: "promote" as const }));
+  if (!isDirectDeployRepo(repo)) return [];
+  return flows.filter((w) => /deploy/i.test(`${w.name} ${w.path}`)).map((wf) => ({ wf, mode: "deploy" as const }));
 }
 
 /** Pull request numbers named in commit messages ("Merge pull request #12", "Title (#12)"). */
@@ -257,18 +303,18 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
 
   /**
    * Production releases: every SUCCESSFUL run of the repo's "Promote to Production"
-   * workflow. Credited to whoever ran it; the commits it shipped (since the previous
+   * workflow (or, in a repo live from staging, of its deploy workflow). Credited to whoever ran it; the commits it shipped (since the previous
    * successful run) name the developers. Runs are re-read from the start date each
    * time (there are few) so the previous run is always known.
    */
   const readReleases = async (repo: string): Promise<void> => {
     const flows = await gh<{ workflows: GhWorkflow[] }>(`/repos/${org()}/${repo}/actions/workflows?per_page=100`);
-    for (const wf of (flows.workflows ?? []).filter(isPromoteWorkflow)) {
+    for (const { wf, mode } of releaseWorkflows(repo, flows.workflows ?? [])) {
       const runs: GhRun[] = [];
       const created = encodeURIComponent(`>=${since.toISOString().slice(0, 10)}`);
       for (let page = 1; page <= MAX_PAGES; page++) {
         const batch = await gh<{ workflow_runs: GhRun[] }>(
-          `/repos/${org()}/${repo}/actions/workflows/${wf.id}/runs?status=success&created=${created}&per_page=100&page=${page}`,
+          `/repos/${org()}/${repo}/actions/workflows/${wf.id}/runs?status=success${mode === "deploy" ? "&event=push" : ""}&created=${created}&per_page=100&page=${page}`,
         );
         const got = batch.workflow_runs ?? [];
         runs.push(...got.filter((r) => r.conclusion === "success"));
@@ -295,7 +341,7 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
           kind: "release",
           externalId: `${repo}@run${run.id}`,
           ref: `${repo} #${run.run_number}`,
-          title: `Promoted to production${commits.length ? ` · ${commits.length} commit${commits.length === 1 ? "" : "s"}` : ""}${prs.length ? ` · PR ${prs.map((n) => `#${n}`).join(", ")}` : ""}`.slice(0, 300),
+          title: `${mode === "deploy" ? "Deployed live from staging" : "Promoted to production"}${commits.length ? ` · ${commits.length} commit${commits.length === 1 ? "" : "s"}` : ""}${prs.length ? ` · PR ${prs.map((n) => `#${n}`).join(", ")}` : ""}`.slice(0, 300),
           itemType: "release",
           category: repo,
           status: "deployed",

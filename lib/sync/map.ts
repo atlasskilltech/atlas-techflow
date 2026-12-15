@@ -329,6 +329,7 @@ export const REPO_PLATFORMS: Record<string, string> = {
   "uat-dashboard": "ATLAS Dashboard",
   "uat-admissions": "Admissions portal",
   "uat-learnx": "Academics / LMS platform",
+  "uat-webinsight": "Web Insights",
 };
 
 export function platformForRepo(repo: string): string {

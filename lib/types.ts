@@ -249,6 +249,8 @@ export interface ConfigState {
   storyPointDefaults?: Record<string, number>;
   /** Days from "Date created" to a work item's committed date, by work type. Absent = the team type's defaults. */
   turnaroundDays?: Record<string, number>;
+  /** Who owns each platform (roster name), for the uptime rows filled from Web Insights. */
+  platformOwners?: Record<string, string>;
   /** One-time list additions already applied to this team (see store.prepareWorkspace). */
   seeds?: string[];
 }

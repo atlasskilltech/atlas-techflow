@@ -29,6 +29,7 @@ import {
 } from "./store";
 import { withKnownAliases } from "./map";
 import { runAutoFill } from "./autofill-store";
+import { runUptime, WEBINSIGHT, type UptimeReport } from "./uptime-store";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
 
@@ -60,6 +61,9 @@ export const PORTALS: { id: string; label: string; db: () => SyncSource }[] = [
 ];
 
 export const SOURCE_IDS = [...PORTALS.map((p) => p.id), "github"];
+
+/** Everything on Portal Activity → Connections: the sync sources, plus Web Insights (uptime). */
+export const CONNECTION_IDS = [...SOURCE_IDS, WEBINSIGHT];
 
 /**
  * Every source, in run order. A portal with a saved connection (API address +
@@ -103,6 +107,8 @@ export interface RunReport {
   fullResync?: FullResyncReason;
   /** Entries whose story points, committed date or post-release defects were filled. */
   autoFilled?: number;
+  /** Platform uptime read from Web Insights. */
+  uptime?: UptimeReport;
   sources: SourceRunReport[];
 }
 
@@ -187,6 +193,14 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
           console.error(`[sync:${src.id}]`, err);
           await saveState(stateKey, { error: row.error, count: row.items }).catch(() => undefined);
         }
+      }
+
+      // Platform uptime from Web Insights' site monitor (Platform Health Log).
+      try {
+        report.uptime = await runUptime();
+      } catch (err) {
+        report.uptime = { status: "error", sites: 0, records: 0, error: err instanceof Error ? err.message : String(err) };
+        console.error("[sync:uptime]", err);
       }
 
       // Story points, committed dates and post-release defects, for synced and typed entries alike.

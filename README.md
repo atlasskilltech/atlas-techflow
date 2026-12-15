@@ -197,8 +197,21 @@ Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Develop
   production repo) becomes a **Release Log** row: released by whoever ran it, developers =
   team members whose commits it shipped (since the previous promotion), platform = the portal
   the repo serves (`uat-crm` → CRM, `uat-hr` → HRMS, … see `REPO_PLATFORMS` in
-  `lib/sync/map.ts`). `SYNC_RELEASE_WORKFLOW` (a regex) overrides which workflow counts. The
-  GitHub token needs read access to Actions. Type and outcome are only filled while blank.
+  `lib/sync/map.ts`). `SYNC_RELEASE_WORKFLOW` (a regex) overrides which workflow counts.
+  Repos that are **live straight from `staging`** (`uat-hr`, `uat-international`,
+  `uat-webinsight`; add more with `SYNC_DIRECT_DEPLOY_REPOS`) have no promotion step, so each
+  successful run of their deploy workflow started by a push is a release. The GitHub token
+  needs read access to **Actions**; the Connections **Test** button checks it. Type and outcome
+  are only filled while blank.
+- **Platform uptime from Web Insights.** Connect **Web Insights (uptime)** on Portal Activity →
+  Connections with its Agent API address (`https://<host>/api/agent-api`) and a key with the
+  `operations.read` scope. Web Insights only keeps each site's current state, so every sync
+  TechTrack reads it and adds the time since its last look to the state it saw then
+  (`uptime_techtrack`, one row per site per month; degraded counts as up). Each month every
+  platform gets a **Platform Health Log** row with uptime, unplanned incidents and downtime
+  minutes, credited to the owner set in **KPI Targets & Settings → Platform owners**. Only
+  monitored production sites count (not UAT / staging). Backups, patches and cost stay typed
+  by hand. A row with none of them is "no data" for compliance, not a fail.
 
 **Settings**
 
