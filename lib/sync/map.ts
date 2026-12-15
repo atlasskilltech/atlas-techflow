@@ -382,6 +382,7 @@ export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRe
 export const KNOWN_ALIASES: { alias: string; member: string }[] = [
   { alias: "MerajAhemad", member: "Meraj Syed" },
   { alias: "MujtabaMK", member: "Mujtaba Khan" },
+  { alias: "MujtabaISDI", member: "Mujtaba Khan" },
 ];
 
 export function withKnownAliases(aliases: AliasMap, team: TeamPerson[]): AliasMap {
