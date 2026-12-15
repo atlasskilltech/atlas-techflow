@@ -76,3 +76,18 @@ describe("confirmed links", () => {
     expect(saved.get("*|merajahemad")).toBeUndefined();
   });
 });
+
+describe("Reported by department/portal", () => {
+  it("is the requester's department, else the portal; old synced rows show their portal; a typed value stays", async () => {
+    const { reportedByFor, withReportedBy, mergeRecord } = await import("./map");
+    expect(reportedByFor({ requesterDept: "Admissions", source: "dashboard" })).toBe("Admissions");
+    expect(reportedByFor({ requesterDept: null, source: "career" })).toBe("Career Service");
+    expect((withReportedBy("bugs", { source: "sync", syncPortal: "ATLAS Dashboard" }) as Record<string, unknown>).reportedBy).toBe("ATLAS Dashboard");
+    expect(withReportedBy("bugs", { source: "sync", syncPortal: "CRM", reportedBy: "Finance" }).reportedBy).toBe("Finance");
+    expect((withReportedBy("bugs", { source: "manual", platform: "CRM" }) as Record<string, unknown>).reportedBy).toBeUndefined();
+    expect((withReportedBy("workItems", { source: "sync", syncPortal: "CRM" }) as Record<string, unknown>).reportedBy).toBeUndefined();
+    const fresh = { id: "r", source: "sync", reportedBy: "CRM" } as never;
+    expect(mergeRecord({ reportedBy: "Finance" }, fresh).reportedBy).toBe("Finance");
+    expect(mergeRecord({ reportedBy: "" }, fresh).reportedBy).toBe("CRM");
+  });
+});

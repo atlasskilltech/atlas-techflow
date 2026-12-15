@@ -5,6 +5,7 @@
  * one roster member, one review, a config patch) so several people can work
  * in the same workspace at once without overwriting each other's changes.
  */
+import { withReportedBy } from "@/lib/sync/map";
 import type { RowDataPacket } from "mysql2";
 import type {
   ConfigState,
@@ -46,7 +47,7 @@ export async function loadWorkspace(workspaceId: string): Promise<WorkspaceState
   for (const row of recordRows) {
     const logKey = String(row.log_key);
     const fields = parseJson<Record<string, unknown>>(row.data, {});
-    const rec = { id: String(row.record_id), source: row.source, ...fields } as LogRecord;
+    const rec = withReportedBy(logKey, { id: String(row.record_id), source: row.source, ...fields }) as LogRecord;
     (records[logKey] ??= []).push(rec);
   }
 
@@ -190,7 +191,7 @@ export async function listLogRecords(workspaceId: string, logKey: string): Promi
     "SELECT record_id, source, data FROM records_techtrack WHERE workspace_id = ? AND log_key = ?",
     [workspaceId, logKey],
   );
-  return rows.map((r) => ({ id: String(r.record_id), source: r.source, ...parseJson<Record<string, unknown>>(r.data, {}) }) as LogRecord);
+  return rows.map((r) => withReportedBy(logKey, { id: String(r.record_id), source: r.source, ...parseJson<Record<string, unknown>>(r.data, {}) }) as LogRecord);
 }
 
 /** Replace one record's fields (the caller merges the patch first). */

@@ -348,6 +348,7 @@ export function recordFor(item: SyncItem, owner: string): { logKey: "bugs" | "wo
         severity: severityFor(item.priority),
         resolvedAt: done ? istDateTime(item.resolvedAt ?? item.updatedAt) : null,
         reopened,
+        reportedBy: reportedByFor(item),
       },
     };
   }
@@ -363,12 +364,26 @@ export function recordFor(item: SyncItem, owner: string): { logKey: "bugs" | "wo
   return { logKey, record };
 }
 
+/** Who reported a synced bug: the requester's department, else the portal it came from. */
+export function reportedByFor(item: Pick<SyncItem, "requesterDept" | "source">): string {
+  return String(item.requesterDept ?? "").trim() || sourceLabel(item.source);
+}
+
+/** A synced bug saved before "Reported by" was filled shows its portal there. */
+export function withReportedBy<T extends Record<string, unknown>>(logKey: string, rec: T): T {
+  if (logKey !== "bugs" || rec.source !== "sync" || String(rec.reportedBy ?? "").trim()) return rec;
+  const portal = String(rec.syncPortal ?? rec.platform ?? "").trim();
+  return portal ? { ...rec, reportedBy: portal } : rec;
+}
+
 /** Merge a fresh sync record over what's stored: sync fields win, hand-entered fields stay. */
 export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRecord): LogRecord {
   if (!stored) return fresh;
   const out: Record<string, unknown> = { ...stored };
   for (const k of SYNC_OWNED_FIELDS) out[k] = fresh[k] ?? null;
   if (fresh.stakeholderRating != null) out.stakeholderRating = fresh.stakeholderRating;
+  // filled by the sync only while blank — a department entered by hand stays
+  if (fresh.reportedBy && !String(stored.reportedBy ?? "").trim()) out.reportedBy = fresh.reportedBy;
   out.id = fresh.id;
   out.source = "sync";
   return out as LogRecord;

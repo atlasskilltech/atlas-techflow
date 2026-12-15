@@ -20,8 +20,8 @@ describe("Other in a dropdown", () => {
     expect(mergeChoices(["A", "B"], ["b", "C"], ["D", "a"])).toEqual(["A", "B", "C", "D"]);
   });
 
-  it("is offered on Platform and Work type", () => {
+  it("is offered on Platform, Work type and Reported by department/portal", () => {
     const fields = internalConfig.logs.flatMap((l) => l.fields).filter((f) => f.allowOther);
-    expect(new Set(fields.map((f) => f.key))).toEqual(new Set(["platform", "workType"]));
+    expect(new Set(fields.map((f) => f.key))).toEqual(new Set(["platform", "workType", "reportedBy"]));
   });
 });
