@@ -91,3 +91,10 @@ describe("repo names", () => {
     expect(repoFullName("not a repo")).toBeNull();
   });
 });
+
+describe("merge of a Claude branch", () => {
+  it("counts as Claude's work", () => {
+    expect(isClaudeCommit({ message: "Merge pull request #6 from atlasskilltech/claude/adoring-bell-ji55cs\n\nUI refresh", authorName: "prasun", branch: "main" })).toBe(true);
+    expect(isClaudeCommit({ message: "Merge pull request #7 from atlasskilltech/feature/login", authorName: "prasun", branch: "main" })).toBe(false);
+  });
+});

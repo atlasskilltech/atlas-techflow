@@ -178,6 +178,7 @@ CREATE TABLE IF NOT EXISTS user_options_techtrack (
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, workspace_id, list_key, value)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+;
 
 -- Claude Projects: accounts that work is read from, the projects, their activity, and Claude Code usage.
 CREATE TABLE IF NOT EXISTS claude_accounts_techtrack (
