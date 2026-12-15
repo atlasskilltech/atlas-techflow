@@ -2,8 +2,9 @@
  * Derived (auto) columns and red-row rules, mirroring the workbook formulas.
  * These are the single source of truth for both the KPI engine and the log UI.
  */
-import type { LogRecord } from "@/lib/types";
+import type { ConfigState, LogRecord, WorkspaceConfig } from "@/lib/types";
 import { hoursBetween, round, toDate } from "@/lib/utils";
+import { splitMulti } from "@/lib/log/multi";
 
 export type Flag = 1 | 0 | null;
 
@@ -93,6 +94,30 @@ export function workItemHours(rec: LogRecord): number | null {
   return round(hoursBetween(a, b), 1);
 }
 
+/** The team's story-point defaults: as saved in settings, else the team type's built-in ones. */
+export function storyPointDefaults(
+  cfg: Pick<WorkspaceConfig, "defaultStoryPoints">,
+  config: Pick<ConfigState, "storyPointDefaults"> | undefined,
+): Record<string, number> | undefined {
+  return config?.storyPointDefaults ?? cfg.defaultStoryPoints;
+}
+
+/**
+ * Story points a work item counts for: the number typed on it, else the default
+ * for its work type (the largest when it has several), else null.
+ */
+export function effectiveStoryPoints(rec: LogRecord, defaults: Record<string, number> | undefined): number | null {
+  const typed = num(rec.storyPoints);
+  if (typed !== null) return typed;
+  if (!defaults) return null;
+  let best: number | null = null;
+  for (const t of splitMulti(rec.workType)) {
+    const v = defaults[t];
+    if (typeof v === "number" && Number.isFinite(v) && (best === null || v > best)) best = v;
+  }
+  return best;
+}
+
 /* ------------------------------- Release Log ----------------------------- */
 
 export function releaseSuccess(rec: LogRecord): Flag {
@@ -138,6 +163,7 @@ export interface DeriveEnv {
   slaHours: Record<string, number>;
   now: Date;
   today: Date;
+  storyPointDefaults?: Record<string, number>;
 }
 
 /** Compute all derived (auto) fields for a record in a given log. */
@@ -156,7 +182,11 @@ export function deriveFields(logKey: string, rec: LogRecord, env: DeriveEnv): Re
       };
     }
     case "workItems":
-      return { timeTaken: workItemHours(rec), onTime: workItemOnTime(rec, env.today) };
+      return {
+        timeTaken: workItemHours(rec),
+        onTime: workItemOnTime(rec, env.today),
+        pointsCounted: effectiveStoryPoints(rec, env.storyPointDefaults),
+      };
     case "releases":
       return { success: releaseSuccess(rec) };
     case "bugs":

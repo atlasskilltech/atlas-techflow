@@ -156,6 +156,8 @@ export interface KpiContext {
   /** wall-clock "now" (datetime) used for open-item SLA checks. */
   now: Date;
   slaHours: Record<string, number>;
+  /** Story points counted for a work item left blank, by work type (see effectiveStoryPoints). */
+  storyPointDefaults?: Record<string, number>;
 }
 
 export interface KpiDef {
@@ -207,6 +209,8 @@ export interface WorkspaceConfig {
   slaLabel: string; // "Ticket priority" | "Bug severity"
   defaultLists: Record<string, string[]>;
   defaultSlaHours: Record<string, number>;
+  /** Story points counted for a work item left blank, by work type. Absent = no defaults. */
+  defaultStoryPoints?: Record<string, number>;
   /** which logs feed the "projects" (source-aware) views. */
   projectLogKey: string;
   rosterHasShift: boolean;
@@ -239,6 +243,8 @@ export interface ConfigState {
   ratingThresholds: RatingThresholds;
   statusThresholds: StatusThresholds;
   lists: Record<string, string[]>;
+  /** Story points counted for a blank work item, by work type. Absent = the team type's defaults. */
+  storyPointDefaults?: Record<string, number>;
   /** One-time list additions already applied to this team (see store.prepareWorkspace). */
   seeds?: string[];
 }

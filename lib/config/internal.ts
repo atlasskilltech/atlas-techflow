@@ -1,6 +1,6 @@
 import type { KpiContext, KpiDef, LogDef, WorkspaceConfig } from "@/lib/types";
-import { average, count, flagRatio, inPeriod, ownedBy, share, sum } from "@/lib/kpi/calc";
-import { bugWithinSla, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
+import { average, count, flagRatio, inPeriod, ownedBy, share } from "@/lib/kpi/calc";
+import { bugWithinSla, effectiveStoryPoints, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
 import { toDate } from "@/lib/utils";
 
 function onOrBefore(value: unknown, limit: Date): boolean {
@@ -30,9 +30,16 @@ const kpis: KpiDef[] = [
     area: "Delivery",
     unit: "count",
     isCount: true,
-    measure: "Story points of work items completed in the period.",
-    actual: (c) =>
-      sum(workItems(c), "storyPoints", (r) => inPeriod(r.completedDate, c.start, c.end) && ownedBy(r, "assignedTo", c.member)),
+    measure:
+      "Story points of work items completed in the period. A work item with no story points counts the default for its work type (KPI Targets & Settings).",
+    actual: (c) => {
+      let total = 0;
+      for (const r of workItems(c)) {
+        if (!inPeriod(r.completedDate, c.start, c.end) || !ownedBy(r, "assignedTo", c.member)) continue;
+        total += effectiveStoryPoints(r, c.storyPointDefaults) ?? 0;
+      }
+      return total;
+    },
   },
   {
     id: "in_ontime",
@@ -237,6 +244,7 @@ const logs: LogDef[] = [
     derived: [
       { key: "timeTaken", label: "Time taken", render: "hours" },
       { key: "onTime", label: "On time", render: "flag" },
+      { key: "pointsCounted", label: "Points counted", render: "number" },
     ],
     statusFlow: {
       field: "status",
@@ -255,7 +263,7 @@ const logs: LogDef[] = [
     sheet: "Release Log",
     singular: "release",
     dateKey: "releaseDate",
-    hasSource: false,
+    hasSource: true,
     fields: [
       { key: "releaseDate", label: "Release date", type: "date", required: true },
       { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true },
@@ -354,6 +362,18 @@ export const internalConfig: WorkspaceConfig = {
     "P2 - High": 24,
     "P3 - Medium": 72,
     "P4 - Low": 168,
+  },
+  // Counted for a work item with no story points typed (editable in KPI Targets & Settings).
+  defaultStoryPoints: {
+    Feature: 5,
+    Enhancement: 3,
+    "Bug fix": 2,
+    "UI / UX design": 3,
+    "Integration / API": 5,
+    "Infrastructure / DevOps": 3,
+    "Code / architecture review": 2,
+    "Research / spike": 2,
+    Support: 1,
   },
   defaultLists: {
     workStatus: ["To do", "In progress", "On hold", "In review", "Done"],
