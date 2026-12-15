@@ -27,7 +27,15 @@ function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], 
   return [];
 }
 
-function initialForm(log: LogDef, record?: LogRecord, lockedOwner?: string): Record<string, string> {
+function initialForm(
+  log: LogDef,
+  record?: LogRecord,
+  lockedOwner?: string,
+  me?: string,
+  roster: Member[] = [],
+): Record<string, string> {
+  // only the entry's owner field (the first team-member field) is locked to an employee
+  const ownerKey = log.fields.find((f) => f.listKey === "members")?.key;
   const out: Record<string, string> = {};
   for (const f of log.fields) {
     const v = record?.[f.key];
@@ -41,13 +49,17 @@ function initialForm(log: LogDef, record?: LogRecord, lockedOwner?: string): Rec
       out[f.key] = String(v);
     }
     // an employee's own entry: the owner is them (a shared entry keeps everyone on it)
-    if (lockedOwner && f.listKey === "members" && !hasValue(out[f.key], lockedOwner)) out[f.key] = lockedOwner;
+    if (lockedOwner && f.key === ownerKey && !hasValue(out[f.key], lockedOwner)) out[f.key] = lockedOwner;
   }
   if (!record) {
     // New entry: today's date and the starting status are filled in for you.
     const dateField = log.fields.find((f) => f.key === log.dateKey);
     if (dateField?.type === "date" && !out[dateField.key]) out[dateField.key] = toDateInput(new Date());
     if (log.statusFlow && !out[log.statusFlow.field]) out[log.statusFlow.field] = log.statusFlow.initial;
+    // "Released by" etc. start with the person adding the entry, when they're on the team
+    for (const f of log.fields) {
+      if (f.defaultToMe && !out[f.key] && me && roster.some((m) => m.name === me)) out[f.key] = me;
+    }
   }
   return out;
 }
@@ -77,14 +89,15 @@ export function LogEntryForm({
   /** who is saving: recorded against each status change. */
   actor?: string;
 }) {
-  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner));
+  const ownerKey = log.fields.find((f) => f.listKey === "members")?.key;
+  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner, actor, roster));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // re-init when the record identity changes
   const key = record?.id ?? "new";
   const [formKey, setFormKey] = useState(key);
   if (formKey !== key) {
     setFormKey(key);
-    setForm(initialForm(log, record, lockedOwner));
+    setForm(initialForm(log, record, lockedOwner, actor, roster));
     setErrors({});
   }
 
@@ -196,7 +209,7 @@ export function LogEntryForm({
                 : hrDir?.source === "hr"
                   ? "No one found in this department in HRMS."
                   : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
-              : lockedOwner && f.listKey === "members"
+              : lockedOwner && f.key === ownerKey
                 ? record
                   ? "Only a manager can change who this is assigned to."
                   : f.multiple
@@ -230,13 +243,13 @@ export function LogEntryForm({
                     values={splitMulti(form[f.key])}
                     onChangeMulti={(vs) =>
                       // an employee is always on their own entry
-                      set(f.key, joinMulti(lockedOwner && f.listKey === "members" ? [lockedOwner, ...vs.filter((v) => v !== lockedOwner)] : vs))
+                      set(f.key, joinMulti(lockedOwner && f.key === ownerKey ? [lockedOwner, ...vs.filter((v) => v !== lockedOwner)] : vs))
                     }
                     options={opts}
                     manage={manageFor(f, base)}
                     searchThreshold={f.allowOther ? 0 : undefined}
                     placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
-                    disabled={(!!lockedOwner && f.listKey === "members" && (!!record || !f.multiple)) || (f.hrSource === "people" && opts.length === 0)}
+                    disabled={(!!lockedOwner && f.key === ownerKey && (!!record || !f.multiple)) || (f.hrSource === "people" && opts.length === 0)}
                   />
                 ) : f.type === "rating" ? (
                   <Combobox
