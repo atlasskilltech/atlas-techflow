@@ -159,9 +159,22 @@ export interface KpiDef {
   isCount?: boolean;
   /** Custom team types: the target the admin set in the builder. */
   defaultTarget?: number;
+  /**
+   * Which log entries feed this KPI, for the KPI guide on KPI Targets & Settings:
+   * the log, the date field that places an entry in a period, the field that
+   * credits it to a person, and the other fields it reads. Display only.
+   */
+  source?: KpiSource;
   /** compute the raw actual value, or null when there is no data. */
   actual: (ctx: KpiContext) => number | null;
   /** classify a log record as a "red row" for this KPI's log (optional). */
+}
+
+export interface KpiSource {
+  log: string;
+  date: string;
+  credit: string;
+  uses?: string[];
 }
 
 export interface AreaDef {
