@@ -16,6 +16,9 @@ import {
   aliasKey,
   creditsFor,
   outsideCredits,
+  learnedLogins,
+  matchPerson,
+  OUTSIDE_PREFIX,
   itemKeyFor,
   mergeRecord,
   primaryCredit,
@@ -213,6 +216,14 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
   for (const it of items) latest.set(itemKeyFor(it), it);
   const list = [...latest.values()];
 
+  // A commit names both a login and an e-mail: remember the login as the
+  // member's, so their pull requests (login only) are credited to them too.
+  const learned = learnedLogins(list, team, aliases);
+  for (const [login, email] of learned) {
+    aliases.set(aliasKey("github", login), email);
+    await addAlias("github", login, email).catch((err) => console.error("[sync] alias", err));
+  }
+
   const keys = list.map(itemKeyFor);
   await pool.query("DELETE FROM activity_techtrack WHERE item_key IN (?)", [keys]);
 
@@ -324,8 +335,9 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
   await ensureSchema();
   const params: unknown[] = [SYNC_WORKSPACE, opts.from, opts.to, opts.from, opts.to];
   let where = "workspace_id = ? AND ((event_at BETWEEN ? AND ?) OR (acted_at BETWEEN ? AND ?))";
+  // A member's own rows plus GitHub-handle rows, which may turn out to be theirs once merged.
   if (opts.memberEmail) {
-    where += " AND member_email = ?";
+    where += " AND (member_email = ? OR member_email LIKE 'github:%')";
     params.push(opts.memberEmail.toLowerCase());
   }
   params.push(Math.min(opts.limit ?? 5000, 20000));
@@ -336,7 +348,7 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
       ORDER BY COALESCE(acted_at, event_at) DESC LIMIT ?`,
     params,
   );
-  return rows.map((r) => ({
+  const list: ActivityRow[] = rows.map((r) => ({
     id: String(r.activity_id),
     itemKey: String(r.item_key),
     source: String(r.source),
@@ -356,6 +368,40 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
     actedAt: iso(r.acted_at),
     resolvedAt: iso(r.resolved_at),
   }));
+  const [team, aliases] = await Promise.all([listTeam(), listAliases()]);
+  const merged = mergeOutsideRows(list, team, aliasMap(aliases));
+  const want = opts.memberEmail?.toLowerCase();
+  return want ? merged.filter((r) => r.memberEmail === want) : merged;
+}
+
+/**
+ * Rows stored under a GitHub handle ("github:prasunpakhira19") that is in fact
+ * a roster member — by an alias, the e-mail, or the member's full name — are
+ * shown as that member: one line per person on Portal Activity. If the member
+ * already has a row for the same item, the two are joined.
+ */
+export function mergeOutsideRows(rows: ActivityRow[], team: TeamPerson[], aliases: AliasMap): ActivityRow[] {
+  const seen = new Map<string, ActivityRow>();
+  const out: ActivityRow[] = [];
+  for (const r of rows) {
+    let row = r;
+    if (r.memberEmail.startsWith(OUTSIDE_PREFIX)) {
+      const handle = r.memberEmail.slice(OUTSIDE_PREFIX.length);
+      const m =
+        matchPerson({ login: handle, name: r.memberName, role: "author" }, r.source, team, aliases) ??
+        matchPerson({ login: r.memberName, role: "author" }, r.source, team, aliases);
+      if (m) row = { ...r, memberEmail: m.email.toLowerCase(), memberName: m.name };
+    }
+    const key = `${row.itemKey}|${row.memberEmail}`;
+    const prev = seen.get(key);
+    if (prev) {
+      prev.roles = [...new Set([...prev.roles, ...row.roles])];
+      continue;
+    }
+    seen.set(key, row);
+    out.push(row);
+  }
+  return out;
 }
 
 /** Short-lived MySQL named lock so only one server process syncs at a time. */
