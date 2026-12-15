@@ -7,7 +7,7 @@ import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
-import { deriveFields, isRedRow } from "@/lib/kpi/derive";
+import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,12 @@ export function LogTable({ logKey }: { logKey: string }) {
   const lockedOwner = !canEdit && myMember ? myMember.name : undefined;
   const showActions = canEdit || canDelete || canAdd;
 
-  const env = { slaHours: state.config.slaHours, now, today: today() };
+  const env = {
+    slaHours: state.config.slaHours,
+    now,
+    today: today(),
+    storyPointDefaults: storyPointDefaults(config, state.config),
+  };
   // Columns: Actions, then Status (second), then the rest in their usual order.
   const statusKey = log.statusFlow?.field;
   const tableFields = log.fields

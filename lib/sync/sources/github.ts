@@ -115,6 +115,15 @@ interface GhPull {
   merged_at: string | null;
   closed_at: string | null;
   user: { login?: string } | null;
+  body?: string | null;
+  base?: { ref?: string; repo?: { default_branch?: string } | null } | null;
+}
+
+/** "Reverts owner/repo#12" (the body GitHub's Revert button writes) → "repo#12". */
+export function revertedRef(body: string | null | undefined, repo: string): string | null {
+  const m = /\bReverts\s+(?:[\w.-]+\/)?([\w.-]+)?#(\d+)/i.exec(String(body ?? ""));
+  if (m) return `${m[1] || repo}#${m[2]}`;
+  return null;
 }
 
 async function repos(): Promise<string[]> {
@@ -176,6 +185,8 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
             itemType: "pull request",
             category: repo,
             status: p.merged_at ? "merged" : p.state === "closed" ? "closed" : "open",
+            toDefaultBranch: Boolean(p.base?.ref && p.base.ref === p.base.repo?.default_branch),
+            revertsRef: revertedRef(p.body, repo),
             createdAt: created,
             resolvedAt: toDateOrNull(p.merged_at) ?? toDateOrNull(p.closed_at),
             url: p.html_url,

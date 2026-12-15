@@ -12,6 +12,7 @@ import type {
   WorkspaceState,
 } from "@/lib/types";
 import { toDate, today as todayFn } from "@/lib/utils";
+import { storyPointDefaults } from "./derive";
 
 export function targetFor(config: ConfigState, kpiId: string, roleGroup: string | null): number {
   const t = config.targets[kpiId];
@@ -62,6 +63,7 @@ export interface Period {
 }
 
 function buildContext(
+  wsConfig: WorkspaceConfig,
   state: WorkspaceState,
   memberName: string | null,
   period: Period,
@@ -75,6 +77,7 @@ function buildContext(
     today: todayFn(),
     now,
     slaHours: state.config.slaHours,
+    storyPointDefaults: storyPointDefaults(wsConfig, state.config),
   };
 }
 
@@ -87,7 +90,7 @@ export function scoreSubject(
   period: Period,
   now: Date,
 ): { cells: CellResult[]; score: number | null; rating: Rating | null; weakestKpiId: string | null } {
-  const ctx = buildContext(state, memberName, period, now);
+  const ctx = buildContext(wsConfig, state, memberName, period, now);
   const { config } = state;
 
   const raw: { kpi: KpiDef; actual: number | null; target: number; weight: number; attain: number | null }[] =

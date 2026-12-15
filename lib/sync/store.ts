@@ -23,6 +23,7 @@ import {
   mergeRecord,
   primaryCredit,
   recordFor,
+  revertedRecordId,
   recordIdFor,
   type AliasMap,
 } from "./map";
@@ -199,10 +200,28 @@ export interface WriteResult {
   records: number;
 }
 
+/** Set a synced release's outcome to "Rolled back" (a no-op if it is not in the Release Log). */
+async function markRolledBack(recordId: string): Promise<void> {
+  const pool = getPool();
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT data FROM records_techtrack WHERE workspace_id = ? AND record_id = ? AND log_key = 'releases'",
+    [SYNC_WORKSPACE, recordId],
+  );
+  if (!rows.length) return;
+  const data = parseJson<Record<string, unknown>>(rows[0].data, {});
+  if (data.outcome === "Rolled back") return;
+  await pool.query("UPDATE records_techtrack SET data = ? WHERE workspace_id = ? AND record_id = ?", [
+    JSON.stringify({ ...data, outcome: "Rolled back" }),
+    SYNC_WORKSPACE,
+    recordId,
+  ]);
+}
+
 /**
  * Write one batch of items. Per item:
  *  - activity rows: one per team member who worked it (replaced each time)
- *  - a TechTrack log record (tickets only), credited to the main person;
+ *  - a TechTrack log record (tickets, and PRs merged into the default branch as
+ *    releases), credited to the main person;
  *    removed again if no team member is on the item any more.
  */
 export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases: AliasMap): Promise<WriteResult> {
@@ -227,7 +246,8 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
   const keys = list.map(itemKeyFor);
   await pool.query("DELETE FROM activity_techtrack WHERE item_key IN (?)", [keys]);
 
-  const recIds = list.filter((i) => i.kind === "ticket").map(recordIdFor);
+  // Tickets and pull requests can be log rows (a PR merged into the default branch is a release).
+  const recIds = list.filter((i) => i.kind !== "commit").map(recordIdFor);
   const stored = new Map<string, Record<string, unknown>>();
   if (recIds.length) {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -266,7 +286,7 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
       ]);
     }
 
-    if (item.kind !== "ticket") continue;
+    if (item.kind === "commit") continue;
     const recId = recordIdFor(item);
     const primary = primaryCredit(credits);
     const built = primary ? recordFor(item, primary.member.name) : null;
@@ -291,6 +311,13 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
       );
     }
     result.records++;
+  }
+
+  // A merged revert marks the release it undoes as rolled back (after the loop, so a
+  // release read in the same batch is already saved).
+  for (const item of list) {
+    const target = revertedRecordId(item);
+    if (target) await markRolledBack(target).catch((err) => console.error("[sync] rollback", err));
   }
 
   if (activityRows.length) {

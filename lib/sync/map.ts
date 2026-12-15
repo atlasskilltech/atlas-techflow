@@ -296,10 +296,50 @@ export const SYNC_OWNED_FIELDS = [
   "syncRef",
   "syncStatus",
   "syncUrl",
+  // Release Log rows made from merged pull requests
+  "releaseDate",
+  "version",
+  "releasedBy",
 ] as const;
 
-/** The TechTrack log record for a ticket, credited to `owner`. Null for non-ticket items. */
-export function recordFor(item: SyncItem, owner: string): { logKey: "bugs" | "workItems"; record: LogRecord } | null {
+/**
+ * Filled by the sync only while blank, so a value typed by hand stays:
+ * the department that reported a bug, and a release's type, developers and
+ * outcome ("Rolled back" is also set by a revert, see store.markRolledBack).
+ */
+const SYNC_FILL_IF_BLANK = ["reportedBy", "releaseType", "developers", "outcome"] as const;
+
+/** Release type given to a merged pull request. */
+export const SYNC_RELEASE_TYPE = "Production release";
+
+/**
+ * A pull request merged into its repository's default branch is a deployment
+ * (the default branch is what CI deploys). A revert is not a release: it marks
+ * the release it undoes as "Rolled back" instead.
+ */
+export function isReleasePr(item: SyncItem): boolean {
+  return (
+    item.source === "github" &&
+    item.kind === "pr" &&
+    item.status === "merged" &&
+    item.toDefaultBranch === true &&
+    !item.revertsRef &&
+    !/^revert\b/i.test(item.title.trim())
+  );
+}
+
+/** A merged revert of a release on the default branch: the release it undoes, as a record id. */
+export function revertedRecordId(item: SyncItem): string | null {
+  if (item.source !== "github" || item.kind !== "pr" || item.status !== "merged" || !item.toDefaultBranch) return null;
+  return item.revertsRef ? recordIdFor({ source: "github", externalId: item.revertsRef }) : null;
+}
+
+/** The TechTrack log record for an item, credited to `owner`: tickets and merged release PRs. Null otherwise. */
+export function recordFor(
+  item: SyncItem,
+  owner: string,
+): { logKey: "bugs" | "workItems" | "releases"; record: LogRecord } | null {
+  if (isReleasePr(item)) return { logKey: "releases", record: releaseRecordFor(item, owner) };
   const logKey = logKeyFor(item);
   if (!logKey) return null;
   const portal = sourceLabel(item.source);
@@ -339,8 +379,32 @@ export function recordFor(item: SyncItem, owner: string): { logKey: "bugs" | "wo
     completedDate: done ? istDate(item.resolvedAt ?? item.updatedAt) : null,
     reworked: reopened,
   };
+  // The portal's due date (TAT) is the date the work was committed for.
+  const due = istDate(item.dueAt);
+  if (due) record.committedDate = due;
   if (item.csat && item.csat >= 1 && item.csat <= 5) record.stakeholderRating = item.csat;
   return { logKey, record };
+}
+
+/** A Release Log row for a pull request merged into the default branch, credited to its author. */
+function releaseRecordFor(item: SyncItem, owner: string): LogRecord {
+  const repo = String(item.category ?? "").trim() || item.ref.split("#")[0];
+  return {
+    id: recordIdFor(item),
+    source: "sync",
+    releaseDate: istDate(item.resolvedAt ?? item.updatedAt),
+    platform: repo,
+    version: `${item.ref} — ${item.title}`.slice(0, 300),
+    releasedBy: owner,
+    developers: owner,
+    releaseType: SYNC_RELEASE_TYPE,
+    outcome: "Successful",
+    remarks: `[GitHub ${item.ref}] ${item.title} · merged`.slice(0, 500),
+    syncPortal: sourceLabel(item.source),
+    syncRef: item.ref,
+    syncStatus: item.status,
+    syncUrl: item.url ?? null,
+  };
 }
 
 /** Who reported a synced bug: the requester's department, else the portal it came from. */
@@ -359,10 +423,13 @@ export function withReportedBy<T extends Record<string, unknown>>(logKey: string
 export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRecord): LogRecord {
   if (!stored) return fresh;
   const out: Record<string, unknown> = { ...stored };
-  for (const k of SYNC_OWNED_FIELDS) out[k] = fresh[k] ?? null;
+  for (const k of SYNC_OWNED_FIELDS) if (k in fresh || k in stored) out[k] = fresh[k] ?? null;
+  // the portal's value wins when it has one; otherwise a value typed by hand stays
   if (fresh.stakeholderRating != null) out.stakeholderRating = fresh.stakeholderRating;
-  // filled by the sync only while blank — a department entered by hand stays
-  if (fresh.reportedBy && !String(stored.reportedBy ?? "").trim()) out.reportedBy = fresh.reportedBy;
+  if (fresh.committedDate != null) out.committedDate = fresh.committedDate;
+  for (const k of SYNC_FILL_IF_BLANK) {
+    if (fresh[k] != null && fresh[k] !== "" && !String(stored[k] ?? "").trim()) out[k] = fresh[k];
+  }
   out.id = fresh.id;
   out.source = "sync";
   return out as LogRecord;

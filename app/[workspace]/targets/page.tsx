@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
-import { SLA_FALLBACK_HOURS } from "@/lib/kpi/derive";
+import { SLA_FALLBACK_HOURS, storyPointDefaults } from "@/lib/kpi/derive";
 import { WORKSPACES } from "@/lib/config";
 import Link from "next/link";
 import { useAuth } from "@/components/providers/auth";
@@ -35,7 +35,11 @@ export default function TargetsPage() {
   const saved = state.config;
 
   // Edits go to a DRAFT; nothing reaches the server until "Save changes".
-  type Draft = Pick<ConfigState, "targets" | "weights" | "slaHours" | "ratingThresholds" | "statusThresholds" | "lists">;
+  type Draft = Pick<ConfigState, "targets" | "weights" | "slaHours" | "ratingThresholds" | "statusThresholds" | "lists"> & {
+    storyPointDefaults: Record<string, number>;
+  };
+  // Only team types with a Work Item Log that has story points (Software Development) get defaults.
+  const hasStoryPoints = !!config.defaultStoryPoints;
   const toDraft = (c: ConfigState): Draft => ({
     targets: c.targets,
     weights: c.weights,
@@ -43,6 +47,7 @@ export default function TargetsPage() {
     ratingThresholds: c.ratingThresholds,
     statusThresholds: c.statusThresholds,
     lists: c.lists,
+    storyPointDefaults: storyPointDefaults(config, c) ?? {},
   });
   const toPatch = (d: Draft): Partial<ConfigState> => ({
     targets: d.targets,
@@ -51,6 +56,7 @@ export default function TargetsPage() {
     ratingThresholds: d.ratingThresholds,
     statusThresholds: d.statusThresholds,
     lists: d.lists,
+    ...(hasStoryPoints ? { storyPointDefaults: d.storyPointDefaults } : {}),
   });
   const savedPatch = useMemo(() => JSON.stringify(toPatch(toDraft(saved))), [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const [draft, setDraft] = useState<Draft>(() => toDraft(saved));
@@ -275,6 +281,40 @@ export default function TargetsPage() {
           </CardBody>
         </Card>
 
+        {hasStoryPoints && (
+          <Card>
+            <CardHeader
+              title="Story points by work type"
+              subtitle="Counted for any work item with no story points typed, including items synced from the portals. A number typed on the item always wins. An item with several work types counts the largest. Blank = 0."
+            />
+            <CardBody>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                {[
+                  ...new Set([...(cfg.lists.workType ?? []), ...Object.keys(cfg.storyPointDefaults)]),
+                ].map((name) => (
+                  <label
+                    key={name}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm"
+                  >
+                    <span className="truncate text-muted" title={name}>
+                      {name}
+                    </span>
+                    <Input
+                      type="number"
+                      disabled={!canEdit}
+                      min={0}
+                      value={cfg.storyPointDefaults[name] ?? ""}
+                      placeholder="0"
+                      onChange={(e) => patch({ storyPointDefaults: setSla(cfg.storyPointDefaults, name, e.target.value) })}
+                      className="h-8 w-16 shrink-0 text-right"
+                    />
+                  </label>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        )}
+
         {/* Lists */}
         <Card className="overflow-hidden">
           <CardHeader
@@ -338,6 +378,7 @@ export default function TargetsPage() {
 }
 
 /** Set one SLA (blank removes it, so the default applies). */
+/** Set or clear (blank / invalid) one number in a name → number map. */
 function setSla(hours: Record<string, number>, name: string, raw: string): Record<string, number> {
   const next = { ...hours };
   const n = Number(raw);

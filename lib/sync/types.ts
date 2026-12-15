@@ -45,6 +45,10 @@ export interface SyncItem {
   dueAt?: Date | null;
   reopenCount?: number;
   csat?: number | null;
+  /** Pull requests: true when it targets the repository's default branch (what gets deployed). */
+  toDefaultBranch?: boolean;
+  /** Pull requests: the PR this one reverts ("repo#12"), from GitHub's "Reverts owner/repo#12" body. */
+  revertsRef?: string | null;
   requester?: string | null;
   requesterDept?: string | null;
   url?: string | null;
