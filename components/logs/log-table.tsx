@@ -1,7 +1,7 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ArrowUpDown, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
@@ -82,6 +82,13 @@ export function LogTable({ logKey }: { logKey: string }) {
   const showActions = canEdit || canDelete || canAdd;
 
   const env = { slaHours: state.config.slaHours, now, today: today() };
+  // Columns: Actions, then Status (second), then the rest in their usual order.
+  const statusKey = log.statusFlow?.field;
+  const tableFields = log.fields
+    .filter((f) => !f.hideInTable)
+    .sort((a, b) => Number(b.key === statusKey) - Number(a.key === statusKey));
+  // Source then follows Status; without a Status column it stays first.
+  const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
 
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
@@ -251,14 +258,17 @@ export function LogTable({ logKey }: { logKey: string }) {
               <thead>
                 <tr className="border-b border-border bg-surface-2">
                   {showActions && <th className="px-3 py-2.5 text-left font-medium text-muted">Actions</th>}
-                  {log.hasSource && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                  {log.fields.filter((f) => !f.hideInTable).map((f) => (
-                    <th key={f.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
-                      <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
-                        {f.label}
-                        <ArrowUpDown className={`h-3 w-3 ${sortKey === f.key ? "text-primary" : "opacity-40"}`} />
-                      </button>
-                    </th>
+                  {log.hasSource && !sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
+                  {tableFields.map((f, i) => (
+                    <Fragment key={f.key}>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
+                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
+                          {f.label}
+                          <ArrowUpDown className={`h-3 w-3 ${sortKey === f.key ? "text-primary" : "opacity-40"}`} />
+                        </button>
+                      </th>
+                      {i === 0 && sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
+                    </Fragment>
                   ))}
                   {log.derived.map((d) => (
                     <th key={d.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
@@ -282,7 +292,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                       className={`cursor-pointer border-b border-border last:border-0 ${red ? "bg-red-row" : "hover:bg-surface-2/40"}`}
                     >
                       {showActions && (
-                        <td className="whitespace-nowrap px-3 py-2 " onClick={(e) => e.stopPropagation()}>
+                        <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}>
                           {canEditRow(rec) && (
                             <Button
                               variant="ghost"
@@ -303,23 +313,29 @@ export function LogTable({ logKey }: { logKey: string }) {
                           )}
                         </td>
                       )}
-                      {log.hasSource && (
+                      {log.hasSource && !sourceAfterStatus && (
                         <td className="px-3 py-2">
                           <SourceBadge source={rec.source} />
                         </td>
                       )}
-                      {log.fields.filter((f) => !f.hideInTable).map((f) => (
-                        <td
-                          key={f.key}
-                          className="max-w-[220px] truncate px-3 py-2 text-foreground"
-                          title={f.multiline ? cellText(f, rec[f.key]) : undefined}
-                        >
-                          {f.key === log.statusFlow?.field && rec[f.key] ? (
-                            <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
-                          ) : (
-                            cellText(f, rec[f.key])
+                      {tableFields.map((f, i) => (
+                        <Fragment key={f.key}>
+                          <td
+                            className="max-w-[220px] truncate px-3 py-2 text-foreground"
+                            title={f.multiline ? cellText(f, rec[f.key]) : undefined}
+                          >
+                            {f.key === log.statusFlow?.field && rec[f.key] ? (
+                              <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                            ) : (
+                              cellText(f, rec[f.key])
+                            )}
+                          </td>
+                          {i === 0 && sourceAfterStatus && (
+                            <td className="px-3 py-2">
+                              <SourceBadge source={rec.source} />
+                            </td>
                           )}
-                        </td>
+                        </Fragment>
                       ))}
                       {log.derived.map((d) => (
                         <td key={d.key} className="whitespace-nowrap px-3 py-2 text-muted">
