@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
+import { SLA_FALLBACK_HOURS } from "@/lib/kpi/derive";
+import { WORKSPACES } from "@/lib/config";
+import Link from "next/link";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
 import type { ConfigState, KpiTargets } from "@/lib/types";
@@ -25,6 +28,9 @@ export default function TargetsPage() {
   const toast = useToast();
   const canEdit = can(user?.role, "editTargets");
   const hasSla = Object.keys(config.defaultSlaHours).length > 0;
+  // The list the SLA hours belong to (Bug severity / Ticket priority) and the hours used when one is blank.
+  const slaListKey = config.logs.flatMap((l) => l.fields).find((f) => f.key === config.slaField)?.listKey ?? config.slaField;
+  const slaFallback = SLA_FALLBACK_HOURS[config.slaField] ?? 72;
   const canReset = can(user?.role, "resetDemo");
   const saved = state.config;
 
@@ -153,6 +159,39 @@ export default function TargetsPage() {
           subtitle="What every KPI measures and which log entries (tasks) count towards it. The number matches the KPI's row above."
         />
         <KpiGuide config={config} />
+        <div className="border-t border-border bg-surface-2/60 px-4 py-3 text-xs text-muted sm:px-5">
+          <p className="mb-1 font-semibold text-foreground">Changing a KPI</p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            <li>
+              <strong className="text-foreground">Target and weight</strong> per role: edit them in the table above and press Save.
+            </li>
+            {hasSla && (
+              <li>
+                <strong className="text-foreground">SLA hours</strong> ({config.slaLabel}): set them below, under SLA hours &amp; thresholds or on the {config.slaLabel} card in Master Configuration.
+              </li>
+            )}
+            <li>
+              <strong className="text-foreground">Name, what it counts, or adding / removing a KPI</strong>:{" "}
+              {Object.hasOwn(WORKSPACES, config.id) ? (
+                <>
+                  {config.name} is a built-in team type, so its formulas are fixed. In{" "}
+                  <Link href={`/${config.id}/team-types`} className="text-primary hover:underline">
+                    Team Types
+                  </Link>
+                  , duplicate it to get an editable copy where every KPI can be renamed, changed, added or removed.
+                </>
+              ) : (
+                <>
+                  open{" "}
+                  <Link href={`/${config.id}/team-types`} className="text-primary hover:underline">
+                    Team Types
+                  </Link>{" "}
+                  and edit this team type&apos;s KPIs.
+                </>
+              )}
+            </li>
+          </ul>
+        </div>
       </Card>
 
       <div className="grid gap-6">
@@ -162,16 +201,21 @@ export default function TargetsPage() {
           <CardBody className="grid gap-6 xl:grid-cols-3">
             {hasSla && (
             <div>
-              <p className="mb-2 text-xs font-medium text-muted">{config.slaLabel} — resolution SLA (hours)</p>
+              <p className="mb-1 text-xs font-medium text-muted">{config.slaLabel} — maximum hours to resolve</p>
+              <p className="mb-2 text-[11px] text-muted">
+                Counted from when it is reported to when it is resolved. Over the limit = outside SLA. Blank = {slaFallback} h.
+              </p>
               <div className="grid grid-cols-2 gap-2">
-                {Object.keys(config.defaultSlaHours).map((name) => (
+                {(cfg.lists[slaListKey]?.length ? cfg.lists[slaListKey] : Object.keys(config.defaultSlaHours)).map((name) => (
                   <label key={name} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
                     <span className="text-muted">{name}</span>
                     <Input
                       type="number"
                       disabled={!canEdit}
+                      min={0}
                       value={cfg.slaHours[name] ?? ""}
-                      onChange={(e) => patch({ slaHours: { ...cfg.slaHours, [name]: Number(e.target.value) } })}
+                      placeholder={String(slaFallback)}
+                      onChange={(e) => patch({ slaHours: setSla(cfg.slaHours, name, e.target.value) })}
                       className="h-8 w-16 shrink-0 text-right"
                     />
                   </label>
@@ -234,13 +278,14 @@ export default function TargetsPage() {
         {/* Lists */}
         <Card className="overflow-hidden">
           <CardHeader
-            title="Dropdown lists"
-            subtitle="The choices offered in the logs. Type and press Enter to add; × removes. Don't rename or remove items the scorecard counts by name (e.g. “Successful”, “Rolled back”, “Yes”)."
+            title="Master Configuration"
+            subtitle={`The choices offered in the logs. Type and press Enter to add; × removes. ${hasSla ? `${config.slaLabel} also sets the maximum hours to resolve each level. ` : ""}Don't rename or remove items the scorecard counts by name (e.g. “Successful”, “Rolled back”, “Yes”).`}
           />
           <ListsEditor
             config={config}
             lists={cfg.lists}
             canEdit={canEdit}
+            sla={hasSla ? { listKey: slaListKey, hours: cfg.slaHours, fallback: slaFallback, onChange: (name, v) => patch({ slaHours: setSla(cfg.slaHours, name, v) }) } : undefined}
             onChange={(key, items) => patch({ lists: { ...cfg.lists, [key]: items } })}
           />
         </Card>
@@ -290,4 +335,13 @@ export default function TargetsPage() {
       )}
     </div>
   );
+}
+
+/** Set one SLA (blank removes it, so the default applies). */
+function setSla(hours: Record<string, number>, name: string, raw: string): Record<string, number> {
+  const next = { ...hours };
+  const n = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(n) || n < 0) delete next[name];
+  else next[name] = n;
+  return next;
 }

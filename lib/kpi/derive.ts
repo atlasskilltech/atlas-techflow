@@ -19,6 +19,9 @@ function num(v: LogValue | undefined): number | null {
 }
 
 /** Resolution SLA hours for a bucket name, with a fallback. */
+/** Hours used when a severity / priority has no SLA set (by the field it comes from). */
+export const SLA_FALLBACK_HOURS: Record<string, number> = { priority: 24, severity: 72 };
+
 export function slaFor(bucket: string, slaHours: Record<string, number>, fallback: number): number {
   const v = slaHours[bucket];
   return typeof v === "number" ? v : fallback;
@@ -40,7 +43,7 @@ export function ticketResolutionHours(rec: LogRecord): number | null {
 export function ticketWithinSla(rec: LogRecord, slaHours: Record<string, number>, now: Date): Flag {
   const logged = toDate(rec.loggedAt);
   if (!logged) return null;
-  const sla = slaFor(str(rec.priority), slaHours, 24);
+  const sla = slaFor(str(rec.priority), slaHours, SLA_FALLBACK_HOURS.priority);
   const resolved = toDate(rec.resolvedAt);
   if (!resolved) {
     return hoursBetween(logged, now) > sla ? 0 : null;
@@ -110,7 +113,7 @@ export function bugResolutionHours(rec: LogRecord): number | null {
 export function bugWithinSla(rec: LogRecord, slaHours: Record<string, number>, now: Date): Flag {
   const reported = toDate(rec.reportedAt);
   if (!reported) return null;
-  const sla = slaFor(str(rec.severity), slaHours, 72);
+  const sla = slaFor(str(rec.severity), slaHours, SLA_FALLBACK_HOURS.severity);
   const resolved = toDate(rec.resolvedAt);
   if (!resolved) {
     return hoursBetween(reported, now) > sla ? 0 : null;

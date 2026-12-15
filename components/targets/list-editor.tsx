@@ -39,17 +39,20 @@ function usage(config: WorkspaceConfig): Map<string, { label: string; logs: stri
   return out;
 }
 
-/** Dropdown list masters as cards of chips: add with Enter, remove with ×. */
+/** Master Configuration: each list as a card of chips (add with Enter, remove with ×).
+ *  The SLA list (Bug severity / Ticket priority) also shows each level's maximum hours. */
 export function ListsEditor({
   config,
   lists,
   canEdit,
   onChange,
+  sla,
 }: {
   config: WorkspaceConfig;
   lists: Record<string, string[]>;
   canEdit: boolean;
   onChange: (key: string, items: string[]) => void;
+  sla?: { listKey: string; hours: Record<string, number>; fallback: number; onChange: (name: string, value: string) => void };
 }) {
   const used = usage(config);
   const [adding, setAdding] = useState<Record<string, string>>({});
@@ -82,6 +85,49 @@ export function ListsEditor({
               </div>
               <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-primary">{items.length}</span>
             </div>
+            {sla && sla.listKey === key ? (
+              <div className="flex-1 px-3.5 py-3">
+                {items.length === 0 && <span className="text-xs text-muted">No items yet.</span>}
+                {items.length > 0 && (
+                  <div className="mb-1.5 flex justify-between text-[10px] font-medium tracking-wide text-muted uppercase">
+                    <span>Level</span>
+                    <span>Max hours to resolve</span>
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  {items.map((item, i) => (
+                    <div key={`${item}-${i}`} className="flex items-center gap-2 rounded-lg border border-border bg-surface-2 py-1 pr-1 pl-2.5 text-xs">
+                      <span className="min-w-0 flex-1 truncate text-foreground">{item}</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        disabled={!canEdit}
+                        value={sla.hours[item] ?? ""}
+                        placeholder={String(sla.fallback)}
+                        onChange={(e) => sla.onChange(item, e.target.value)}
+                        className="h-7 w-16 text-right text-xs"
+                        aria-label={`Max hours for ${item}`}
+                      />
+                      <span className="w-14 shrink-0 text-[11px] text-muted">{fmtHours(sla.hours[item] ?? sla.fallback)}</span>
+                      {canEdit && (
+                        <button
+                          onClick={() => onChange(key, items.filter((_, j) => j !== i))}
+                          className="rounded-full p-0.5 text-muted hover:bg-red-soft hover:text-red"
+                          aria-label={`Remove ${item}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {items.length > 0 && (
+                  <p className="mt-2 text-[11px] text-muted">
+                    From reported to resolved. Over the limit counts as outside SLA. Blank = {sla.fallback} h.
+                  </p>
+                )}
+              </div>
+            ) : (
             <div className="flex flex-1 flex-wrap content-start gap-1.5 px-3.5 py-3">
               {items.length === 0 && <span className="text-xs text-muted">No items yet.</span>}
               {items.map((item, i) => (
@@ -102,6 +148,7 @@ export function ListsEditor({
                 </span>
               ))}
             </div>
+            )}
             {canEdit && (
               <div className="border-t border-border px-3.5 py-2.5">
                 <div className="flex gap-1.5">
@@ -134,4 +181,11 @@ export function ListsEditor({
       })}
     </div>
   );
+}
+
+/** 4 → "4 h", 24 → "1 day", 168 → "7 days". */
+function fmtHours(h: number): string {
+  if (!Number.isFinite(h)) return "";
+  if (h >= 24 && h % 24 === 0) return `${h / 24} day${h === 24 ? "" : "s"}`;
+  return `${h} h`;
 }
