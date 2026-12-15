@@ -178,3 +178,73 @@ CREATE TABLE IF NOT EXISTS user_options_techtrack (
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, workspace_id, list_key, value)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+
+-- Claude Projects: accounts that work is read from, the projects, their activity, and Claude Code usage.
+CREATE TABLE IF NOT EXISTS claude_accounts_techtrack (
+  account_id   VARCHAR(64)  NOT NULL,
+  name         VARCHAR(255) NOT NULL,
+  kind         VARCHAR(16)  NOT NULL,
+  owner        VARCHAR(255) NULL,
+  repos        TEXT         NULL,
+  secret       TEXT         NULL,
+  push_key_hash VARCHAR(64) NULL,
+  enabled      TINYINT(1)   NOT NULL DEFAULT 1,
+  cursor_at    VARCHAR(64)  NULL,
+  last_sync_at DATETIME     NULL,
+  last_status  VARCHAR(16)  NULL,
+  last_message TEXT         NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (account_id),
+  KEY idx_claude_acct_push (push_key_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS claude_projects_techtrack (
+  project_id     VARCHAR(255) NOT NULL,
+  account_id     VARCHAR(64)  NULL,
+  source         VARCHAR(16)  NOT NULL,
+  full_name      VARCHAR(255) NULL,
+  name           VARCHAR(255) NOT NULL,
+  display_name   VARCHAR(255) NULL,
+  description    TEXT         NULL,
+  kind           VARCHAR(16)  NOT NULL DEFAULT 'repo',
+  managed_mode   VARCHAR(16)  NOT NULL DEFAULT 'auto',
+  url            VARCHAR(1024) NULL,
+  homepage       VARCHAR(1024) NULL,
+  language       VARCHAR(64)  NULL,
+  default_branch VARCHAR(255) NULL,
+  notes          TEXT         NULL,
+  hidden         TINYINT(1)   NOT NULL DEFAULT 0,
+  created_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_id),
+  KEY idx_claude_proj_acct (account_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS claude_events_techtrack (
+  event_id    VARCHAR(255) NOT NULL,
+  project_id  VARCHAR(255) NOT NULL,
+  kind        VARCHAR(16)  NOT NULL,
+  title       VARCHAR(500) NULL,
+  author      VARCHAR(255) NULL,
+  at          DATETIME     NULL,
+  url         VARCHAR(1024) NULL,
+  is_claude   TINYINT(1)   NOT NULL DEFAULT 0,
+  sessions    TEXT         NULL,
+  state       VARCHAR(16)  NULL,
+  branch      VARCHAR(255) NULL,
+  PRIMARY KEY (event_id),
+  KEY idx_claude_ev_proj (project_id, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS claude_usage_techtrack (
+  account_id    VARCHAR(64)  NOT NULL,
+  day           DATE         NOT NULL,
+  actor         VARCHAR(255) NOT NULL,
+  sessions      INT          NOT NULL DEFAULT 0,
+  lines_added   INT          NOT NULL DEFAULT 0,
+  lines_removed INT          NOT NULL DEFAULT 0,
+  commits       INT          NOT NULL DEFAULT 0,
+  prs           INT          NOT NULL DEFAULT 0,
+  cost_cents    DECIMAL(14,2) NOT NULL DEFAULT 0,
+  PRIMARY KEY (account_id, day, actor)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

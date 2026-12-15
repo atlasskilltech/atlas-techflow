@@ -34,13 +34,13 @@ function org(): string {
   return (saved.org || process.env.SYNC_GITHUB_ORG || "atlasskilltech").trim();
 }
 
-class GhError extends Error {
+export class GhError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 
-async function ghWith<T>(key: string, path: string): Promise<T> {
+export async function ghWith<T>(key: string, path: string): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: "GET",
     headers: {
