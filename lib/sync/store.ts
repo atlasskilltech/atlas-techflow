@@ -340,7 +340,8 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
     where += " AND (member_email = ? OR member_email LIKE 'github:%')";
     params.push(opts.memberEmail.toLowerCase());
   }
-  params.push(Math.min(opts.limit ?? 5000, 20000));
+  // Every row of the range: a cap cut off older work (a member's July commits fell past the newest 5000).
+  params.push(Math.min(opts.limit ?? 100_000, 100_000));
   const [rows] = await getPool().query<RowDataPacket[]>(
     `SELECT activity_id, item_key, source, kind, ref, title, item_type, category, priority, status,
             member_email, member_name, roles, requester, url, event_at, acted_at, resolved_at
