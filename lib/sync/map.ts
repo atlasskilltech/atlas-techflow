@@ -373,3 +373,24 @@ export function mergeRecord(stored: Record<string, unknown> | null, fresh: LogRe
   out.source = "sync";
   return out as LogRecord;
 }
+
+/**
+ * Other GitHub logins confirmed by the team lead (no name or e-mail ties them
+ * to the member). Matched to the roster by the member's name, so a changed
+ * e-mail doesn't break them; an alias saved under Aliases wins.
+ */
+export const KNOWN_ALIASES: { alias: string; member: string }[] = [
+  { alias: "MerajAhemad", member: "Meraj Syed" },
+  { alias: "MujtabaMK", member: "Mujtaba Khan" },
+];
+
+export function withKnownAliases(aliases: AliasMap, team: TeamPerson[]): AliasMap {
+  for (const { alias, member } of KNOWN_ALIASES) {
+    const hits = team.filter((t) => foldName(t.name) === foldName(member));
+    const key = aliasKey("*", alias);
+    if (hits.length === 1 && !aliases.has(key) && !aliases.has(aliasKey("github", alias))) {
+      aliases.set(key, hits[0].email.toLowerCase());
+    }
+  }
+  return aliases;
+}

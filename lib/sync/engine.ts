@@ -16,6 +16,7 @@ import { apiSource } from "./sources/portal-api";
 import { loadConnections } from "./connections";
 import { syncRosterTitles } from "@/lib/hr/sync-titles";
 import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, resetStates, saveState, withSyncLock, writeItems } from "./store";
+import { withKnownAliases } from "./map";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
 
@@ -113,7 +114,7 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         return;
       }
       const aliasList = await listAliases();
-      const aliases = aliasMap(aliasList);
+      const aliases = withKnownAliases(aliasMap(aliasList), team);
       let states = await loadStates();
       const since = syncSince();
       const sources = await resolveSources();

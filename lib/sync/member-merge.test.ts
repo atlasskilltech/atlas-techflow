@@ -60,3 +60,19 @@ describe("one line per member", () => {
     expect(linked[0].memberName).toBe("Meraj Syed");
   });
 });
+
+describe("confirmed links", () => {
+  it("MerajAhemad is Meraj Syed and MujtabaMK is Mujtaba Khan; a saved alias wins", async () => {
+    const { withKnownAliases } = await import("./map");
+    const base = { source: "github", kind: "commit", ref: "", title: "", itemType: null, category: null, priority: null, status: "done", requester: null, url: null, eventAt: null, actedAt: null, resolvedAt: null };
+    const rows: ActivityRow[] = [
+      { ...base, id: "1", itemKey: "x", memberEmail: "github:merajahemad", memberName: "MerajAhemad", roles: ["author"] },
+      { ...base, id: "2", itemKey: "y", memberEmail: "github:mujtabamk", memberName: "MujtabaMK", roles: ["author"] },
+      { ...base, id: "3", itemKey: "z", memberEmail: "github:mujtabaisdi", memberName: "MujtabaISDI", roles: ["author"] },
+    ];
+    const out = mergeOutsideRows(rows, team, withKnownAliases(new Map(), team));
+    expect(out.map((r) => r.memberName)).toEqual(["Meraj Syed", "Mujtaba Khan", "MujtabaISDI"]);
+    const saved = withKnownAliases(new Map([["github|merajahemad", "other@x.in"]]), team);
+    expect(saved.get("*|merajahemad")).toBeUndefined();
+  });
+});

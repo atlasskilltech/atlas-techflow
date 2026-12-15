@@ -17,6 +17,7 @@ import {
   creditsFor,
   outsideCredits,
   learnedLogins,
+  withKnownAliases,
   matchPerson,
   OUTSIDE_PREFIX,
   itemKeyFor,
@@ -369,7 +370,7 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
     resolvedAt: iso(r.resolved_at),
   }));
   const [team, aliases] = await Promise.all([listTeam(), listAliases()]);
-  const merged = mergeOutsideRows(list, team, aliasMap(aliases));
+  const merged = mergeOutsideRows(list, team, withKnownAliases(aliasMap(aliases), team));
   const want = opts.memberEmail?.toLowerCase();
   return want ? merged.filter((r) => r.memberEmail === want) : merged;
 }
