@@ -110,3 +110,25 @@ export function ValueBarChart({
     </ResponsiveContainer>
   );
 }
+
+export interface WorkWeekPoint {
+  label: string;
+  claude: number;
+  manual: number;
+}
+
+/** Commits per week, Claude's stacked on people's (Claude Projects summary). */
+export function WeeklyWorkChart({ data, height = 220 }: { data: WorkWeekPoint[]; height?: number }) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} />
+        <YAxis allowDecimals={false} tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={false} />
+        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "rgba(16,185,129,0.06)" }} />
+        <Bar dataKey="claude" name="By Claude" stackId="w" fill={ACCENT} radius={[0, 0, 0, 0]} />
+        <Bar dataKey="manual" name="By people" stackId="w" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
