@@ -17,6 +17,8 @@ import { useAuth } from "@/components/providers/auth";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Modal } from "@/components/ui/modal";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
@@ -24,12 +26,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { useTeamTypes } from "@/components/providers/team-types";
 import type { Role, Team, User } from "@/lib/auth/types";
-
-const ROLE_TONE: Record<Role, "primary" | "amber" | "slate"> = {
-  Admin: "primary",
-  Manager: "amber",
-  Member: "slate",
-};
 
 type Ws = string;
 
@@ -57,17 +53,21 @@ export default function UsersPage() {
 
   const [users, setUsers] = useState<User[] | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [designations, setDesignations] = useState<Record<string, string>>({});
+  const [editTeamOpen, setEditTeamOpen] = useState(false);
 
   const isAdmin = me?.role === "Admin";
   const isManager = me?.role === "Manager";
 
   const load = useCallback(async () => {
-    const [u, t] = await Promise.all([
+    const [u, t, d] = await Promise.all([
       fetch("/api/users", { cache: "no-store" }),
       fetch("/api/teams", { cache: "no-store" }),
+      fetch("/api/users/designations", { cache: "no-store" }).catch(() => null),
     ]);
     setUsers(u.ok ? ((await u.json()) as User[]) : []);
     setTeams(t.ok ? ((await t.json()) as Team[]) : []);
+    setDesignations(d?.ok ? ((await d.json()) as Record<string, string>) : {});
   }, []);
 
   useEffect(() => {
@@ -157,7 +157,10 @@ export default function UsersPage() {
   const managersWithoutTeam = managers.filter((m) => !ledTeam.has(m.id));
   const myTeam = isManager ? (teams[0] ?? null) : null;
 
-  const rowProps = { me, isAdmin, teams, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser };
+  const designationOf = (u: User) => designations[(u.email ?? "").trim().toLowerCase()] ?? "";
+  const rosterHref = myTeam ? `/${myTeam.workspace}/roster` : null;
+
+  const rowProps = { me, isAdmin, teams, designationOf, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser };
 
   return (
     <div className="space-y-6">
@@ -190,10 +193,24 @@ export default function UsersPage() {
           <Card>
             <CardHeader
               title={myTeam.name}
-              subtitle={typeName(myTeam.workspace)}
+              subtitle={`${typeName(myTeam.workspace)} · ${all.length} employee${all.length === 1 ? "" : "s"}`}
+              action={
+                <Button variant="outline" onClick={() => setEditTeamOpen(true)}>
+                  <Pencil className="h-4 w-4" /> Edit team
+                </Button>
+              }
             />
             <CardBody>
               <UserTable users={all} {...rowProps} showTeam={false} />
+              {rosterHref ? (
+                <p className="mt-3 text-xs text-muted">
+                  Designations come from the{" "}
+                  <Link href={rosterHref} className="font-medium text-primary hover:underline">
+                    Team Roster
+                  </Link>{" "}
+                  (Role / Title, synced from HRMS by email). To change one, update it in HRMS and sync the roster.
+                </p>
+              ) : null}
             </CardBody>
           </Card>
         ) : (
@@ -255,7 +272,91 @@ export default function UsersPage() {
           ) : null}
         </div>
       )}
+
+      {myTeam ? (
+        <EditTeamModal
+          open={editTeamOpen}
+          team={myTeam}
+          typeName={typeName(myTeam.workspace)}
+          onClose={() => setEditTeamOpen(false)}
+          onSave={async (name) => {
+            const ok = await updateTeam(myTeam, { name });
+            if (ok) setEditTeamOpen(false);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Manager: rename the team they lead. Its type and manager are set by an admin. */
+function EditTeamModal({
+  open,
+  team,
+  typeName,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  team: Team;
+  typeName: string;
+  onClose: () => void;
+  onSave: (name: string) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [name, setName] = useState(team.name);
+  const [busy, setBusy] = useState(false);
+  const [seen, setSeen] = useState({ open, name: team.name });
+  if (seen.open !== open || seen.name !== team.name) {
+    setSeen({ open, name: team.name });
+    if (open) setName(team.name);
+  }
+  const save = async () => {
+    const n = name.trim();
+    if (!n) return toast.error("Team name is required.");
+    if (n === team.name) return onClose();
+    setBusy(true);
+    try {
+      await onSave(n);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Edit team"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} disabled={busy}>
+            {busy ? <Spinner /> : <Check className="h-4 w-4" />} Save
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Team name">
+          {(id) => (
+            <Input
+              id={id}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+              }}
+              autoFocus
+            />
+          )}
+        </Field>
+        <Field label="Team type" help="Only an admin can change the team type or its manager.">
+          {(id) => <Input id={id} value={typeName} disabled readOnly />}
+        </Field>
+      </div>
+    </Modal>
   );
 }
 
@@ -459,6 +560,7 @@ interface RowProps {
   me: User;
   isAdmin: boolean;
   teams: Team[];
+  designationOf: (u: User) => string;
   onRole: (u: User, role: Role) => void;
   onTeam: (u: User, teamId: string) => void;
   onEdit: (u: User, patch: { name: string; email?: string }) => Promise<boolean>;
@@ -588,6 +690,7 @@ function UserTable({
   me,
   isAdmin,
   teams,
+  designationOf,
   showTeam,
   onRole,
   onTeam,
@@ -628,7 +731,8 @@ function UserTable({
           <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
             <th className="py-2 pr-3 font-medium">Name</th>
             <th className="py-2 pr-3 font-medium">Email</th>
-            <th className="py-2 pr-3 font-medium">Role</th>
+            <th className="py-2 pr-3 font-medium">Designation</th>
+            {isAdmin ? <th className="py-2 pr-3 font-medium">Access</th> : null}
             {isAdmin && showTeam ? <th className="py-2 pr-3 font-medium">Team</th> : null}
             <th className="py-2 pl-3 text-right font-medium">Actions</th>
           </tr>
@@ -674,7 +778,16 @@ function UserTable({
                   )}
                 </td>
                 <td className="py-2.5 pr-3">
-                  {isAdmin ? (
+                  {designationOf(u) ? (
+                    <span className="text-foreground">{designationOf(u)}</span>
+                  ) : (
+                    <span className="text-xs text-muted" title="No Team Roster entry with this email">
+                      Not on roster
+                    </span>
+                  )}
+                </td>
+                {isAdmin ? (
+                  <td className="py-2.5 pr-3">
                     <Select
                       value={u.role}
                       onChange={(e) => onRole(u, e.target.value as Role)}
@@ -685,10 +798,8 @@ function UserTable({
                       <option value="Manager">Manager</option>
                       <option value="Admin">Admin</option>
                     </Select>
-                  ) : (
-                    <Badge tone={ROLE_TONE[u.role]}>{u.role === "Member" ? "Employee" : u.role}</Badge>
-                  )}
-                </td>
+                  </td>
+                ) : null}
                 {isAdmin && showTeam ? (
                   <td className="py-2.5 pr-3">
                     {u.role === "Admin" ? (

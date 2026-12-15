@@ -7,16 +7,27 @@ import { findById } from "@/lib/db/users";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** PUT — Admin: { name?, workspace?, managerId? (null = no manager) }. */
+/**
+ * PUT — Admin: { name?, workspace?, managerId? (null = no manager) }.
+ * Manager: { name } for the team they lead (nothing else).
+ */
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
   if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (me.role !== "Admin") return Response.json({ error: "Only admins can change teams." }, { status: 403 });
+  if (me.role !== "Admin" && me.role !== "Manager") {
+    return Response.json({ error: "Only admins and the team's manager can change a team." }, { status: 403 });
+  }
   const { id } = await ctx.params;
   const team = await getTeam(id);
   if (!team) return Response.json({ error: "Team not found" }, { status: 404 });
 
   const body = (await req.json()) as { name?: string; workspace?: string; managerId?: string | null };
+  if (me.role === "Manager") {
+    if (team.managerId !== me.id) return Response.json({ error: "You can only edit the team you lead." }, { status: 403 });
+    if (body.workspace !== undefined || body.managerId !== undefined) {
+      return Response.json({ error: "Only an admin can change a team's type or manager." }, { status: 403 });
+    }
+  }
   if (typeof body.name === "string") {
     const name = body.name.trim();
     if (!name) return Response.json({ error: "Team name is required." }, { status: 400 });
