@@ -6,10 +6,6 @@
  * login is matched to a team member by name ("SumairaSaifee" = "Sumaira
  * Saifee") or by an alias set on the Portal Activity page.
  *
- * Every BRANCH of every repo is read (not only the default branch), so work
- * on staging / feature branches counts too; a commit on several branches
- * counts once. People named in "Co-authored-by:" trailers are credited too.
- *
  * Env: SYNC_GITHUB_TOKEN (or GITHUB_TOKEN), SYNC_GITHUB_ORG (default
  * atlasskilltech), SYNC_GITHUB_REPOS (optional comma list; default every repo
  * in the org), SYNC_GITHUB_INTERVAL_MIN (default 15).
@@ -98,38 +94,6 @@ export async function listOwnerRepos(key: string, owner: string, maxPages = 5): 
   return out;
 }
 
-/** Branch heads seen on the last run (`repo|branch` → sha): an unchanged branch is not re-read. */
-const branchHeads = new Map<string, string>();
-const MAX_BRANCH_PAGES = 5;
-/** A branch name in a URL path: "claude/x" keeps its slash. */
-const refPath = (ref: string) => ref.split("/").map(encodeURIComponent).join("/");
-
-interface GhBranch {
-  name: string;
-  commit?: { sha?: string };
-}
-
-/** Bots and shared accounts are not people (the commit's real author is). */
-const NOT_A_PERSON = /(noreply@anthropic\.com|\[bot\]|^claude$|github-actions|dependabot)/i;
-
-/** People named in "Co-authored-by: Name <email>" trailers. Pure — unit tested. */
-export function coAuthors(message: string): { name: string; email: string | null }[] {
-  const out: { name: string; email: string | null }[] = [];
-  const seen = new Set<string>();
-  for (const line of String(message ?? "").split("\n")) {
-    const m = /^\s*co-authored-by:\s*(.+?)\s*(?:<([^>]*)>)?\s*$/i.exec(line);
-    if (!m) continue;
-    const name = m[1].trim();
-    const email = (m[2] ?? "").trim().toLowerCase() || null;
-    if (!name || NOT_A_PERSON.test(name) || (email && NOT_A_PERSON.test(email))) continue;
-    const key = email || name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ name, email });
-  }
-  return out;
-}
-
 interface GhRepo {
   name: string;
   archived?: boolean;
@@ -170,29 +134,12 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
 
   const readRepo = async (repo: string): Promise<void> => {
     try {
-      // Every branch; a branch whose head has not moved since the last run is skipped.
-      const branches: GhBranch[] = [];
-      for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
-        const batch = await gh<GhBranch[]>(`/repos/${org()}/${repo}/branches?per_page=100&page=${page}`);
-        branches.push(...batch.filter((b) => b && typeof b.name === "string" && b.name));
-        if (batch.length < 100) break;
-      }
-      const seen = new Set<string>();
-      const info = await gh<{ default_branch?: string }>(`/repos/${org()}/${repo}`);
-      const main = info.default_branch || "";
-      const toRead = branches.filter((b) => {
-        if (b.name === main) return false; // read in full below
-        const head = b.commit?.sha ?? "";
-        const key = `${repo}|${b.name}`;
-        const unchanged = fromCursor && head && branchHeads.get(key) === head;
-        if (head) branchHeads.set(key, head);
-        return !unchanged;
-      });
-      const take = (c: GhCommit) => {
-          if (seen.has(c.sha)) return;
-          seen.add(c.sha);
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const commits = await gh<GhCommit[]>(
+          `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}&per_page=100&page=${page}`,
+        );
+        for (const c of commits) {
           const at = toDateOrNull(c.commit.author?.date);
-          if (at && at < from) return;
           items.push({
             source: "github",
             kind: "commit",
@@ -205,34 +152,11 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
             createdAt: at,
             resolvedAt: at,
             url: c.html_url,
-            people: [
-              { login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at },
-              ...coAuthors(c.commit.message).map((p) => ({ name: p.name, email: p.email, role: "author" as const, at })),
-            ],
+            people: [{ login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at }],
             updatedAt: at,
           });
-      };
-      // The default branch in full (by date) …
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const commits = await gh<GhCommit[]>(
-          `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}&per_page=100&page=${page}`,
-        );
-        commits.forEach(take);
-        if (commits.length < 100) break;
-      }
-      // … and every other branch: only the commits it has that the default branch doesn't (one request each).
-      if (main) {
-        for (const b of toRead) {
-          try {
-            const cmp = await gh<{ commits?: GhCommit[] }>(
-              `/repos/${org()}/${repo}/compare/${refPath(main)}...${refPath(b.name)}`,
-            );
-            (cmp.commits ?? []).forEach(take);
-          } catch (e) {
-            if (e instanceof GhError && [404, 422].includes(e.status)) continue; // unrelated history / deleted meanwhile
-            throw e;
-          }
         }
+        if (commits.length < 100) break;
       }
 
       pulls: for (let page = 1; page <= MAX_PAGES; page++) {

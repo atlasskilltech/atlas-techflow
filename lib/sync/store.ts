@@ -15,7 +15,6 @@ import {
   SYNC_WORKSPACE,
   aliasKey,
   creditsFor,
-  outsideCredits,
   learnedLogins,
   withKnownAliases,
   matchPerson,
@@ -243,7 +242,7 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
     const credits = creditsFor(item, team, aliases);
     const key = itemKeyFor(item);
     if (credits.length) result.credited++;
-    for (const c of [...credits, ...outsideCredits(item, team, aliases)]) {
+    for (const c of credits) {
       activityRows.push([
         `${key}|${c.member.email}`.slice(0, 191),
         key,
@@ -370,7 +369,10 @@ export async function listActivity(opts: { from: Date; to: Date; memberEmail?: s
     resolvedAt: iso(r.resolved_at),
   }));
   const [team, aliases] = await Promise.all([listTeam(), listAliases()]);
-  const merged = mergeOutsideRows(list, team, withKnownAliases(aliasMap(aliases), team));
+  // Only Software Development team members: an old GitHub-handle row that is no member is not shown.
+  const merged = mergeOutsideRows(list, team, withKnownAliases(aliasMap(aliases), team)).filter(
+    (r) => !r.memberEmail.startsWith(OUTSIDE_PREFIX),
+  );
   const want = opts.memberEmail?.toLowerCase();
   return want ? merged.filter((r) => r.memberEmail === want) : merged;
 }
@@ -403,6 +405,16 @@ export function mergeOutsideRows(rows: ActivityRow[], team: TeamPerson[], aliase
     out.push(row);
   }
   return out;
+}
+
+/**
+ * Forget every stored row of one source before it is read again from the start
+ * (a full re-read), so work it no longer reports — e.g. commits that were only
+ * on side branches, or people not on the roster — does not linger.
+ */
+export async function clearSourceActivity(source: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query("DELETE FROM activity_techtrack WHERE workspace_id = ? AND source = ?", [SYNC_WORKSPACE, source]);
 }
 
 /** Short-lived MySQL named lock so only one server process syncs at a time. */

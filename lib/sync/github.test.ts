@@ -31,15 +31,6 @@ describe("github source", () => {
       "fetch",
       vi.fn(async (url: string, init: RequestInit) => {
         calls.push(`${init.method} ${url}`);
-        if (url.includes("/branches")) return respond([{ name: "main", commit: { sha: "1" } }, { name: "claude/x", commit: { sha: "2" } }]);
-        if (url.endsWith("/uat-crm")) return respond({ default_branch: "main" });
-        if (url.includes("/compare/"))
-          return respond({
-            commits: [
-              { sha: "abc1234def", html_url: "u", commit: { message: "dup", author: { date: "2026-08-01T10:00:00Z" } }, author: null },
-              { sha: "bbb2222", html_url: "u", commit: { message: "On a branch", author: { name: "Dipesh", date: "2026-08-05T10:00:00Z" } }, author: { login: "dipesh" } },
-            ],
-          });
         if (url.includes("/commits")) {
           return respond([
             {
@@ -73,41 +64,12 @@ describe("github source", () => {
     );
     const res = await githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"));
     expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
-    expect(res.items.map((i) => i.kind)).toEqual(["commit", "commit", "commit", "pr"]);
-    expect(res.items[2].title).toBe("On a branch");
-    expect(res.items[3]).toMatchObject({ ref: "uat-crm#12", status: "merged" });
+    expect(res.items.map((i) => i.kind)).toEqual(["commit", "commit", "pr"]);
+    expect(res.items[2]).toMatchObject({ ref: "uat-crm#12", status: "merged" });
     const team = [{ email: "sumaira.saifee@x.edu", name: "Sumaira Saifee" }];
     expect(creditsFor(res.items[0], team)).toHaveLength(1);
     expect(creditsFor(res.items[1], team)).toHaveLength(0); // shared account isn't anyone on the team
     expect(res.cursor).toBeTruthy();
-    // Both branches are read; a commit on both counts once.
-    expect(calls.some((c) => c.includes("/compare/main...claude/x"))).toBe(true);
-  });
-
-  it("credits Co-authored-by people and lists GitHub people who are not on the roster", async () => {
-    const { coAuthors } = await import("./sources/github");
-    const { outsideCredits } = await import("./map");
-    expect(
-      coAuthors("Fix\n\nCo-authored-by: Dipesh Patel <dipesh@x.edu>\nCo-Authored-By: Claude Opus <noreply@anthropic.com>"),
-    ).toEqual([{ name: "Dipesh Patel", email: "dipesh@x.edu" }]);
-    const item: import("./types").SyncItem = {
-      source: "github",
-      kind: "commit",
-      externalId: "r@1",
-      ref: "r@1",
-      title: "t",
-      status: "merged",
-      createdAt: null,
-      updatedAt: null,
-      people: [
-        { login: "SumairaSaifee", role: "author" as const },
-        { login: "rizwan-dev", name: "Rizwan", role: "author" as const },
-        { login: "Claude", role: "author" as const },
-      ],
-    };
-    const team = [{ email: "sumaira.saifee@x.edu", name: "Sumaira Saifee" }];
-    const out = outsideCredits(item, team);
-    expect(out.map((c) => [c.member.email, c.member.name])).toEqual([["github:rizwandev", "Rizwan"]]);
   });
 });
 

@@ -15,7 +15,18 @@ import { careerSource, hrSource, internationalSource } from "./sources/tickets-m
 import { apiSource } from "./sources/portal-api";
 import { loadConnections } from "./connections";
 import { syncRosterTitles } from "@/lib/hr/sync-titles";
-import { aliasMap, listAliases, listTeam, loadStates, prepareWorkspace, resetStates, saveState, withSyncLock, writeItems } from "./store";
+import {
+  aliasMap,
+  clearSourceActivity,
+  listAliases,
+  listTeam,
+  loadStates,
+  prepareWorkspace,
+  resetStates,
+  saveState,
+  withSyncLock,
+  writeItems,
+} from "./store";
 import { withKnownAliases } from "./map";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
@@ -152,6 +163,8 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         }
         let cursor = st?.cursor ?? null;
         try {
+          // GitHub is read again from the start: drop its old rows first (side-branch commits are no longer read).
+          if (fullReason && src.id === "github") await clearSourceActivity("github");
           for (let b = 0; b < MAX_BATCHES; b++) {
             const res = await src.fetch(cursor, since);
             const w = await writeItems(res.items, team, aliases);

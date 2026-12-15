@@ -164,8 +164,7 @@ export default function PortalActivityPage() {
 
   const members = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of rows ?? [])
-      m.set(r.memberEmail, (r.memberName || r.memberEmail) + (r.memberEmail.startsWith("github:") ? " (GitHub, not on roster)" : ""));
+    for (const r of rows ?? []) m.set(r.memberEmail, r.memberName || r.memberEmail);
     for (const t of status?.team ?? []) m.set(t.email, t.name);
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows, status]);
@@ -322,7 +321,7 @@ export default function PortalActivityPage() {
       </Card>
 
       <Card className="mb-5">
-        <CardHeader title="By team member" subtitle="A ticket counts for everyone who was assigned to it, replied on it or resolved it. GitHub: every branch of every repo; people not on the roster are listed too (link them to a member under Aliases)." />
+        <CardHeader title="By team member" subtitle="A ticket counts for everyone who was assigned to it, replied on it or resolved it. GitHub: commits and pull requests of the team in every repo." />
         {rows === null ? (
           <div className="flex justify-center p-8">
             <Spinner />
@@ -350,11 +349,6 @@ export default function PortalActivityPage() {
                       <button className="hover:underline" onClick={() => setMember(email)}>
                         {s.name}
                       </button>
-                      {email.startsWith("github:") && (
-                        <div className="mt-0.5 text-[11px] font-normal text-muted">
-                          GitHub: {email.slice(7)} · not on the roster
-                        </div>
-                      )}
                     </td>
                     <td className="px-3 py-2 text-right">{s.tickets.size}</td>
                     <td className="px-3 py-2 text-right text-green">{s.resolved.size}</td>
