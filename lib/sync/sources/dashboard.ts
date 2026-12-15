@@ -8,7 +8,7 @@
  */
 import type { RowDataPacket } from "mysql2";
 import type { SourceResult, SyncItem, SyncPerson, SyncSource } from "../types";
-import { ident, makeCursor, parseCursor, portalDbConfigured, read, str, tableExists, toDateOrNull } from "./portal-db";
+import { columnsOf, ident, makeCursor, parseCursor, portalDbConfigured, read, str, tableExists, toDateOrNull } from "./portal-db";
 import { BATCH } from "./tickets-mysql";
 
 const STATUS: Record<number, string> = {
@@ -63,12 +63,17 @@ async function fetchDashboard(cursor: string | null, since: Date): Promise<Sourc
   const hasCat = await tableExists(D, "atlas_staff_ticket_category");
   const hasSub = await tableExists(D, "atlas_staff_ticket_sub_category");
   const upd = "COALESCE(t.`updated_at`, t.`ticket_updated_at`, t.`ticket_created_at`)";
+  // A requester rating / e-mail column, if this Dashboard version has one.
+  const cols = await columnsOf(D, "atlas_staff_tickets");
+  const ratingCol = DASHBOARD_RATING_COLUMNS.find((c) => cols.has(c));
+  const emailCol = DASHBOARD_EMAIL_COLUMNS.find((c) => cols.has(c));
   const c = parseCursor(cursor, since);
   const rows = await read<RowDataPacket[]>(
     `SELECT t.\`ticket_id\`, t.\`ticket_code\`, t.\`ticket_description\`, t.\`ticket_staff_name\`,
             t.\`ticket_staff_dept_name\`, t.\`ticket_status\`, t.\`ticket_created_at\`, t.\`ticket_resolved_at\`,
             t.\`ticket_resolved_by_name\`, t.\`ticket_updated_by_name\`, t.\`ticket_updated_at\`,
             ${upd} AS _upd
+            ${ratingCol ? `, t.${ident(ratingCol)} AS _csat` : ""}${emailCol ? `, t.${ident(emailCol)} AS _req_email` : ""}
             ${hasCat ? ", c.`ticket_categ_name` AS _cat" : ""}${hasSub ? ", s.`ticket_sub_categ_name` AS _sub" : ""}
        FROM ${T} t
        ${hasCat ? `LEFT JOIN ${ident(D)}.\`atlas_staff_ticket_category\` c ON c.\`ticket_categ_id\` = t.\`ticket_categry\`` : ""}
@@ -124,6 +129,8 @@ async function fetchDashboard(cursor: string | null, since: Date): Promise<Sourc
       resolvedAt: toDateOrNull(r.ticket_resolved_at),
       requester: str(r.ticket_staff_name) || null,
       requesterDept: str(r.ticket_staff_dept_name) || null,
+      requesterEmail: str(r._req_email) || null,
+      csat: Number(r._csat) >= 1 && Number(r._csat) <= 5 ? Number(r._csat) : null,
       url: null,
       people,
       updatedAt: toDateOrNull(r._upd),
@@ -132,6 +139,10 @@ async function fetchDashboard(cursor: string | null, since: Date): Promise<Sourc
   const last = rows[rows.length - 1];
   return { items, cursor: makeCursor(toDateOrNull(last._upd), Number(last.ticket_id)), more: rows.length >= BATCH };
 }
+
+/** Column names a requester rating / e-mail may have on atlas_staff_tickets (the first that exists is read). */
+export const DASHBOARD_RATING_COLUMNS = ["csat", "csat_rating", "ticket_rating", "rating", "feedback_rating", "ticket_feedback_rating"];
+export const DASHBOARD_EMAIL_COLUMNS = ["ticket_staff_email", "staff_email", "ticket_staff_official_email"];
 
 export function dashboardSource(): SyncSource {
   return { id: "dashboard", label: "ATLAS Dashboard", configured: portalDbConfigured, fetch: fetchDashboard };

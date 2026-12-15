@@ -309,7 +309,7 @@ export const SYNC_OWNED_FIELDS = [
  * Filled by the sync only while blank, so a value typed by hand stays:
  * the department that reported a bug, and a release's type and outcome.
  */
-const SYNC_FILL_IF_BLANK = ["reportedBy", "releaseType", "outcome"] as const;
+const SYNC_FILL_IF_BLANK = ["reportedBy", "releaseType", "outcome", "requesterEmail"] as const;
 
 /** Release type given to a promotion to production. */
 export const SYNC_RELEASE_TYPE = "Production release";
@@ -363,6 +363,9 @@ export function recordFor(
     syncRef: item.ref,
     syncStatus: item.status,
     syncUrl: item.url ?? null,
+    ...(item.requesterEmail ? { requesterEmail: item.requesterEmail.trim().toLowerCase() } : {}),
+    // the requester's rating in the portal, on bugs and work items alike
+    ...(item.csat && item.csat >= 1 && item.csat <= 5 ? { stakeholderRating: item.csat } : {}),
   };
   if (logKey === "bugs") {
     return {
@@ -388,7 +391,6 @@ export function recordFor(
   // The portal's due date (TAT) is the date the work was committed for.
   const due = istDate(item.dueAt);
   if (due) record.committedDate = due;
-  if (item.csat && item.csat >= 1 && item.csat <= 5) record.stakeholderRating = item.csat;
   return { logKey, record };
 }
 

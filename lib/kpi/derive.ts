@@ -126,6 +126,22 @@ export function effectiveStoryPoints(rec: LogRecord, defaults: Record<string, nu
   return best;
 }
 
+/** Rating given when a resolved ticket was not rated: the problem was resolved. */
+export const UNRATED_RATING = 5;
+
+/**
+ * The requester rating a finished work item / resolved bug counts for: the rating
+ * given (1-5), else 5. Null while it is not finished, or when a portal closed it
+ * as invalid / cancelled (nothing was resolved).
+ */
+export function ratingCounted(rec: LogRecord): number | null {
+  const done = toDate(rec.completedDate) ?? toDate(rec.resolvedAt);
+  if (!done) return null;
+  if (str(rec.syncStatus) === "invalid") return null;
+  const v = num(rec.stakeholderRating);
+  return v !== null && v >= 1 && v <= 5 ? v : UNRATED_RATING;
+}
+
 /* ------------------------------- Release Log ----------------------------- */
 
 export function releaseSuccess(rec: LogRecord): Flag {
@@ -196,6 +212,7 @@ export function deriveFields(logKey: string, rec: LogRecord, env: DeriveEnv): Re
         timeTaken: workItemHours(rec),
         onTime: workItemOnTime(rec, env.today),
         pointsCounted: effectiveStoryPoints(rec, env.storyPointDefaults),
+        ratingCounted: ratingCounted(rec),
       };
     case "releases":
       return { success: releaseSuccess(rec) };
@@ -203,6 +220,7 @@ export function deriveFields(logKey: string, rec: LogRecord, env: DeriveEnv): Re
       return {
         resolutionHours: bugResolutionHours(rec),
         withinSla: bugWithinSla(rec, env.slaHours, env.now),
+        ratingCounted: ratingCounted(rec),
       };
     case "platformHealth":
       return { allChecksOk: platformAllOk(rec) };

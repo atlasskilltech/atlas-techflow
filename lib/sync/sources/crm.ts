@@ -129,6 +129,7 @@ async function fetchCrm(cursor: string | null, since: Date): Promise<SourceResul
       csat: Number.isFinite(csat) && csat > 0 ? csat : null,
       requester: str(r.raisedByName) || str(r.raisedByEmail) || null,
       requesterDept: null,
+      requesterEmail: str(r.raisedByEmail) || null,
       url: null,
       people,
       updatedAt,

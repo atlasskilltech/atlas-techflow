@@ -191,6 +191,7 @@ async function fetchTickets(def: PortalTicketDef, cursor: string | null, since: 
       csat: Number.isFinite(csat) && csat > 0 ? csat : null,
       requester: str(r.raised_by_name) || str(r._uq_name) || str(r.raised_by_email) || null,
       requesterDept: null,
+      requesterEmail: str(r.raised_by_email) || str(r._uq_email) || null,
       url: null,
       people,
       updatedAt,
