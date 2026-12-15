@@ -13,6 +13,7 @@ export type WorkspaceOp =
   | { op: "member.add"; member: Member }
   | { op: "member.update"; id: string; patch: Partial<Member> }
   | { op: "member.delete"; id: string }
+  | { op: "member.reorder"; ids: string[] }
   | { op: "config.patch"; patch: Partial<ConfigState> }
   | { op: "review.save"; review: Review };
 

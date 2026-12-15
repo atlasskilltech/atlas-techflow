@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, BadgeCheck, CircleSlash, Link2, Pencil, RefreshCw, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, BadgeCheck, GripVertical, CircleSlash, Link2, Pencil, RefreshCw, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
@@ -26,12 +26,13 @@ interface FormState {
   roleGroup: string;
   shiftArea: string;
   notes: string;
+  teamLabel: string;
 }
 
-const empty = (roleGroup: string): FormState => ({ email: "", name: "", title: "", roleGroup, shiftArea: "", notes: "" });
+const empty = (roleGroup: string): FormState => ({ email: "", name: "", title: "", roleGroup, shiftArea: "", notes: "", teamLabel: "" });
 
 export default function RosterPage() {
-  const { config, state, addMember, updateMember, deleteMember, reload } = useWorkspace();
+  const { config, state, addMember, updateMember, deleteMember, reorderMembers, reload } = useWorkspace();
   const { user } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
@@ -116,7 +117,15 @@ export default function RosterPage() {
   };
   const openEdit = (m: Member) => {
     setEditingId(m.id);
-    setForm({ email: m.email ?? "", name: m.name, title: m.title, roleGroup: m.roleGroup, shiftArea: m.shiftArea ?? "", notes: m.notes ?? "" });
+    setForm({
+      email: m.email ?? "",
+      name: m.name,
+      title: m.title,
+      roleGroup: m.roleGroup,
+      shiftArea: m.shiftArea ?? "",
+      notes: m.notes ?? "",
+      teamLabel: m.teamLabel ?? "",
+    });
     setError("");
     setOpen(true);
   };
@@ -133,6 +142,7 @@ export default function RosterPage() {
       roleGroup: form.roleGroup,
       shiftArea: config.rosterHasShift ? form.shiftArea.trim() : undefined,
       notes: form.notes.trim(),
+      teamLabel: form.teamLabel.trim(),
     };
     if (editingId) {
       updateMember(editingId, payload);
@@ -142,6 +152,22 @@ export default function RosterPage() {
       toast.success("Member added.");
     }
     setOpen(false);
+  };
+
+  // ── sequence: the order members are listed in, here and on every KPI view ──
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const moveTo = (id: string, to: number) => {
+    const ids = state.roster.map((m) => m.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || to < 0 || to >= ids.length || from === to) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    reorderMembers(ids);
+  };
+  const dropOn = (targetId: string) => {
+    if (dragId && dragId !== targetId) moveTo(dragId, state.roster.findIndex((m) => m.id === targetId));
+    setDragId(null);
+    setOverId(null);
   };
 
   const remove = async (m: Member) => {
@@ -204,7 +230,7 @@ export default function RosterPage() {
     <div>
       <PageHeader
         title="Team Roster"
-        description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. Role / Title is each member’s HRMS designation; KPI targets and weights follow it.`}
+        description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. Role / Title is each member’s HRMS designation; KPI targets and weights follow it. Drag ⋮⋮ or use the arrows to set the sequence members appear in on KPI views.`}
         action={
           canEdit ? (
             <div className="flex gap-2">
@@ -341,6 +367,9 @@ export default function RosterPage() {
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left">
+                  <th className="w-16 py-2.5 pl-3 pr-1 font-medium text-muted" title="Members are listed in this order on every KPI view">
+                    #
+                  </th>
                   <th className="px-4 py-2.5 font-medium text-muted">Member</th>
                   <th className="px-4 py-2.5 font-medium text-muted">Role / Title (designation)</th>
                   <th className="px-4 py-2.5 font-medium text-muted">Role group (team)</th>
@@ -350,8 +379,47 @@ export default function RosterPage() {
                 </tr>
               </thead>
               <tbody>
-                {state.roster.map((m) => (
-                  <tr key={m.id} className="border-b border-border last:border-0 hover:bg-surface-2/40">
+                {state.roster.map((m, i) => (
+                  <tr
+                    key={m.id}
+                    onDragOver={(e) => {
+                      if (!dragId) return;
+                      e.preventDefault();
+                      if (overId !== m.id) setOverId(m.id);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      dropOn(m.id);
+                    }}
+                    className={
+                      "border-b border-border last:border-0 hover:bg-surface-2/40 " +
+                      (dragId === m.id ? "opacity-40 " : "") +
+                      (overId === m.id && dragId && dragId !== m.id ? "bg-accent/60 shadow-[inset_0_2px_0_var(--primary)]" : "")
+                    }
+                  >
+                    <td className="py-2.5 pl-3 pr-1">
+                      <div className="flex items-center gap-1">
+                        {canEdit ? (
+                          <span
+                            draggable
+                            onDragStart={(e) => {
+                              setDragId(m.id);
+                              e.dataTransfer.effectAllowed = "move";
+                            }}
+                            onDragEnd={() => {
+                              setDragId(null);
+                              setOverId(null);
+                            }}
+                            className="cursor-grab text-muted hover:text-foreground active:cursor-grabbing"
+                            title="Drag to change the sequence"
+                            aria-label={`Drag ${m.name}`}
+                          >
+                            <GripVertical className="h-4 w-4" />
+                          </span>
+                        ) : null}
+                        <span className="w-5 text-center text-xs font-semibold tabular-nums text-muted">{i + 1}</span>
+                      </div>
+                    </td>
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-foreground">{m.name}</div>
                       {m.email ? (
@@ -369,12 +437,40 @@ export default function RosterPage() {
                       )}
                     </td>
                     <td className="px-4 py-2.5">
-                      {teamNameOf(m) ? <Badge tone="primary">{teamNameOf(m)}</Badge> : <span className="text-muted">—</span>}
+                      {m.teamLabel ? (
+                        <Badge tone="amber">
+                          <span title="Display label only — team membership, targets and access are unchanged">{m.teamLabel}</span>
+                        </Badge>
+                      ) : teamNameOf(m) ? (
+                        <Badge tone="primary">{teamNameOf(m)}</Badge>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
                     </td>
                     {config.rosterHasShift && <td className="px-4 py-2.5 text-muted">{m.shiftArea || "—"}</td>}
                     <td className="max-w-[220px] truncate px-4 py-2.5 text-muted">{m.notes || "—"}</td>
                     {canEdit && (
                       <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Move up"
+                          title="Move up"
+                          disabled={i === 0}
+                          onClick={() => moveTo(m.id, i - 1)}
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Move down"
+                          title="Move down"
+                          disabled={i === state.roster.length - 1}
+                          onClick={() => moveTo(m.id, i + 1)}
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </Button>
                         <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => openEdit(m)}>
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -458,6 +554,20 @@ export default function RosterPage() {
                   </option>
                 ))}
               </Select>
+            )}
+          </Field>
+          <Field
+            label="Role group label"
+            help="Display only — shown instead of the team name in the Role group column (e.g. Leadership for the team's manager). Team membership, targets and access don't change. Leave blank to show the team name."
+          >
+            {(id) => (
+              <Input
+                id={id}
+                value={form.teamLabel}
+                maxLength={255}
+                placeholder={(editingId && teamNameOf(state.roster.find((x) => x.id === editingId)!)) || "Team name"}
+                onChange={(e) => setForm({ ...form, teamLabel: e.target.value })}
+              />
             )}
           </Field>
           {config.rosterHasShift && (

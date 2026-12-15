@@ -41,6 +41,8 @@ interface Store {
   addMember: (m: Omit<Member, "id">) => void;
   updateMember: (id: string, patch: Partial<Member>) => void;
   deleteMember: (id: string) => void;
+  /** Set the roster sequence (KPI views list members in this order). */
+  reorderMembers: (ids: string[]) => void;
   /** Saves a config change; resolves true once the server has it (false + an error toast if not). */
   updateConfig: (patch: Partial<ConfigState>) => Promise<boolean>;
   setPeriod: (p: PeriodState) => void;
@@ -280,6 +282,18 @@ export function WorkspaceStoreProvider({
     const deleteMember: Store["deleteMember"] = (id) =>
       commit((prev) => ({ ...prev, roster: prev.roster.filter((m) => m.id !== id) }), { op: "member.delete", id });
 
+    const reorderMembers: Store["reorderMembers"] = (ids) =>
+      commit(
+        (prev) => {
+          const pos = new Map(ids.map((x, i) => [x, i]));
+          const roster = prev.roster
+            .map((m) => (pos.has(m.id) ? { ...m, sortOrder: pos.get(m.id) } : m))
+            .sort((a, b) => (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER));
+          return { ...prev, roster };
+        },
+        { op: "member.reorder", ids },
+      );
+
     const updateConfig: Store["updateConfig"] = (patch) =>
       commit((prev) => ({ ...prev, config: { ...prev.config, ...patch } }), { op: "config.patch", patch });
 
@@ -344,6 +358,7 @@ export function WorkspaceStoreProvider({
       addMember,
       updateMember,
       deleteMember,
+      reorderMembers,
       updateConfig,
       setPeriod,
       setScorecard,

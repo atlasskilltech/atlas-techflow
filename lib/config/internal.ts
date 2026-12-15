@@ -24,6 +24,7 @@ function platformHealth(c: KpiContext) {
 const kpis: KpiDef[] = [
   {
     id: "in_story_points",
+    source: { log: "workItems", date: "completedDate", credit: "assignedTo", uses: ["storyPoints"] },
     name: "Delivery: Story points delivered",
     shortName: "Story points delivered",
     area: "Delivery",
@@ -35,6 +36,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_ontime",
+    source: { log: "workItems", date: "committedDate", credit: "assignedTo", uses: ["committedDate", "completedDate"] },
     name: "Delivery: Work items delivered on time",
     shortName: "Work items on time",
     area: "Delivery",
@@ -54,6 +56,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_first_time_right",
+    source: { log: "workItems", date: "completedDate", credit: "assignedTo", uses: ["reworked"] },
     name: "Delivery: Done right first time",
     shortName: "Done right first time",
     area: "Delivery",
@@ -70,6 +73,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_stakeholder",
+    source: { log: "workItems", date: "completedDate", credit: "assignedTo", uses: ["stakeholderRating"] },
     name: "Delivery: Stakeholder rating (1-5)",
     shortName: "Stakeholder rating",
     area: "Delivery",
@@ -84,6 +88,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_releases",
+    source: { log: "releases", date: "releaseDate", credit: "releasedBy", uses: ["releaseType"] },
     name: "Releases: Releases deployed",
     shortName: "Releases deployed",
     area: "Releases",
@@ -95,6 +100,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_release_success",
+    source: { log: "releases", date: "releaseDate", credit: "releasedBy", uses: ["outcome", "criticalDefect7d"] },
     name: "Releases: Release success rate",
     shortName: "Release success rate",
     area: "Releases",
@@ -109,6 +115,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_bugs_sla",
+    source: { log: "bugs", date: "reportedAt", credit: "assignedTo", uses: ["severity", "resolvedAt"] },
     name: "Quality: Bugs resolved within SLA",
     shortName: "Bugs within SLA",
     area: "Quality",
@@ -123,6 +130,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_bugs_resolved",
+    source: { log: "bugs", date: "resolvedAt", credit: "assignedTo", uses: [] },
     name: "Quality: Bugs resolved",
     shortName: "Bugs resolved",
     area: "Quality",
@@ -134,6 +142,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_uptime",
+    source: { log: "platformHealth", date: "month", credit: "owner", uses: ["uptime"] },
     name: "Infra: Platform uptime",
     shortName: "Platform uptime",
     area: "Infra",
@@ -144,6 +153,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_compliance",
+    source: { log: "platformHealth", date: "month", credit: "owner", uses: ["backupsVerified", "patchesOnTime", "cloudCost", "budget"] },
     name: "Infra: Backup, patching & cost compliance",
     shortName: "Backup / patch / cost compliance",
     area: "Infra",

@@ -18,6 +18,14 @@ export interface Member {
   notes?: string;
   /** Login email of the user this roster entry belongs to (links Users ↔ Roster). */
   email?: string | null;
+  /** Position in the roster (lower = earlier). Decides the order members are listed in, KPI views included. */
+  sortOrder?: number;
+  /**
+   * Display-only label for the Role group (team) column, e.g. "Leadership"
+   * for the team's own manager. Changes nothing else — targets, access and
+   * team membership are unaffected.
+   */
+  teamLabel?: string;
 }
 
 /** A generic log record. Fields beyond id/source are defined per log. */
@@ -159,9 +167,22 @@ export interface KpiDef {
   isCount?: boolean;
   /** Custom team types: the target the admin set in the builder. */
   defaultTarget?: number;
+  /**
+   * Which log entries feed this KPI, for the KPI guide on KPI Targets & Settings:
+   * the log, the date field that places an entry in a period, the field that
+   * credits it to a person, and the other fields it reads. Display only.
+   */
+  source?: KpiSource;
   /** compute the raw actual value, or null when there is no data. */
   actual: (ctx: KpiContext) => number | null;
   /** classify a log record as a "red row" for this KPI's log (optional). */
+}
+
+export interface KpiSource {
+  log: string;
+  date: string;
+  credit: string;
+  uses?: string[];
 }
 
 export interface AreaDef {

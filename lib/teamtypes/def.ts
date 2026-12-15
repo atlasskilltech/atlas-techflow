@@ -203,6 +203,12 @@ export function buildCustomConfig(def: TeamTypeDef): WorkspaceConfig {
     measure: describeKpi(k, def),
     isCount: k.kind === "count" || k.kind === "sum",
     defaultTarget: k.target,
+    source: {
+      log: k.logKey,
+      date: DATE_KEY,
+      credit: BY_KEY,
+      uses: [k.field, k.filterField, k.startField, k.endField].filter((f): f is string => !!f),
+    },
     actual: actualFor(k),
   }));
 

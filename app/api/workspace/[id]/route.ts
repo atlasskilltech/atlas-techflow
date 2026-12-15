@@ -17,6 +17,7 @@ import {
   memberByEmail,
   patchConfig,
   renameInRecords,
+  reorderMembers,
   upsertReview,
   writeMember,
   writeRecord,
@@ -187,6 +188,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         await deleteMember(id, op.id);
         break;
 
+      case "member.reorder": {
+        if (!can(me.role, "editRoster")) return forbidden();
+        if (!Array.isArray(op.ids)) return json({ error: "Invalid order." }, 400);
+        const known = new Set((await listRoster(id)).map((m) => m.id));
+        await reorderMembers(id, op.ids.map(String).filter((x) => known.has(x)));
+        break;
+      }
+
       case "config.patch":
         if (!can(me.role, "editTargets")) return forbidden();
         await patchConfig(id, op.patch);
@@ -233,6 +242,8 @@ function cleanMember(m: Member): Member {
     shiftArea: m.shiftArea?.trim() || undefined,
     notes: m.notes?.trim() || undefined,
     email: m.email?.trim().toLowerCase() || null,
+    sortOrder: Number.isFinite(Number(m.sortOrder)) && m.sortOrder != null ? Number(m.sortOrder) : undefined,
+    teamLabel: m.teamLabel?.trim().slice(0, 255) || undefined,
   };
 }
 

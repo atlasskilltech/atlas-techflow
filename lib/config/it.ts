@@ -29,6 +29,7 @@ function assets(ctx: KpiContext) {
 const kpis: KpiDef[] = [
   {
     id: "it_tickets_resolved",
+    source: { log: "tickets", date: "resolvedAt", credit: "assignedTo", uses: [] },
     name: "Support: Tickets resolved",
     shortName: "Tickets resolved",
     area: "Support",
@@ -41,6 +42,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_within_sla",
+    source: { log: "tickets", date: "loggedAt", credit: "assignedTo", uses: ["priority", "resolvedAt"] },
     name: "Support: Resolved within SLA",
     shortName: "Resolved within SLA",
     area: "Support",
@@ -55,6 +57,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_fcr",
+    source: { log: "tickets", date: "resolvedAt", credit: "assignedTo", uses: ["fixedFirstContact"] },
     name: "Support: First-contact resolution",
     shortName: "First-contact resolution",
     area: "Support",
@@ -69,6 +72,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_no_reopen",
+    source: { log: "tickets", date: "resolvedAt", credit: "assignedTo", uses: ["reopened"] },
     name: "Support: Resolved without reopening",
     shortName: "Resolved without reopening",
     area: "Support",
@@ -85,6 +89,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_satisfaction",
+    source: { log: "tickets", date: "resolvedAt", credit: "assignedTo", uses: ["userRating"] },
     name: "Support: User satisfaction (1-5)",
     shortName: "User satisfaction",
     area: "Support",
@@ -95,6 +100,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_net_wifi_sla",
+    source: { log: "tickets", date: "loggedAt", credit: "assignedTo", uses: ["category", "priority", "resolvedAt"] },
     name: "Network: Network & Wi-Fi tickets within SLA",
     shortName: "Network & Wi-Fi within SLA",
     area: "Network",
@@ -112,6 +118,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_acct_sla",
+    source: { log: "tickets", date: "loggedAt", credit: "assignedTo", uses: ["category", "priority", "resolvedAt"] },
     name: "Accounts: Account, password & M365 requests within SLA",
     shortName: "Accounts & M365 within SLA",
     area: "Accounts",
@@ -129,6 +136,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_onboarding_ontime",
+    source: { log: "onboarding", date: "requiredBy", credit: "handledBy", uses: ["completedOn"] },
     name: "Accounts: Onboarding & exits completed on time",
     shortName: "Onboarding & exits on time",
     area: "Accounts",
@@ -148,6 +156,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_assets_verified",
+    source: { log: "assets", date: "lastVerified", credit: "custodian", uses: [] },
     name: "Assets: Assets physically verified",
     shortName: "Assets verified",
     area: "Assets",
@@ -159,6 +168,7 @@ const kpis: KpiDef[] = [
   },
   {
     id: "it_av_coverage",
+    source: { log: "assets", date: "lastVerified", credit: "custodian", uses: ["status", "type", "antivirus"] },
     name: "Assets: Antivirus coverage on managed devices",
     shortName: "Antivirus coverage",
     area: "Assets",

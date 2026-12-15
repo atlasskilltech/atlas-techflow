@@ -13,7 +13,7 @@ import { DateRangeControl } from "@/components/kpi/controls";
 import { attainTone, type AttainTone } from "@/components/kpi/format";
 import type { Rating } from "@/lib/types";
 
-type SortKey = "score-desc" | "score-asc" | "name";
+type SortKey = "roster" | "score-desc" | "score-asc" | "name";
 
 const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
 
@@ -44,7 +44,7 @@ export default function MatrixPage() {
   const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
   const rows = useMemo(() => scoreAllMembers(config, state, period, now), [config, state, period, now]);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("score-desc");
+  const [sort, setSort] = useState<SortKey>("roster");
 
   const weightWarnings = useMemo(() => {
     const bad: string[] = [];
@@ -81,6 +81,7 @@ export default function MatrixPage() {
           (r) => r.member.name.toLowerCase().includes(q) || `${r.member.title ?? ""} ${r.member.roleGroup ?? ""}`.toLowerCase().includes(q),
         )
       : [...rows];
+    if (sort === "roster") return list; // roster sequence (set on Team Roster)
     list.sort((a, b) => {
       if (sort === "name") return a.member.name.localeCompare(b.member.name);
       const sa = a.score ?? -1;
@@ -169,6 +170,7 @@ export default function MatrixPage() {
                 className="h-9 rounded-lg border border-border bg-background pl-8 pr-3 text-sm text-foreground focus:border-primary focus:outline-none"
                 aria-label="Sort"
               >
+                <option value="roster">Roster sequence</option>
                 <option value="score-desc">Score: high → low</option>
                 <option value="score-asc">Score: low → high</option>
                 <option value="name">Name A → Z</option>

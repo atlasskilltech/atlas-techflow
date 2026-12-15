@@ -87,6 +87,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "roster_techtrack", column: "email", ddl: "VARCHAR(255) NULL AFTER notes" },
   { table: "users_techtrack", column: "workspace", ddl: "VARCHAR(32) NULL AFTER picture" },
   { table: "users_techtrack", column: "team_id", ddl: "VARCHAR(128) NULL AFTER workspace" },
+  { table: "roster_techtrack", column: "sort_order", ddl: "INT NULL AFTER email" },
+  { table: "roster_techtrack", column: "team_label", ddl: "VARCHAR(255) NULL AFTER sort_order" },
 ];
 
 /** Additive column migrations for tables created by an older schema.sql. */
