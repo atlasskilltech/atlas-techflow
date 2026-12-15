@@ -1,5 +1,6 @@
 "use client";
 
+import { pageNumbers } from "@/lib/ui/page-numbers";
 import { useState } from "react";
 import { ArrowUpDown, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
@@ -333,21 +334,53 @@ export function LogTable({ logKey }: { logKey: string }) {
       </Card>
 
       {/* Pagination */}
-      <div className="mt-3 flex items-center justify-between text-xs text-muted">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>
-          {sorted.length} {sorted.length === 1 ? "entry" : "entries"}
-          {records.length !== sorted.length ? ` (of ${records.length})` : ""}
+          {sorted.length === 0 ? (
+            "0 entries"
+          ) : (
+            <>
+              Showing{" "}
+              <span className="font-semibold text-foreground">
+                {safePage * PAGE_SIZE + 1}–{Math.min(sorted.length, (safePage + 1) * PAGE_SIZE)}
+              </span>{" "}
+              of <span className="font-semibold text-foreground">{sorted.length}</span>{" "}
+              {sorted.length === 1 ? "entry" : "entries"}
+            </>
+          )}
+          {records.length !== sorted.length ? ` (filtered from ${records.length})` : ""}
         </span>
         {pageCount > 1 && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
-              Prev
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(0)} aria-label="First page" title="First page">
+              «
             </Button>
-            <span>
-              Page {safePage + 1} / {pageCount}
-            </span>
-            <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>
-              Next
+            <Button variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)} aria-label="Previous page" title="Previous page">
+              ‹ Prev
+            </Button>
+            {pageNumbers(safePage, pageCount).map((n, i) =>
+              n === null ? (
+                <span key={`gap${i}`} className="px-1">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={n}
+                  variant={n === safePage ? "primary" : "outline"}
+                  size="sm"
+                  onClick={() => setPage(n)}
+                  aria-label={`Page ${n + 1}`}
+                  aria-current={n === safePage ? "page" : undefined}
+                >
+                  {n + 1}
+                </Button>
+              ),
+            )}
+            <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)} aria-label="Next page" title="Next page">
+              Next ›
+            </Button>
+            <Button variant="outline" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(pageCount - 1)} aria-label="Last page" title="Last page">
+              »
             </Button>
           </div>
         )}
