@@ -90,6 +90,23 @@ describe("score re-weighting when a KPI has no data", () => {
     expect(r.cells.find((c) => c.kpiId === "k2")?.attainment).toBeNull();
     expect(r.weakestKpiId).toBe("k1");
   });
+
+  it("a KPI marked N/A for one person is left out of that person's score only", () => {
+    const period = { start: new Date("2026-11-01"), end: new Date("2026-11-30") };
+    const now = new Date("2027-01-01");
+    const k2Data: KpiDef = { ...k2, actual: () => 0.4 };
+    const both: WorkspaceConfig = { ...cfg, kpis: [k1, k2Data] };
+    const roster = [
+      { id: "m1", name: "Asha", title: "", roleGroup: "R" },
+      { id: "m2", name: "Ben", title: "", roleGroup: "R" },
+    ];
+    const st: WorkspaceState = { ...state, roster, config: { ...state.config, memberNa: { m1: ["k2"] } } };
+    const asha = scoreSubject(both, st, "R", "Asha", period, now);
+    expect(asha.score).toBeCloseTo(0.8, 6);
+    expect(asha.cells.find((c) => c.kpiId === "k2")?.attainment).toBeNull();
+    const ben = scoreSubject(both, st, "R", "Ben", period, now);
+    expect(ben.score).toBeCloseTo(0.6, 6);
+  });
 });
 
 describe("default weight columns total 100%", () => {

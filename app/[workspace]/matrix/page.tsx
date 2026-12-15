@@ -185,7 +185,7 @@ export default function MatrixPage() {
         ) : visible.length === 0 ? (
           <EmptyState title="No matches" message={`Nobody matches “${query}”.`} />
         ) : (
-          <div className="scroll-thin max-h-[calc(100vh-260px)] overflow-auto">
+          <div className="scroll-thin overflow-x-auto">
             <table className="w-full border-separate border-spacing-0 text-sm">
               <thead>
                 <tr>
