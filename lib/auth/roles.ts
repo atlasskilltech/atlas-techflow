@@ -61,9 +61,12 @@ export function canManageRole(actor: Role | string | null | undefined, target: R
 }
 
 /** Emails that are always Super Admin (SUPER_ADMIN_EMAILS and the bootstrap ADMIN_EMAIL, comma-separated). */
+/** Built-in Super Admins (the portal owner), on top of SUPER_ADMIN_EMAILS / ADMIN_EMAIL. */
+export const BUILT_IN_SUPER_ADMINS = ["prasun.pakhira@atlasuniversity.edu.in"];
+
 export function bootstrapSuperAdmins(env: Record<string, string | undefined> = process.env): string[] {
-  return [env.SUPER_ADMIN_EMAILS, env.ADMIN_EMAIL]
+  return [env.SUPER_ADMIN_EMAILS, env.ADMIN_EMAIL, ...BUILT_IN_SUPER_ADMINS]
     .flatMap((v) => String(v ?? "").split(/[,\s;]+/))
     .map((e) => e.trim().toLowerCase())
-    .filter((e) => /^\S+@\S+\.\S+$/.test(e));
+    .filter((e, i, all) => /^\S+@\S+\.\S+$/.test(e) && all.indexOf(e) === i);
 }

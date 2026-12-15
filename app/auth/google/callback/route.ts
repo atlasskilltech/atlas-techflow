@@ -3,8 +3,9 @@ import { STATE_COOKIE, appBaseUrl, exchangeCode } from "@/lib/auth/google";
 import { ensureAdmin, findByEmail, updateUser } from "@/lib/db/users";
 import { setSessionCookie } from "@/lib/auth/session";
 import { defaultTypeId } from "@/lib/db/team-types";
-import { bootstrapSuperAdmins, isAdmin } from "@/lib/auth/roles";
-import { releaseMember, teamOfManager } from "@/lib/db/teams";
+import { isAdmin } from "@/lib/auth/roles";
+import { promoteBootstrapSuperAdmin } from "@/lib/auth/guard";
+import { teamOfManager } from "@/lib/db/teams";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,11 +38,7 @@ export async function GET(req: NextRequest) {
 
     // SUPER_ADMIN_EMAILS (and the bootstrap ADMIN_EMAIL) are always Super Admin. A team they
     // manage stays theirs; a Standard User leaves their team (Super Admins aren't team members).
-    if (user.role !== "Super Admin" && bootstrapSuperAdmins().includes(user.email.toLowerCase())) {
-      if (user.role === "Member") await releaseMember(user.id);
-      await updateUser(user.id, { role: "Super Admin" });
-      user.role = "Super Admin";
-    }
+    await promoteBootstrapSuperAdmin(user);
 
     // Fill in the name from Google if the admin left it blank, and keep the
     // Google profile photo up to date so it shows as the user's avatar.

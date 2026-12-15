@@ -5,16 +5,17 @@
  */
 import { findById, updateUser } from "@/lib/db/users";
 import { memberByEmail } from "@/lib/db/workspace";
-import { ensureTeams } from "@/lib/db/teams";
+import { ensureTeams, releaseMember } from "@/lib/db/teams";
 import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
 import { readSession } from "./session";
 import type { User } from "./types";
-import { isAdmin } from "@/lib/auth/roles";
+import { bootstrapSuperAdmins, isAdmin } from "@/lib/auth/roles";
 
 export async function currentUser(): Promise<User | null> {
   const session = await readSession();
   if (!session) return null;
   let user = await findById(session.sub);
+  if (user) await promoteBootstrapSuperAdmin(user);
   if (user && !isAdmin(user.role) && !user.workspace) {
     await ensureTeams(); // the one-time teams upgrade sets most people's workspace
     user = await findById(session.sub);
@@ -24,6 +25,18 @@ export async function currentUser(): Promise<User | null> {
     await updateUser(user.id, { workspace: user.workspace }); // remember it
   }
   return user;
+}
+
+/**
+ * SUPER_ADMIN_EMAILS, ADMIN_EMAIL and the built-in owner are always Super
+ * Admin — on their next request, no new sign-in needed. A team they manage
+ * stays theirs; a Standard User leaves their team (Super Admins aren't members).
+ */
+export async function promoteBootstrapSuperAdmin(user: User): Promise<void> {
+  if (user.role === "Super Admin" || !bootstrapSuperAdmins().includes(user.email.toLowerCase())) return;
+  if (user.role === "Member") await releaseMember(user.id);
+  await updateUser(user.id, { role: "Super Admin" });
+  user.role = "Super Admin";
 }
 
 /**
