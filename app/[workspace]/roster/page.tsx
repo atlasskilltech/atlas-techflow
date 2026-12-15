@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Link2, Pencil, RefreshCw, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, BadgeCheck, CircleSlash, Link2, Pencil, RefreshCw, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
 import type { Member } from "@/lib/types";
-import type { User } from "@/lib/auth/types";
+import type { Team, User } from "@/lib/auth/types";
+import type { TitleSyncRow } from "@/lib/hr/titles";
 import { defaultRoleGroup } from "@/lib/repo/ops";
+import { targetRoleFor } from "@/lib/hr/titles";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -56,6 +58,33 @@ export default function RosterPage() {
       active = false;
     };
   }, [canEdit]);
+  // Teams (Users & Teams) — the Role Group column shows the member's team name.
+  const [teams, setTeams] = useState<Team[]>([]);
+  useEffect(() => {
+    if (!canEdit) return;
+    let active = true;
+    fetch("/api/teams", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<Team[]>) : []))
+      .then((list) => {
+        if (active) setTeams(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canEdit]);
+  const teamNameOf = useMemo(() => {
+    const byId = new Map(teams.map((t) => [t.id, t]));
+    const here = teams.filter((t) => t.workspace === config.id);
+    return (m: Member): string => {
+      const u = m.email ? users.find((x) => x.email.toLowerCase() === m.email!.toLowerCase()) : undefined;
+      const own = u ? (u.teamId ? byId.get(u.teamId) : teams.find((t) => t.managerId === u.id)) : undefined;
+      if (own) return own.name;
+      // One team in this team type: everyone on the roster is in it.
+      return here.length === 1 ? here[0].name : "";
+    };
+  }, [teams, users, config.id]);
+
   const linked = useMemo(
     () => new Set(state.roster.map((m) => (m.email ?? "").toLowerCase()).filter(Boolean)),
     [state.roster],
@@ -128,19 +157,26 @@ export default function RosterPage() {
     }
   };
 
-  // Designations come from HRMS. This reads HRMS now and says, per member, why
-  // a designation did or did not match.
-  type HrRow = { memberId: string; name: string; how: string; designation: string | null; hrName: string | null; updated: boolean };
+  // Designations come from HRMS, matched by e-mail. The button opens a PREVIEW of
+  // what would change; "Sync" writes it (Role / Title = designation, and the
+  // member's targets follow the designation).
   const [hrBusy, setHrBusy] = useState(false);
-  const [hrReport, setHrReport] = useState<{ connected: boolean; members: HrRow[] } | null>(null);
-  const syncDesignations = async () => {
+  const [hrReport, setHrReport] = useState<{ connected: boolean; applied: boolean; updated?: number; members: TitleSyncRow[] } | null>(
+    null,
+  );
+  const callHr = async (apply: boolean) => {
     setHrBusy(true);
     try {
-      const res = await fetch(`/api/hr/titles?workspace=${encodeURIComponent(config.id)}`, { method: "POST" });
+      const res = await fetch(`/api/hr/titles?workspace=${encodeURIComponent(config.id)}${apply ? "&apply=1" : ""}`, {
+        method: "POST",
+      });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error || "Could not read HRMS.");
       setHrReport(body);
-      await reload();
+      if (apply) {
+        await reload();
+        toast.success(body.updated ? `${body.updated} member${body.updated === 1 ? "" : "s"} updated from HRMS.` : "Already up to date.");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not read HRMS.");
     } finally {
@@ -149,22 +185,30 @@ export default function RosterPage() {
   };
   const HOW: Record<string, string> = {
     email: "Matched by e-mail",
-    name: "Matched by name",
-    "first-last": "Matched by first and last name",
+    "name-only": "Found in HRMS by name only — add their official e-mail on the roster to sync",
     ambiguous: "More than one person in HRMS has this name — add their official e-mail on the roster",
     "no-designation": "Found in HRMS, but no designation is set there",
-    "not-found": "Not found in HRMS — check the e-mail on the roster",
+    "not-found": "Not found in HRMS by e-mail — check the e-mail on the roster",
   };
+  const hrRows = hrReport?.members ?? [];
+  const hrChanges = hrRows.filter((r) => r.change);
+  const hrSame = hrRows.filter((r) => !r.change && r.how === "email" && r.designation);
+  const hrMissed = hrRows.filter((r) => !(r.how === "email" && r.designation));
+  const hrGroups: { key: string; label: string; rows: TitleSyncRow[] }[] = [
+    { key: "change", label: hrReport?.applied ? "Updated" : "Will be updated", rows: hrChanges },
+    { key: "missed", label: "Not synced", rows: hrMissed },
+    { key: "same", label: "Already up to date", rows: hrSame },
+  ];
 
   return (
     <div>
       <PageHeader
         title="Team Roster"
-        description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. The role group decides which targets and weights apply.`}
+        description={`Up to ${config.id === "it" ? 12 : config.id === "internal" ? 40 : 100} members. Role / Title is each member’s HRMS designation; KPI targets and weights follow it.`}
         action={
           canEdit ? (
             <div className="flex gap-2">
-            <Button variant="secondary" onClick={syncDesignations} disabled={hrBusy}>
+            <Button variant="secondary" onClick={() => callHr(false)} disabled={hrBusy}>
               <RefreshCw className={`h-4 w-4 ${hrBusy ? "animate-spin" : ""}`} /> Update designations from HRMS
             </Button>
             <Button onClick={openAdd}>
@@ -196,26 +240,95 @@ export default function RosterPage() {
       )}
 
       {hrReport && (
-        <Modal open onClose={() => setHrReport(null)} title="Designations from HRMS">
+        <Modal
+          open
+          onClose={() => setHrReport(null)}
+          size="lg"
+          title="Designations from HRMS"
+          subtitle={
+            hrReport.applied
+              ? "Sync complete. Role / Title is each member's HRMS designation, matched by e-mail."
+              : "Preview — nothing has changed yet. Role / Title becomes each member's HRMS designation, matched by e-mail; targets follow the designation."
+          }
+          footer={
+            hrReport.applied || !hrReport.connected ? (
+              <Button onClick={() => setHrReport(null)}>Done</Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setHrReport(null)}>
+                  Cancel
+                </Button>
+                <Button onClick={() => callHr(true)} disabled={hrBusy || hrChanges.length === 0}>
+                  <RefreshCw className={`h-4 w-4 ${hrBusy ? "animate-spin" : ""}`} />
+                  {hrChanges.length ? `Sync ${hrChanges.length} member${hrChanges.length === 1 ? "" : "s"}` : "Nothing to sync"}
+                </Button>
+              </>
+            )
+          }
+        >
           {!hrReport.connected ? (
             <p className="text-sm text-muted">HRMS could not be read. Check the HRMS connection under Integrations.</p>
           ) : (
-            <ul className="space-y-2 text-sm">
-              {hrReport.members.map((r) => (
-                <li key={r.memberId} className="rounded-lg border border-border p-2.5">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
-                    {r.designation && <BadgeCheck className="h-4 w-4 text-primary" />}
-                    {r.name}
-                    {r.updated && <Badge tone="green">Updated</Badge>}
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { n: hrChanges.length, label: hrReport.applied ? "Updated" : "To update", tone: "text-primary" },
+                  { n: hrSame.length, label: "Up to date", tone: "text-foreground" },
+                  { n: hrMissed.length, label: "Not synced", tone: hrMissed.length ? "text-amber" : "text-foreground" },
+                ].map((t) => (
+                  <div key={t.label} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-center">
+                    <div className={`text-xl font-bold ${t.tone}`}>{t.n}</div>
+                    <div className="text-[11px] font-medium text-muted">{t.label}</div>
                   </div>
-                  <div className="mt-0.5 text-xs text-muted">
-                    {r.designation ? `${r.designation} · ` : ""}
-                    {HOW[r.how] ?? r.how}
-                    {r.hrName && r.hrName !== r.name ? ` (HRMS name: ${r.hrName})` : ""}
+                ))}
+              </div>
+              {hrGroups
+                .filter((g) => g.rows.length)
+                .map((g) => (
+                  <div key={g.key}>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      {g.label} ({g.rows.length})
+                    </p>
+                    <ul className="space-y-1.5 text-sm">
+                      {g.rows.map((r) => (
+                        <li key={r.memberId} className="rounded-lg border border-border px-3 py-2">
+                          <div className="flex items-center gap-2 font-medium text-foreground">
+                            {g.key === "missed" ? (
+                              <CircleSlash className="h-4 w-4 shrink-0 text-amber" />
+                            ) : (
+                              <BadgeCheck className="h-4 w-4 shrink-0 text-primary" />
+                            )}
+                            <span className="truncate">{r.name}</span>
+                            {r.email && <span className="truncate text-xs font-normal text-muted">{r.email}</span>}
+                          </div>
+                          {g.key === "change" ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="text-muted line-through">{r.currentTitle || "No title"}</span>
+                              <ArrowRight className="h-3 w-3 text-muted" />
+                              <span className="font-semibold text-primary">{r.newTitle}</span>
+                              {r.newTargetRole !== r.currentTargetRole && (
+                                <span className="text-muted">· targets: {r.newTargetRole}</span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 text-xs text-muted">
+                              {r.designation ? `${r.designation} · ` : ""}
+                              {HOW[r.how] ?? r.how}
+                              {r.hrName && r.hrName !== r.name ? ` (HRMS name: ${r.hrName})` : ""}
+                            </div>
+                          )}
+                          {r.noTargetColumn && (
+                            <div className="mt-1 flex items-center gap-1 text-xs text-amber">
+                              <AlertTriangle className="h-3 w-3" /> No KPI targets for &ldquo;{r.newTitle}&rdquo; yet — targets
+                              stay on {r.newTargetRole || "the default role"}. Add it under KPI Targets & Settings.
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                </li>
-              ))}
-            </ul>
+                ))}
+            </div>
           )}
         </Modal>
       )}
@@ -229,8 +342,8 @@ export default function RosterPage() {
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left">
                   <th className="px-4 py-2.5 font-medium text-muted">Member</th>
-                  <th className="px-4 py-2.5 font-medium text-muted">Role / title</th>
-                  <th className="px-4 py-2.5 font-medium text-muted">Role group</th>
+                  <th className="px-4 py-2.5 font-medium text-muted">Role / Title (designation)</th>
+                  <th className="px-4 py-2.5 font-medium text-muted">Role group (team)</th>
                   {config.rosterHasShift && <th className="px-4 py-2.5 font-medium text-muted">Shift / area</th>}
                   <th className="px-4 py-2.5 font-medium text-muted">Notes</th>
                   {canEdit && <th className="px-4 py-2.5 text-right font-medium text-muted">Actions</th>}
@@ -249,9 +362,14 @@ export default function RosterPage() {
                         <div className="mt-0.5 text-xs text-muted">No login linked</div>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-muted">{m.title || "—"}</td>
                     <td className="px-4 py-2.5">
-                      <Badge tone="slate">{m.roleGroup}</Badge>
+                      <div className="text-foreground">{m.title || "—"}</div>
+                      {m.roleGroup && m.roleGroup !== m.title && (
+                        <div className="mt-0.5 text-xs text-muted">Targets: {m.roleGroup}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {teamNameOf(m) ? <Badge tone="primary">{teamNameOf(m)}</Badge> : <span className="text-muted">—</span>}
                     </td>
                     {config.rosterHasShift && <td className="px-4 py-2.5 text-muted">{m.shiftArea || "—"}</td>}
                     <td className="max-w-[220px] truncate px-4 py-2.5 text-muted">{m.notes || "—"}</td>
@@ -318,10 +436,20 @@ export default function RosterPage() {
           <Field label="Team member" required error={error}>
             {(id) => <Input id={id} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
           </Field>
-          <Field label="Role / title">
-            {(id) => <Input id={id} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />}
+          <Field label="Role / Title (designation)" help="Filled from HRMS by e-mail with “Update designations from HRMS”.">
+            {(id) => (
+              <Input
+                id={id}
+                value={form.title}
+                onChange={(e) => {
+                  const title = e.target.value;
+                  const col = targetRoleFor(title, config.roleGroups);
+                  setForm({ ...form, title, roleGroup: col ?? form.roleGroup });
+                }}
+              />
+            )}
           </Field>
-          <Field label="Role group (sets targets)" required>
+          <Field label="Targets based on" help="Follows the designation when it has a column under KPI Targets & Settings." required>
             {(id) => (
               <Select id={id} value={form.roleGroup} onChange={(e) => setForm({ ...form, roleGroup: e.target.value })}>
                 {config.roleGroups.map((rg) => (

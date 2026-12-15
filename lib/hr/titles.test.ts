@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Member } from "@/lib/types";
-import { titleMatches, titleUpdates } from "./titles";
+import { planTitleSync, targetRoleFor, titleMatches, titleUpdates } from "./titles";
 
 const dir = {
   departments: ["Tech", "Admin"],
@@ -43,5 +43,45 @@ describe("HRMS designation matching report", () => {
       ["no-designation", null],
       ["not-found", null],
     ]);
+  });
+});
+
+describe("HRMS sync plan (e-mail only, targets follow the designation)", () => {
+  const d = {
+    departments: ["Tech"],
+    people: {
+      Tech: [
+        { name: "Faizan Shaikh", designation: "web developer", email: "faizan@atlas.edu" },
+        { name: "Imran Kapadia", designation: "Chief Technology Officer", email: "imran@atlas.edu" },
+        { name: "Aamir Khan", designation: "Senior Associate - Backend Development", email: "aamir.k@atlas.edu" },
+        { name: "Done Already", designation: "Web Developer", email: "done@atlas.edu" },
+      ],
+    },
+  };
+  const groups = ["Senior Associate - Backend Development", "Web Developer"];
+  const roster = [
+    m("Faizan Shaikh", "FAIZAN@atlas.edu", "Old", "Senior Associate - Backend Development"),
+    m("Imran Kapadia", "imran@atlas.edu", "", "Web Developer"),
+    m("Aamir Khan", "aamir@gmail.com", "", "Web Developer"),
+    m("Done Already", "done@atlas.edu", "Web Developer", "Web Developer"),
+  ];
+  const rows = planTitleSync(roster, d, groups);
+  const by = (n: string) => rows.find((r) => r.name === n)!;
+
+  it("writes the designation by e-mail and moves targets to its column", () => {
+    expect(by("Faizan Shaikh")).toMatchObject({ how: "email", newTitle: "web developer", newTargetRole: "Web Developer", change: true });
+  });
+  it("keeps the current targets when the designation has no column, and says so", () => {
+    expect(by("Imran Kapadia")).toMatchObject({ newTitle: "Chief Technology Officer", newTargetRole: "Web Developer", noTargetColumn: true, change: true });
+  });
+  it("never writes a name-only match", () => {
+    expect(by("Aamir Khan")).toMatchObject({ how: "name-only", newTitle: "", change: false });
+  });
+  it("reports an up-to-date member as no change", () => {
+    expect(by("Done Already").change).toBe(false);
+  });
+  it("folds case and punctuation when finding the targets column", () => {
+    expect(targetRoleFor("senior associate – backend development", groups)).toBe("Senior Associate - Backend Development");
+    expect(targetRoleFor("CTO", groups)).toBeNull();
   });
 });

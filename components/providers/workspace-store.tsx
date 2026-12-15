@@ -41,7 +41,8 @@ interface Store {
   addMember: (m: Omit<Member, "id">) => void;
   updateMember: (id: string, patch: Partial<Member>) => void;
   deleteMember: (id: string) => void;
-  updateConfig: (patch: Partial<ConfigState>) => void;
+  /** Saves a config change; resolves true once the server has it (false + an error toast if not). */
+  updateConfig: (patch: Partial<ConfigState>) => Promise<boolean>;
   setPeriod: (p: PeriodState) => void;
   setScorecard: (patch: Partial<ScorecardState>) => void;
   setTrendFirstMonth: (m: string) => void;
@@ -175,10 +176,12 @@ export function WorkspaceStoreProvider({
     (producer: (prev: WorkspaceState) => WorkspaceState, op: WorkspaceOp) => {
       setState((prev) => (prev ? producer(prev) : prev));
       pendingOps[config.id] = (pendingOps[config.id] ?? 0) + 1;
-      repository
+      return repository
         .apply(config.id, op)
+        .then(() => true)
         .catch((err: unknown) => {
           toast.error(err instanceof Error ? err.message : "Could not save your change.");
+          return false;
         })
         .finally(() => {
           pendingOps[config.id] -= 1;
