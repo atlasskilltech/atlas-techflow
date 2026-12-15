@@ -12,7 +12,7 @@ import { can } from "@/lib/auth";
 import type { ConfigState, KpiTargets } from "@/lib/types";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
+import { Input, Select, Switch } from "@/components/ui/field";
 import { RoleTargets, AllRolesGlance } from "@/components/targets/role-targets";
 import { KpiGuide } from "@/components/targets/kpi-guide";
 import { ListsEditor } from "@/components/targets/list-editor";
@@ -133,6 +133,18 @@ export default function TargetsPage() {
     });
   };
 
+  const setRoleWeights = (col: string, weights: Record<string, number>) => {
+    setDraft((d) => {
+      const all = { ...d.weights };
+      for (const [kpiId, value] of Object.entries(weights)) {
+        const current = all[kpiId] ?? { wholeTeam: 0, byRole: {} };
+        all[kpiId] =
+          col === "wholeTeam" ? { ...current, wholeTeam: value } : { ...current, byRole: { ...current.byRole, [col]: value } };
+      }
+      return { ...d, weights: all };
+    });
+  };
+
   const saveButtons = canEdit ? (
     <>
       <Button variant="outline" onClick={discard} disabled={!dirty || saving}>
@@ -163,6 +175,7 @@ export default function TargetsPage() {
           grids={{ targets: cfg.targets, weights: cfg.weights }}
           canEdit={canEdit}
           onCell={setCell}
+          onWeights={setRoleWeights}
         />
         <AllRolesGlance config={config} grids={{ targets: cfg.targets, weights: cfg.weights }} />
       </Card>
@@ -293,7 +306,7 @@ export default function TargetsPage() {
         <Card className="overflow-hidden">
           <CardHeader
             title="Not applicable — by person"
-            subtitle="Tick a KPI to make it N/A for that person only: it shows N/A in the Productivity Matrix and Scorecard and is left out of their score (the rest re-weight). A greyed tick is N/A for their whole role group (weight 0 in the targets above)."
+            subtitle="Switch a KPI off to make it not applicable for that person only: it shows N/A in the Productivity Matrix and Scorecard and is left out of their score (their other KPIs re-weight). A greyed-out switch is off for their whole role, set in the role's targets above."
           />
           <div className="scroll-thin overflow-x-auto">
             <table className="w-full text-sm">
@@ -319,24 +332,23 @@ export default function TargetsPage() {
                       {config.kpis.map((k) => {
                         const byRole = (cfg.weights[k.id]?.byRole[m.roleGroup] ?? 0) === 0;
                         return (
-                          <td key={k.id} className="px-2 py-1.5 text-center">
-                            <input
-                              type="checkbox"
-                              aria-label={`${k.shortName} not applicable for ${m.name}`}
-                              title={byRole ? `N/A for every ${m.roleGroup}` : mine.has(k.id) ? "N/A for this person" : "Applies"}
+                          <td key={k.id} className="px-2 py-1.5 text-center"><div className="flex justify-center">
+                            <Switch
+                              label={`${k.shortName} applies to ${m.name}`}
+                              title={byRole ? `Off for every ${m.roleGroup} (switch it on in the role's targets above)` : mine.has(k.id) ? "Off for this person" : "On"}
                               disabled={!canEdit || byRole}
-                              checked={byRole || mine.has(k.id)}
-                              onChange={(e) => {
+                              checked={!byRole && !mine.has(k.id)}
+                              onChange={(on) => {
                                 const next = new Set(mine);
-                                if (e.target.checked) next.add(k.id);
-                                else next.delete(k.id);
+                                if (on) next.delete(k.id);
+                                else next.add(k.id);
                                 const all = { ...cfg.memberNa };
                                 if (next.size) all[m.id] = [...next];
                                 else delete all[m.id];
                                 patch({ memberNa: all });
                               }}
-                              className="h-4 w-4 accent-[var(--primary)]"
                             />
+                            </div>
                           </td>
                         );
                       })}

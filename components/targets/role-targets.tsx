@@ -5,7 +5,8 @@ import Link from "next/link";
 import { CheckCircle2, ChevronDown, ClipboardList, TriangleAlert } from "lucide-react";
 import type { ConfigState, KpiDef, KpiTargets, WorkspaceConfig } from "@/lib/types";
 import { cn, round } from "@/lib/utils";
-import { Input } from "@/components/ui/field";
+import { Input, Switch } from "@/components/ui/field";
+import { toggleWeight } from "@/lib/kpi/weights";
 
 type Grids = Pick<ConfigState, "targets" | "weights">;
 
@@ -30,11 +31,14 @@ export function RoleTargets({
   grids,
   canEdit,
   onCell,
+  onWeights,
 }: {
   config: WorkspaceConfig;
   grids: Grids;
   canEdit: boolean;
   onCell: (field: "targets" | "weights", kpiId: string, col: string, value: number) => void;
+  /** Set several weights of one role at once (switching a KPI on/off rebalances the rest). */
+  onWeights: (col: string, weights: Record<string, number>) => void;
 }) {
   const columns = ["wholeTeam", ...config.roleGroups];
   const [col, setCol] = useState(columns[0]);
@@ -45,6 +49,14 @@ export function RoleTargets({
   const areaLabel = new Map(config.areas.map((a) => [a.key, a.label]));
   const logLabel = new Map(config.logs.map((l) => [l.key, l.label]));
   const t = total(active);
+  // Weight a KPI had before it was switched off, so switching it back on restores it.
+  const [lastWeight, setLastWeight] = useState<Record<string, number>>({});
+  const toggle = (kpiId: string, on: boolean) => {
+    const current = Object.fromEntries(config.kpis.map((k) => [k.id, valueOf(grids.weights[k.id], active)]));
+    const key = `${active}:${kpiId}`;
+    if (!on) setLastWeight((m) => ({ ...m, [key]: current[kpiId] }));
+    onWeights(active, toggleWeight(current, kpiId, on, lastWeight[key]));
+  };
 
   return (
     <div className="grid lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -105,6 +117,7 @@ export function RoleTargets({
                 <th className="w-10 px-3 py-2.5 text-center font-medium">#</th>
                 <th className="px-3 py-2.5 font-medium">KPI</th>
                 <th className="hidden px-3 py-2.5 font-medium md:table-cell">Logged in</th>
+                <th className="w-20 px-3 py-2.5 font-medium">Applies</th>
                 <th className="w-44 px-3 py-2.5 font-medium">Target</th>
                 <th className="w-36 px-3 py-2.5 font-medium">Weight</th>
               </tr>
@@ -113,8 +126,9 @@ export function RoleTargets({
               {config.kpis.map((k, i) => {
                 const target = valueOf(grids.targets[k.id], active);
                 const weight = valueOf(grids.weights[k.id], active);
+                const on = weight > 0;
                 return (
-                  <tr key={k.id} className={cn("border-t border-border", weight === 0 && "opacity-60")}>
+                  <tr key={k.id} className={cn("border-t border-border", !on && "bg-surface-2/40")}>
                     <td className="px-3 py-2 text-center">
                       <a
                         href={`#kpi-${k.id}`}
@@ -141,13 +155,22 @@ export function RoleTargets({
                       )}
                     </td>
                     <td className="px-3 py-2">
+                      <Switch
+                        checked={on}
+                        disabled={!canEdit}
+                        onChange={(v) => toggle(k.id, v)}
+                        label={`${k.shortName} applies to ${label(active)}`}
+                        title={on ? "On: counts in the score. Switch off if this KPI does not apply." : "Off: not applicable, left out of the score"}
+                      />
+                    </td>
+                    <td className={cn("px-3 py-2", !on && "opacity-40")}>
                       <div className="flex items-center gap-1.5">
                         <Input
                           type="number"
                           step={k.unit === "count" ? 1 : 0.1}
                           min={0}
                           max={k.unit === "rating" ? 5 : undefined}
-                          disabled={!canEdit}
+                          disabled={!canEdit || !on}
                           value={targetToInput(k.unit, target)}
                           onChange={(e) => onCell("targets", k.id, active, inputToTarget(k.unit, Number(e.target.value)))}
                           className="h-8 w-20 text-right text-xs"
@@ -157,21 +180,24 @@ export function RoleTargets({
                       </div>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          type="number"
-                          step={1}
-                          min={0}
-                          max={100}
-                          disabled={!canEdit}
-                          value={round(weight * 100, 4)}
-                          onChange={(e) => onCell("weights", k.id, active, round(Number(e.target.value) / 100, 6))}
-                          className="h-8 w-16 text-right text-xs"
-                          aria-label={`${k.shortName} weight`}
-                        />
-                        <span className="text-[11px] text-muted">%</span>
-                        {weight === 0 && <span className="text-[10px] text-muted">N/A</span>}
-                      </div>
+                      {on ? (
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            type="number"
+                            step={1}
+                            min={1}
+                            max={100}
+                            disabled={!canEdit}
+                            value={round(weight * 100, 4)}
+                            onChange={(e) => onCell("weights", k.id, active, round(Number(e.target.value) / 100, 6))}
+                            className="h-8 w-16 text-right text-xs"
+                            aria-label={`${k.shortName} weight`}
+                          />
+                          <span className="text-[11px] text-muted">%</span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted">Off</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -181,7 +207,8 @@ export function RoleTargets({
         </div>
         <p className="border-t border-border px-4 py-2.5 text-[11px] text-muted">
           Score for each KPI = actual ÷ target (capped at 100%). The overall score is the weighted average of those, using
-          the weights above. A weight of 0% means the KPI does not apply to this role.
+          the weights above. Switch a KPI off when it does not apply to this role: its weight is shared out over the KPIs
+          still on, so the total stays 100% (switching it back on restores its weight).
         </p>
       </div>
     </div>
