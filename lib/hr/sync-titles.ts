@@ -2,7 +2,7 @@
 import { allConfigs } from "@/lib/db/team-types";
 import { listRoster, writeMember } from "@/lib/db/workspace";
 import { getHrDirectory } from "./directory";
-import { titleUpdates } from "./titles";
+import { planTitleSync } from "./titles";
 
 const REFRESH_MS = 10 * 60_000;
 let lastRun = 0;
@@ -30,8 +30,12 @@ export async function syncRosterTitles(): Promise<number> {
     if (!dir) return 0;
     let changed = 0;
     for (const cfg of await allConfigs()) {
-      for (const { member, title } of titleUpdates(await listRoster(cfg.id), dir)) {
-        await writeMember(cfg.id, { ...member, title });
+      const roster = await listRoster(cfg.id);
+      const byId = new Map(roster.map((m) => [m.id, m]));
+      for (const row of planTitleSync(roster, dir, cfg.roleGroups)) {
+        const member = byId.get(row.memberId);
+        if (!row.change || !member) continue;
+        await writeMember(cfg.id, { ...member, title: row.newTitle, roleGroup: row.newTargetRole });
         changed += 1;
       }
     }
