@@ -160,7 +160,7 @@ export default function UsersPage() {
   const rowProps = { me, isAdmin, teams, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
+    <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">{isAdmin ? "Users & Teams" : "My Team"}</h1>
         <p className="mt-1 text-sm text-muted">

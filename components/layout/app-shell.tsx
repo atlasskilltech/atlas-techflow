@@ -167,7 +167,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
           <ThemeToggle />
           <UserMenu />
         </header>
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 animate-in">{children}</main>
+        <main className="w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 animate-in">{children}</main>
       </div>
     </div>
   );
