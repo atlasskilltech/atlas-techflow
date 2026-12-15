@@ -886,6 +886,20 @@ function RoleOptions({ actorRole }: { actorRole: Role }) {
 
 /** What each role can do, so an admin picks the right one. */
 function RolesGuide({ myRole, canAssign }: { myRole: Role; canAssign: boolean }) {
+  const [admins, setAdmins] = useState<{ name: string; role: Role }[] | null>(null);
+  useEffect(() => {
+    if (canAssign) return;
+    let live = true;
+    fetch("/api/users/admins", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => live && setAdmins(Array.isArray(d) ? d : []))
+      .catch(() => live && setAdmins([]));
+    return () => {
+      live = false;
+    };
+  }, [canAssign]);
+  const supers = (admins ?? []).filter((a) => a.role === "Super Admin");
+  const canGiveSuper = supers.length ? supers : (admins ?? []);
   return (
     <Card>
       <CardHeader
@@ -906,6 +920,23 @@ function RolesGuide({ myRole, canAssign }: { myRole: Role; canAssign: boolean })
             <p className="mt-2 text-xs text-muted">{ROLE_INFO[r]}</p>
           </div>
         ))}
+        {!canAssign && admins ? (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs text-foreground sm:col-span-2 xl:col-span-4">
+            {admins.length ? (
+              <>
+                <span className="font-semibold">Who can change your role: </span>
+                {admins.map((a) => `${a.name} (${roleLabel(a.role)})`).join(", ")}.
+                <span className="text-muted">
+                  {" "}
+                  Making someone a Super Admin needs a Super Admin
+                  {`: ${canGiveSuper.map((a) => a.name).join(", ")}`}.
+                </span>
+              </>
+            ) : (
+              <span>No Admin account exists yet. The server&apos;s ADMIN_EMAIL account becomes Super Admin at its first sign-in.</span>
+            )}
+          </div>
+        ) : null}
       </CardBody>
     </Card>
   );
