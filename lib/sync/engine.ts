@@ -163,10 +163,12 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         }
         let cursor = st?.cursor ?? null;
         try {
-          // GitHub is read again from the start: drop its old rows first (side-branch commits are no longer read).
-          if (fullReason && src.id === "github") await clearSourceActivity("github");
           for (let b = 0; b < MAX_BATCHES; b++) {
             const res = await src.fetch(cursor, since);
+            // GitHub read again from the start: only once the read has SUCCEEDED, swap its
+            // old rows (e.g. side-branch commits no longer read) for the new ones. A failed
+            // read (rate limit, timeout) leaves the old numbers in place.
+            if (b === 0 && fullReason && src.id === "github" && res.items.length) await clearSourceActivity("github");
             const w = await writeItems(res.items, team, aliases);
             row.items += w.items;
             row.credited += w.credited;
