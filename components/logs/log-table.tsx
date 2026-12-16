@@ -2,7 +2,7 @@
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { Fragment, useEffect, useState } from "react";
-import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
@@ -12,7 +12,6 @@ import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
 import { Badge, SourceBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
@@ -20,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
+import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
 import { hasValue } from "@/lib/log/multi";
 import {
   BLANK,
@@ -274,20 +274,13 @@ export function LogTable({ logKey }: { logKey: string }) {
                 ]}
               />
             )}
-            <div className="relative min-w-[200px] flex-1 lg:max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted" />
-              <Input
-                value={f.q}
-                onChange={(e) => setFilter({ q: e.target.value })}
-                placeholder={`Search ${log.label.toLowerCase()}…`}
-                className="h-9 pl-8"
-                aria-label={`Search ${log.label}`}
-              />
-            </div>
-            <Button variant={showFilters ? "secondary" : "outline"} size="sm" className="h-9" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
-              <SlidersHorizontal className="h-4 w-4" /> Filters
-              {panelCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">{panelCount}</span>}
-            </Button>
+            <SearchFilter
+              value={f.q}
+              onChange={(v) => setFilter({ q: v })}
+              placeholder={`Search ${log.label.toLowerCase()}…`}
+              aria-label={`Search ${log.label}`}
+            />
+            <FiltersButton open={showFilters} onToggle={() => setShowFilters((v) => !v)} count={panelCount} />
           </div>
           <div className="flex gap-2">
             {canEdit && (
@@ -311,7 +304,7 @@ export function LogTable({ logKey }: { logKey: string }) {
         </div>
 
         {showFilters && (
-          <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-border pt-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-3.5 flex flex-wrap items-center gap-2.5 border-t border-border pt-3.5">
             {fieldFilters.map((field) => (
               <MultiFilter
                 key={field.key}
@@ -332,7 +325,6 @@ export function LogTable({ logKey }: { logKey: string }) {
               />
             )}
             {dates.length > 0 && (
-              <div className="sm:col-span-2">
                 <DateRangeFilter
                   label="Date"
                   preset={f.datePreset}
@@ -343,16 +335,10 @@ export function LogTable({ logKey }: { logKey: string }) {
                   field={f.dateField}
                   onFieldChange={(v) => setFilter({ dateField: v })}
                 />
-              </div>
             )}
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">Quick</span>
-              <div>
-                <ToggleChip on={f.redOnly} onChange={(v) => setFilter({ redOnly: v })} tone="red">
-                  Red rows only
-                </ToggleChip>
-              </div>
-            </div>
+            <ToggleChip on={f.redOnly} onChange={(v) => setFilter({ redOnly: v })} tone="red">
+              Red rows only
+            </ToggleChip>
           </div>
         )}
 

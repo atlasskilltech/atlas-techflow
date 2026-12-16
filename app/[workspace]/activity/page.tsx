@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink, Network, RefreshCw, Trash2 } from "lucide-react";
+import { CircleDot, ExternalLink, Globe, Layers, Network, RefreshCw, Shapes, Trash2, UserRound } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
+import { DateRangeFilter, FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";
@@ -285,44 +286,61 @@ export default function PortalActivityPage() {
       />
 
       <Card className="mb-5">
-        <CardBody className="flex flex-wrap items-end gap-3">
-          <label className="text-xs text-muted">
-            From
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="mt-1 h-9" />
-          </label>
-          <label className="text-xs text-muted">
-            To
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="mt-1 h-9" />
-          </label>
-          <Select value={member} onChange={(e) => setMember(e.target.value)} className="h-9 w-auto" aria-label="Team member">
-            <option value="all">All team members</option>
-            {members.map(([email, name]) => (
-              <option key={email} value={email}>
-                {name}
-              </option>
-            ))}
-          </Select>
-          <Select value={portal} onChange={(e) => setPortal(e.target.value)} className="h-9 w-auto" aria-label="Portal">
-            <option value="all">All portals</option>
-            {Object.entries(PORTALS).filter(([id]) => id !== "webinsight").map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select value={kind} onChange={(e) => setKind(e.target.value)} className="h-9 w-auto" aria-label="Type">
-            <option value="all">Tickets & code</option>
-            <option value="ticket">Tickets</option>
-            <option value="commit">Commits</option>
-            <option value="pr">Pull requests</option>
-            <option value="release">Releases (UAT → Production)</option>
-          </Select>
-          <Input
-            placeholder="Search ticket no, subject…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-9 w-56"
-          />
+        <CardBody>
+          <FilterBar
+            canClear={member !== "all" || portal !== "all" || kind !== "all" || search !== ""}
+            onClear={() => {
+              setMember("all");
+              setPortal("all");
+              setKind("all");
+              setSearch("");
+            }}
+          >
+            <SearchFilter value={search} onChange={setSearch} placeholder="Search ticket no, subject…" />
+            <DateRangeFilter
+              label="Date"
+              start={from}
+              end={to}
+              onChange={({ start, end }) => {
+                setFrom(start);
+                setTo(end);
+              }}
+            />
+            <FilterSelect
+              label="Team member"
+              icon={<UserRound className="h-4 w-4" />}
+              allValue="all"
+              allLabel="All team members"
+              value={member}
+              onChange={setMember}
+              options={members.map(([email, name]) => ({ value: email, label: name }))}
+            />
+            <FilterSelect
+              label="Portal"
+              icon={<Globe className="h-4 w-4" />}
+              allValue="all"
+              allLabel="All portals"
+              value={portal}
+              onChange={setPortal}
+              options={Object.entries(PORTALS)
+                .filter(([id]) => id !== "webinsight")
+                .map(([id, label]) => ({ value: id, label }))}
+            />
+            <FilterSelect
+              label="Type"
+              icon={<Layers className="h-4 w-4" />}
+              allValue="all"
+              allLabel="Tickets & code"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "ticket", label: "Tickets" },
+                { value: "commit", label: "Commits" },
+                { value: "pr", label: "Pull requests" },
+                { value: "release", label: "Releases (UAT → Production)" },
+              ]}
+            />
+          </FilterBar>
         </CardBody>
       </Card>
 
@@ -384,31 +402,35 @@ export default function PortalActivityPage() {
           subtitle={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first`}
         />
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
-          <Select value={itemStatus} onChange={(e) => setItemStatus(e.target.value)} className="h-9 w-auto" aria-label="Status">
-            <option value="all">All statuses</option>
-            <option value="open">Open / in progress</option>
-            <option value="done">Resolved / closed / merged</option>
-          </Select>
-          <Select value={itemType} onChange={(e) => setItemType(e.target.value)} className="h-9 w-auto" aria-label="Item type">
-            <option value="all">All types</option>
-            {itemTypes.map((t) => (
-              <option key={t} value={t}>
-                {typeLabel(t)}
-              </option>
-            ))}
-          </Select>
-          {(itemStatus !== "all" || itemType !== "all") && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setItemStatus("all");
-                setItemType("all");
-              }}
-            >
-              Clear
-            </Button>
-          )}
+          <FilterBar
+            canClear={itemStatus !== "all" || itemType !== "all"}
+            onClear={() => {
+              setItemStatus("all");
+              setItemType("all");
+            }}
+          >
+            <FilterSelect
+              label="Status"
+              icon={<CircleDot className="h-4 w-4" />}
+              allValue="all"
+              allLabel="All statuses"
+              value={itemStatus}
+              onChange={setItemStatus}
+              options={[
+                { value: "open", label: "Open / in progress" },
+                { value: "done", label: "Resolved / closed / merged" },
+              ]}
+            />
+            <FilterSelect
+              label="Item type"
+              icon={<Shapes className="h-4 w-4" />}
+              allValue="all"
+              allLabel="All types"
+              value={itemType}
+              onChange={setItemType}
+              options={itemTypes.map((t) => ({ value: t, label: typeLabel(t) }))}
+            />
+          </FilterBar>
         </div>
         {items.length === 0 ? (
           <EmptyState title="Nothing matches these filters" />

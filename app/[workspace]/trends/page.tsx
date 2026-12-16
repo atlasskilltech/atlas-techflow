@@ -5,7 +5,7 @@ import { useWorkspace } from "@/components/providers/workspace-store";
 import { trendSeries } from "@/lib/kpi/periods";
 import { fmtPct } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Select } from "@/components/ui/field";
+import { FilterSelect } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { MonthControl } from "@/components/kpi/controls";
 import { ScoreTrendChart, ValueBarChart } from "@/components/charts/charts";
@@ -85,13 +85,12 @@ export default function TrendsPage() {
               <CardHeader
                 title="KPI by month"
                 action={
-                  <Select value={kpiId} onChange={(e) => setKpiId(e.target.value)} className="h-9 w-48">
-                    {config.kpis.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.shortName}
-                      </option>
-                    ))}
-                  </Select>
+                  <FilterSelect
+                    label="KPI"
+                    value={kpiId}
+                    onChange={setKpiId}
+                    options={config.kpis.map((k) => ({ value: k.id, label: k.shortName }))}
+                  />
                 }
               />
               <CardBody>

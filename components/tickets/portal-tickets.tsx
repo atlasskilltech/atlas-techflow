@@ -7,15 +7,15 @@
  * that makes any ticket quick to find. Filtering logic: lib/tickets/filter.ts.
  */
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowUpDown, CheckCircle2, CircleDot, Download, ExternalLink, Inbox, Loader2, RefreshCw, Search, SlidersHorizontal, Timer } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, CheckCircle2, CircleDot, Download, ExternalLink, Inbox, Loader2, RefreshCw,  Timer } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/field";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
+import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { fmtDate, fmtDateTime, cn } from "@/lib/utils";
 import { portalLabel } from "@/lib/sync/display";
@@ -302,29 +302,26 @@ function TicketsView({ uid }: { uid: string }) {
       <Card className="mb-4 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <Segmented aria-label="Which tickets" value={view} onChange={(v) => set({ view: v })} options={viewTabs} />
-          <div className="flex flex-1 items-center gap-2 lg:max-w-md">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted" />
-              <Input value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Search ticket no., title, person, department…" className="h-9 pl-8" aria-label="Search tickets" />
-            </div>
-            <Button variant={showMore ? "secondary" : "outline"} size="sm" onClick={() => setShowMore((v) => !v)} aria-expanded={showMore}>
-              <SlidersHorizontal className="h-4 w-4" /> Filters
-              {activeCount(f) - (f.q.trim() ? 1 : 0) > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">{activeCount(f) - (f.q.trim() ? 1 : 0)}</span>
-              )}
-            </Button>
+          <div className="flex flex-1 items-center gap-2.5 lg:max-w-xl">
+            <SearchFilter
+              value={f.q}
+              onChange={(v) => set({ q: v })}
+              placeholder="Search ticket no., title, person, department…"
+              aria-label="Search tickets"
+              className="sm:max-w-none"
+            />
+            <FiltersButton open={showMore} onToggle={() => setShowMore((v) => !v)} count={activeCount(f) - (f.q.trim() ? 1 : 0)} />
           </div>
         </div>
 
         {showMore && (
-          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-border pt-4">
             <MultiFilter label="Portal" values={f.portals} onChange={(v) => set({ portals: v })} options={opts.portals} placeholder="All portals" />
             <MultiFilter label="Status" values={f.statuses} onChange={(v) => set({ statuses: v })} options={opts.statuses} placeholder="Any status" />
             <MultiFilter label="Priority" values={f.priorities} onChange={(v) => set({ priorities: v })} options={opts.priorities} placeholder="Any priority" />
             <MultiFilter label="Type" values={f.types} onChange={(v) => set({ types: v })} options={opts.types} placeholder="Any type" />
             <MultiFilter label="Assigned to" values={f.assignees} onChange={(v) => set({ assignees: v })} options={opts.assignees} placeholder="Anyone" />
             <MultiFilter label="Raised by" values={f.requesters} onChange={(v) => set({ requesters: v })} options={opts.requesters} placeholder="Anyone" />
-            <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4">
               <DateRangeFilter
                 label="Date"
                 preset={f.datePreset}
@@ -339,18 +336,12 @@ function TicketsView({ uid }: { uid: string }) {
                 field={f.dateField}
                 onFieldChange={(v) => set({ dateField: v as TicketFilters["dateField"] })}
               />
-            </div>
-            <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-3 xl:col-span-2">
-              <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">Quick</span>
-              <div className="flex flex-wrap gap-1.5">
-                <ToggleChip on={f.overdue} onChange={(v) => set({ overdue: v })} tone="red">
-                  Overdue only
-                </ToggleChip>
-                <ToggleChip on={f.unassigned} onChange={(v) => set({ unassigned: v })} tone="amber">
-                  Unassigned only
-                </ToggleChip>
-              </div>
-            </div>
+            <ToggleChip on={f.overdue} onChange={(v) => set({ overdue: v })} tone="red">
+              Overdue only
+            </ToggleChip>
+            <ToggleChip on={f.unassigned} onChange={(v) => set({ unassigned: v })} tone="amber">
+              Unassigned only
+            </ToggleChip>
           </div>
         )}
 
