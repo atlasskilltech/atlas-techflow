@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { internalConfig } from "@/lib/config";
+import type { User } from "@/lib/auth/types";
+
+const roster = [
+  { id: "m1", name: "Faizan Shaikh", title: "", roleGroup: "", email: "faizan@x.edu" },
+  { id: "m2", name: "Rizwan Hashmi", title: "", roleGroup: "", email: "rizwan@x.edu" },
+];
+const records = {
+  workItems: [{ id: "w1", source: "manual", workItem: "Old bug", assignedTo: "Rizwan Hashmi", status: "To do", dateCreated: "2026-12-01" }],
+};
+
+vi.mock("@/lib/db/team-types", () => ({
+  allConfigs: async () => [internalConfig],
+  resolveConfig: async (id: string) => (id === "internal" ? internalConfig : null),
+}));
+vi.mock("@/lib/db/workspace", () => ({
+  loadWorkspace: async () => ({ roster, records, config: { lists: { platform: ["CRM"], workType: ["Bug fix"] } } }),
+  listRoster: async () => roster,
+  memberByEmail: async (_w: string, email: string) => roster.find((m) => m.email === email) ?? null,
+  getRecord: async (_w: string, id: string) => {
+    const r = records.workItems.find((x) => x.id === id);
+    return r ? { logKey: "workItems", record: r } : null;
+  },
+}));
+vi.mock("@/lib/db/user-options", () => ({ listUserOptions: async () => ({}) }));
+vi.mock("@/lib/hr/directory", () => ({
+  getHrDirectory: async () => ({ departments: ["Admissions"], people: { Admissions: [{ name: "Riya Shah", designation: null }] } }),
+}));
+
+/** OpenAI answers: first a tool call, then a final message. */
+function stubOpenAi(calls: { name: string; args: unknown }[]) {
+  let i = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      const call = calls[i++];
+      const message = call
+        ? { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
+        : { role: "assistant", content: "Please press Confirm." };
+      return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.AI_API_KEY;
+});
+
+const ticket = {
+  workItem: "Lead export fails",
+  platform: "CRM",
+  workType: "Bug fix",
+  department: "Admissions",
+  requestedBy: "Riya Shah",
+  assignedTo: "Rizwan Hashmi",
+};
+
+async function ask(me: User, calls: { name: string; args: unknown }[]) {
+  process.env.AI_API_KEY = "k";
+  stubOpenAi(calls);
+  const { runAgent } = await import("./agent");
+  return runAgent({ me, current: "internal", history: [{ role: "user", content: "raise a ticket" }], portalTickets: async () => ({}) });
+}
+
+describe("Vincenzo: the conversation loop", () => {
+  it("prepares a ticket card for an Admin without saving it", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const out = await ask(admin, [{ name: "propose_add_entry", args: { workspace: "internal", values: ticket } }]);
+    expect(out.reply).toBe("Please press Confirm.");
+    expect(out.proposals).toHaveLength(1);
+    expect(out.proposals[0]).toMatchObject({ kind: "add", workspace: "internal", logLabel: "Work Item Log" });
+    expect(out.proposals[0].fields).toContainEqual({ label: "Assigned to", value: "Rizwan Hashmi" });
+  });
+
+  it("puts a Standard User on their own ticket, and won't let them change someone else's", async () => {
+    const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+    const out = await ask(member, [
+      { name: "propose_add_entry", args: { values: ticket } },
+      { name: "propose_update_entry", args: { id: "w1", values: { status: "Done" } } },
+      { name: "propose_delete_entry", args: { id: "w1" } },
+    ]);
+    expect(out.proposals).toHaveLength(1);
+    expect(out.proposals[0].fields).toContainEqual({ label: "Assigned to", value: "Faizan Shaikh; Rizwan Hashmi" });
+  });
+
+  it("does not prepare anything while a required field is missing", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const out = await ask(admin, [{ name: "propose_add_entry", args: { values: { workItem: "x" } } }]);
+    expect(out.proposals).toHaveLength(0);
+  });
+
+  it("says so plainly when the AI key is missing", async () => {
+    const { runAgent } = await import("./agent");
+    await expect(
+      runAgent({ me: { id: "a", email: "a@x", name: "A", role: "Admin" }, current: null, history: [{ role: "user", content: "hi" }], portalTickets: async () => ({}) }),
+    ).rejects.toThrow(/AI_API_KEY/);
+  });
+});

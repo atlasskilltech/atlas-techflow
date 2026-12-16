@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import type { TeamPerson } from "./types";
 
 /** Bump when a change to the crediting rules must re-credit old tickets. */
-export const SYNC_RULES_VERSION = "2026-12-16.1"; // every portal ticket is stored for Portal Tickets
+export const SYNC_RULES_VERSION = "2026-12-16.3"; // ATLAS_DASHBOARD: commits from every branch
 
 /** The sync_state row that remembers the last full re-read. */
 export const FULL_RESYNC_KEY = "__full_resync__";

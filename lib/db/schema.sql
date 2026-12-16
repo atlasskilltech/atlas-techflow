@@ -343,3 +343,31 @@ CREATE TABLE IF NOT EXISTS work_item_comments_techtrack (
   UNIQUE KEY uq_wicomments_external (external_key),
   KEY idx_wicomments_record (workspace_id, record_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Vincenzo Cassano (the TechTrack agent): each person's saved conversations,
+-- typed or spoken. A chat belongs to one user and only they read it.
+CREATE TABLE IF NOT EXISTS agent_chats_techtrack (
+  id          VARCHAR(64)  NOT NULL,
+  user_id     VARCHAR(128) NOT NULL,
+  title       VARCHAR(255) NOT NULL,
+  created_at  DATETIME(3)  NOT NULL,
+  updated_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_chats_user (user_id, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One message of a chat. images = JSON list of the pictures attached (data URLs),
+-- cards = JSON list of the changes Vincenzo prepared and what became of them,
+-- via = text or voice.
+CREATE TABLE IF NOT EXISTS agent_messages_techtrack (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  chat_id     VARCHAR(64)  NOT NULL,
+  role        VARCHAR(16)  NOT NULL,
+  content     MEDIUMTEXT   NOT NULL,
+  images      MEDIUMTEXT   NULL,
+  cards       MEDIUMTEXT   NULL,
+  via         VARCHAR(8)   NOT NULL DEFAULT 'text',
+  created_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_messages_chat (chat_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -6,9 +6,15 @@
  * login is matched to a team member by name ("SumairaSaifee" = "Sumaira
  * Saifee") or by an alias set on the Portal Activity page.
  *
+ * Commits come from each repo's DEFAULT branch only, except the repos in
+ * ALL_BRANCH_REPOS (ATLAS_DASHBOARD, whose app work lives on its android /
+ * iOS / testing / development branches): there EVERY branch is read, and a
+ * commit on several branches counts once.
+ *
  * Env: SYNC_GITHUB_TOKEN (or GITHUB_TOKEN), SYNC_GITHUB_ORG (default
  * atlasskilltech), SYNC_GITHUB_REPOS (optional comma list; default every repo
- * in the org), SYNC_GITHUB_INTERVAL_MIN (default 15).
+ * in the org), SYNC_GITHUB_INTERVAL_MIN (default 15),
+ * SYNC_GITHUB_ALL_BRANCH_REPOS (optional comma list, adds to ALL_BRANCH_REPOS).
  */
 import type { SourceResult, SyncItem, SyncSource } from "../types";
 import { toDateOrNull } from "./portal-db";
@@ -110,6 +116,24 @@ export async function canReadActions(key: string, owner: string, repos: string[]
     }
   }
   return null;
+}
+
+/** Repos whose EVERY branch is read, not only the default branch. */
+export const ALL_BRANCH_REPOS = ["ATLAS_DASHBOARD"];
+
+export function readsAllBranches(repo: string): boolean {
+  const extra = (process.env.SYNC_GITHUB_ALL_BRANCH_REPOS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const r = repo.trim().toLowerCase();
+  return ALL_BRANCH_REPOS.some((x) => x.toLowerCase() === r) || extra.includes(r);
+}
+
+const MAX_BRANCH_PAGES = 5;
+
+interface GhBranch {
+  name: string;
 }
 
 interface GhRepo {
@@ -230,29 +254,45 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
 
   const readRepo = async (repo: string): Promise<void> => {
     try {
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const commits = await gh<GhCommit[]>(
-          `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}&per_page=100&page=${page}`,
-        );
-        for (const c of commits) {
-          const at = toDateOrNull(c.commit.author?.date);
-          items.push({
-            source: "github",
-            kind: "commit",
-            externalId: `${repo}@${c.sha}`,
-            ref: `${repo}@${c.sha.slice(0, 7)}`,
-            title: (c.commit.message.split("\n")[0] || "").slice(0, 300),
-            itemType: "commit",
-            category: repo,
-            status: "merged",
-            createdAt: at,
-            resolvedAt: at,
-            url: c.html_url,
-            people: [{ login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at }],
-            updatedAt: at,
-          });
+      const seen = new Set<string>();
+      const readCommits = async (branch: string | null): Promise<void> => {
+        const sha = branch ? `&sha=${encodeURIComponent(branch)}` : "";
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const commits = await gh<GhCommit[]>(
+            `/repos/${org()}/${repo}/commits?since=${encodeURIComponent(from.toISOString())}${sha}&per_page=100&page=${page}`,
+          );
+          for (const c of commits) {
+            if (seen.has(c.sha)) continue;
+            seen.add(c.sha);
+            const at = toDateOrNull(c.commit.author?.date);
+            items.push({
+              source: "github",
+              kind: "commit",
+              externalId: `${repo}@${c.sha}`,
+              ref: `${repo}@${c.sha.slice(0, 7)}`,
+              title: (c.commit.message.split("\n")[0] || "").slice(0, 300),
+              itemType: "commit",
+              category: repo,
+              status: "merged",
+              createdAt: at,
+              resolvedAt: at,
+              url: c.html_url,
+              people: [{ login: c.author?.login ?? null, name: c.commit.author?.name ?? null, email: c.commit.author?.email ?? null, role: "author", at }],
+              updatedAt: at,
+            });
+          }
+          if (commits.length < 100) break;
         }
-        if (commits.length < 100) break;
+      };
+      // The default branch …
+      await readCommits(null);
+      // … and, for an all-branch repo, every other branch too (a commit already seen counts once).
+      if (readsAllBranches(repo)) {
+        for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
+          const branches = await gh<GhBranch[]>(`/repos/${org()}/${repo}/branches?per_page=100&page=${page}`);
+          for (const b of branches) if (b && typeof b.name === "string" && b.name) await readCommits(b.name);
+          if (branches.length < 100) break;
+        }
       }
 
       pulls: for (let page = 1; page <= MAX_PAGES; page++) {

@@ -258,10 +258,18 @@ SYNC_DASHBOARD_DB=atlas
 SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
 SYNC_CRM_DB=atlas_crm
 
+# Vincenzo Cassano (the TechTrack agent: chat + raise tickets by talking) — OpenAI
+AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
+# optional: AI_MODEL=gpt-4o-mini (must read pictures — attached screenshots)
+# Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=onyx, AI_STT_MODEL=whisper-1
+# Chats are saved per user in agent_chats_techtrack / agent_messages_techtrack.
+
 # GitHub (if not set in the UI) — read-only token; read every 15 min
 SYNC_GITHUB_TOKEN=...
 SYNC_GITHUB_ORG=atlasskilltech
 # optional: SYNC_GITHUB_REPOS=repo-a,repo-b, SYNC_GITHUB_INTERVAL_MIN=15
+# Commits come from the default branch only, except ATLAS_DASHBOARD (every branch);
+# optional: SYNC_GITHUB_ALL_BRANCH_REPOS=repo-c adds more every-branch repos
 ```
 
 Read-only MySQL user (run once as a MySQL admin):

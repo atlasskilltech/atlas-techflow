@@ -1,0 +1,493 @@
+/**
+ * Vincenzo Cassano — the TechTrack agent. SERVER-ONLY.
+ *
+ * Answers questions from TechTrack's own data and raises / updates / removes
+ * log entries (tickets, work items …) for the signed-in person, asking for
+ * whatever the form needs first. Everything is done AS that person:
+ *   - they only read the team types they can open (Admins: every one; a
+ *     Manager / Standard User: their own team's),
+ *   - portal tickets go through the same visibility rule as the Portal Tickets page,
+ *   - a change is only PROPOSED here (a signed card). Nothing is saved until the
+ *     person presses Confirm, and then it goes through POST /api/workspace/[id],
+ *     which enforces the role rules again (lib/agent/execute.ts).
+ */
+import type { User } from "@/lib/auth/types";
+import { can } from "@/lib/auth/permissions";
+import { isAdmin, roleLabel } from "@/lib/auth/roles";
+import { allConfigs, resolveConfig } from "@/lib/db/team-types";
+import { getRecord, listRoster, loadWorkspace, memberByEmail } from "@/lib/db/workspace";
+import { listUserOptions } from "@/lib/db/user-options";
+import { getHrDirectory } from "@/lib/hr/directory";
+import { splitMulti } from "@/lib/log/multi";
+import { employeeAssignees } from "@/lib/log/owners";
+import { ownerFieldOf } from "@/lib/repo/ops";
+import type { LogDef, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
+import { AGENT_NAME } from "./persona";
+import { chat, type ChatMessage, type ContentPart, type ToolDef } from "./openai";
+import type { AgentCard } from "./types";
+import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from "./record";
+import { signAction, type AgentAction } from "./action-token";
+
+const MAX_STEPS = 8;
+const MAX_ROWS = 40;
+
+export type Proposal = AgentCard;
+
+export interface AgentReply {
+  reply: string;
+  proposals: Proposal[];
+}
+
+interface Ctx {
+  me: User;
+  current: string | null;
+  workspaces: WorkspaceConfig[];
+  proposals: Proposal[];
+  /** HR directory, read once per question. */
+  hr?: Awaited<ReturnType<typeof getHrDirectory>> | null;
+}
+
+const show = (v: LogValue | undefined) => (v === null || v === undefined || v === "" ? "—" : String(v));
+
+async function workspacesFor(me: User): Promise<WorkspaceConfig[]> {
+  if (isAdmin(me.role)) return allConfigs();
+  const cfg = me.workspace ? await resolveConfig(me.workspace) : null;
+  return cfg ? [cfg] : [];
+}
+
+function pickWorkspace(ctx: Ctx, id: unknown): WorkspaceConfig | string {
+  const want = String(id ?? "").trim() || ctx.current || ctx.workspaces[0]?.id || "";
+  const cfg = ctx.workspaces.find((w) => w.id === want || w.name.toLowerCase() === want.toLowerCase());
+  return cfg ?? `You can't open the team type "${want}". You can open: ${ctx.workspaces.map((w) => `${w.id} (${w.name})`).join(", ") || "none"}.`;
+}
+
+function pickLog(cfg: WorkspaceConfig, key: unknown): LogDef | string {
+  const want = String(key ?? "").trim();
+  const log = want
+    ? cfg.logs.find((l) => l.key === want || l.label.toLowerCase() === want.toLowerCase())
+    : ticketLogOf(cfg.logs);
+  return log ?? `No log "${want}" in ${cfg.name}. Logs: ${cfg.logs.map((l) => `${l.key} (${l.label})`).join(", ")}.`;
+}
+
+async function hrDir(ctx: Ctx) {
+  if (ctx.hr === undefined) ctx.hr = await getHrDirectory().catch(() => null);
+  return ctx.hr;
+}
+
+/** Every choice each dropdown of `log` offers this person (lists, their own "Other" values, roster, HRMS). */
+async function choicesOf(ctx: Ctx, cfg: WorkspaceConfig, log: LogDef, departments: string[] = []): Promise<Choices> {
+  const state = await loadWorkspace(cfg.id);
+  const own = await listUserOptions(ctx.me.id, cfg.id).catch(() => ({}) as Record<string, string[]>);
+  const lists: Choices = { ...cfg.defaultLists, ...(state?.config.lists ?? {}) };
+  for (const [k, v] of Object.entries(own)) lists[k] = [...new Set([...(lists[k] ?? []), ...v])];
+  lists.members = (state?.roster ?? (await listRoster(cfg.id))).map((m) => m.name);
+  if (log.fields.some((f) => f.hrSource)) {
+    const dir = await hrDir(ctx);
+    for (const f of log.fields) {
+      if (f.hrSource === "departments") lists[`hr:departments:${f.key}`] = dir?.departments ?? lists[f.listKey ?? ""] ?? [];
+      if (f.hrSource === "people") {
+        const depts = departments.length ? departments : (dir?.departments ?? []);
+        lists[`hr:people:${f.key}`] = [...new Set(depts.flatMap((d) => (dir?.people[d] ?? []).map((p) => p.name)))];
+      }
+    }
+  }
+  return lists;
+}
+
+function describeForm(log: LogDef, choices: Choices) {
+  return log.fields
+    .filter((f) => !f.auto)
+    .map((f) => {
+      const offered = choicesFor(f, choices);
+      return {
+        key: f.key,
+        label: f.label,
+        type: f.type,
+        required: !!(f.required || f.requiredOnAdd),
+        ...(f.multiple ? { multiple: true } : {}),
+        ...(f.allowOther ? { allowOther: true } : {}),
+        ...(f.help ? { help: f.help } : {}),
+        ...(f.hrSource === "people" ? { note: `People in the department(s) chosen in "${f.dependsOn}". Use list_people.` } : {}),
+        ...(offered && f.hrSource !== "people" ? { choices: offered.slice(0, 150), ...(offered.length > 150 ? { moreChoices: offered.length - 150 } : {}) } : {}),
+      };
+    });
+}
+
+function titleOf(log: LogDef, r: Record<string, LogValue | undefined>): string {
+  const textField = log.fields.find((f) => f.type === "text" && f.required) ?? log.fields.find((f) => f.type === "text");
+  const t = textField ? r[textField.key] : null;
+  return t ? String(t).slice(0, 120) : `${log.singular} ${show(r[log.dateKey])}`;
+}
+
+function compact(log: LogDef, r: LogRecord) {
+  const out: Record<string, string> = { id: r.id, source: r.source };
+  for (const f of log.fields) {
+    const v = r[f.key];
+    if (v === null || v === undefined || v === "") continue;
+    out[f.label] = String(v).slice(0, 200);
+  }
+  return out;
+}
+
+function cardFields(log: LogDef, values: Record<string, LogValue>) {
+  return log.fields
+    .filter((f) => Object.hasOwn(values, f.key))
+    .map((f) => ({ label: f.label, value: show(values[f.key]) }));
+}
+
+/** A Standard User's own name on the roster (they only log their own work). */
+async function myRosterName(ctx: Ctx, cfg: WorkspaceConfig): Promise<string | null> {
+  return (await memberByEmail(cfg.id, ctx.me.email))?.name ?? null;
+}
+
+type Args = Record<string, unknown>;
+type ToolFn = (ctx: Ctx, args: Args) => Promise<unknown>;
+
+const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
+  list_logs: {
+    def: fn("list_logs", "The team types (workspaces) this person can open and the logs in each. Call this first if unsure where something lives.", {}),
+    run: async (ctx) =>
+      ctx.workspaces.map((w) => ({
+        workspace: w.id,
+        name: w.name,
+        logs: w.logs.map((l) => ({ key: l.key, label: l.label, singular: l.singular, isTicketLog: ticketLogOf(w.logs)?.key === l.key })),
+      })),
+  },
+
+  get_form: {
+    def: fn("get_form", "The fields of a log's Add form with their allowed choices. Call before proposing an entry.", {
+      workspace: str("Team type id, e.g. internal or it. Defaults to the page the person is on."),
+      log_key: str("Log key. Defaults to the ticket / work-item log."),
+    }),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const log = pickLog(cfg, a.log_key);
+      if (typeof log === "string") return { error: log };
+      return { workspace: cfg.id, log: log.key, label: log.label, fields: describeForm(log, await choicesOf(ctx, cfg, log)) };
+    },
+  },
+
+  list_people: {
+    def: fn("list_people", "People in HRMS departments (for 'Requested by'-style fields).", {
+      departments: { type: "array", items: { type: "string" }, description: "Department names." },
+    }),
+    run: async (ctx, a) => {
+      const dir = await hrDir(ctx);
+      if (!dir) return { error: "HRMS can't be read right now." };
+      const want = (Array.isArray(a.departments) ? a.departments : [a.departments]).map(String).filter(Boolean);
+      const byLower = new Map(dir.departments.map((d) => [d.toLowerCase(), d]));
+      const out: Record<string, string[]> = {};
+      for (const d of want) {
+        const real = byLower.get(d.toLowerCase());
+        out[real ?? d] = real ? (dir.people[real] ?? []).map((p) => p.name) : [];
+      }
+      return out;
+    },
+  },
+
+  search_entries: {
+    def: fn("search_entries", "Find log entries (tickets, work items, releases …) by text, status, person or date.", {
+      workspace: str("Team type id. Defaults to the current page."),
+      log_key: str("Log key. Omit to search every log."),
+      text: str("Words to look for in any field."),
+      status: str("Status value to match."),
+      person: str("A team member's name (matches any person field)."),
+      mine: { type: "boolean", description: "Only entries this person is on." },
+      from: str("Earliest date, YYYY-MM-DD."),
+      to: str("Latest date, YYYY-MM-DD."),
+      limit: { type: "number", description: "Max rows (default 20, max 40)." },
+    }),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const state = await loadWorkspace(cfg.id);
+      if (!state) return { total: 0, rows: [] };
+      const logs = a.log_key ? [pickLog(cfg, a.log_key)] : cfg.logs;
+      if (typeof logs[0] === "string") return { error: logs[0] };
+      const me = a.mine ? await myRosterName(ctx, cfg) : null;
+      const text = String(a.text ?? "").toLowerCase().trim();
+      const person = String(a.person ?? "").toLowerCase().trim();
+      const status = String(a.status ?? "").toLowerCase().trim();
+      const rows: unknown[] = [];
+      let total = 0;
+      for (const log of logs as LogDef[]) {
+        const people = log.fields.filter((f) => f.listKey === "members" || f.hrSource === "people").map((f) => f.key);
+        const statusKey = log.statusFlow?.field ?? log.fields.find((f) => f.key === "status")?.key;
+        const list = [...(state.records[log.key] ?? [])].sort((x, y) => String(y[log.dateKey] ?? "").localeCompare(String(x[log.dateKey] ?? "")));
+        for (const r of list) {
+          if (status && String(r[statusKey ?? ""] ?? "").toLowerCase() !== status) continue;
+          if (person && !people.some((k) => splitMulti(r[k]).some((n) => n.toLowerCase().includes(person)))) continue;
+          if (me && !people.some((k) => splitMulti(r[k]).includes(me))) continue;
+          const d = String(r[log.dateKey] ?? "").slice(0, 10);
+          if (a.from && d && d < String(a.from)) continue;
+          if (a.to && d && d > String(a.to)) continue;
+          if (text && !Object.values(r).some((v) => String(v ?? "").toLowerCase().includes(text))) continue;
+          total++;
+          if (rows.length < Math.min(MAX_ROWS, Number(a.limit) || 20)) rows.push({ log: log.key, ...compact(log, r) });
+        }
+      }
+      return { workspace: cfg.id, total, shown: rows.length, rows };
+    },
+  },
+
+  count_entries: {
+    def: fn("count_entries", "Count a log's entries, optionally grouped by a field (status, assigned to, platform …) and a date range.", {
+      workspace: str("Team type id."),
+      log_key: str("Log key. Defaults to the ticket / work-item log."),
+      group_by: str("Field key or label to group by."),
+      from: str("YYYY-MM-DD"),
+      to: str("YYYY-MM-DD"),
+    }),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const log = pickLog(cfg, a.log_key);
+      if (typeof log === "string") return { error: log };
+      const state = await loadWorkspace(cfg.id);
+      const want = String(a.group_by ?? "").toLowerCase();
+      const field = want ? log.fields.find((f) => f.key.toLowerCase() === want || f.label.toLowerCase() === want) : null;
+      const groups: Record<string, number> = {};
+      let total = 0;
+      for (const r of state?.records[log.key] ?? []) {
+        const d = String(r[log.dateKey] ?? "").slice(0, 10);
+        if (a.from && d && d < String(a.from)) continue;
+        if (a.to && d && d > String(a.to)) continue;
+        total++;
+        if (field) for (const v of splitMulti(r[field.key]).length ? splitMulti(r[field.key]) : ["(blank)"]) groups[v] = (groups[v] ?? 0) + 1;
+      }
+      return { workspace: cfg.id, log: log.label, total, ...(field ? { groupedBy: field.label, groups } : {}) };
+    },
+  },
+
+  portal_tickets: {
+    def: fn("portal_tickets", "Tickets synced from the ATLAS portals (CRM, HRMS, Career Service …) that this person may see.", {
+      text: str("Words in the title / ref / requester."),
+      status: str("open, in_progress, on_hold, reopened, resolved, closed …"),
+      limit: { type: "number", description: "Max rows (default 20, max 40)." },
+    }),
+    run: async () => ({ error: "unavailable" }), // replaced at runtime (needs the request, see agent route)
+  },
+
+  propose_add_entry: {
+    def: fn(
+      "propose_add_entry",
+      "Prepare a NEW entry (e.g. raise a ticket / work item). It is NOT saved: the person gets a card and must press Confirm. Only call once every required field is known.",
+      {
+        workspace: str("Team type id."),
+        log_key: str("Log key. Defaults to the ticket / work-item log."),
+        values: { type: "object", description: "Field key → value. Several values: an array.", additionalProperties: true },
+      },
+      ["values"],
+    ),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const log = pickLog(cfg, a.log_key);
+      if (typeof log === "string") return { error: log };
+      const manager = can(ctx.me.role, "editLogs");
+      const raw = (a.values ?? {}) as Record<string, unknown>;
+      const deptField = log.fields.find((f) => f.hrSource === "departments");
+      const depts = deptField ? splitMulti(String(raw[deptField.key] ?? raw[deptField.label] ?? "")) : [];
+      const n = normalizeValues(log, raw, await choicesOf(ctx, cfg, log, depts), { isNew: true });
+      const owner = ownerFieldOf(cfg, log.key);
+      if (!manager) {
+        const mine = await myRosterName(ctx, cfg);
+        if (!mine) return { error: "This person is not on the team roster yet, so they can't add entries. An admin has to add them." };
+        if (owner) {
+          const multiple = !!log.fields.find((f) => f.key === owner)?.multiple;
+          n.values[owner] = employeeAssignees(n.values[owner], mine, (await listRoster(cfg.id)).map((m) => m.name), multiple);
+          const label = log.fields.find((f) => f.key === owner)?.label ?? owner;
+          delete n.errors[label];
+        }
+      }
+      if (Object.keys(n.errors).length) return { error: "Fix these before proposing", fields: n.errors };
+      const action: AgentAction = { kind: "add", workspace: cfg.id, logKey: log.key, values: n.values };
+      ctx.proposals.push({
+        token: signAction(ctx.me.id, action),
+        kind: "add",
+        title: `New ${log.singular}: ${titleOf(log, n.values)}`,
+        workspace: cfg.id,
+        workspaceName: cfg.name,
+        logLabel: log.label,
+        fields: cardFields(log, n.values),
+      });
+      return { ok: true, note: "A card is shown. Tell the person to check it and press Confirm. It is NOT saved yet." };
+    },
+  },
+
+  propose_update_entry: {
+    def: fn(
+      "propose_update_entry",
+      "Prepare a change to an existing entry (status, remarks, story points …). Not saved until the person presses Confirm.",
+      {
+        workspace: str("Team type id."),
+        id: str("The entry id (from search_entries)."),
+        values: { type: "object", description: "Only the fields to change: key → new value.", additionalProperties: true },
+      },
+      ["id", "values"],
+    ),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const found = await getRecord(cfg.id, String(a.id ?? ""));
+      if (!found) return { error: "No entry with that id in this team type." };
+      const log = cfg.logs.find((l) => l.key === found.logKey);
+      if (!log) return { error: "Unknown log." };
+      const owner = ownerFieldOf(cfg, log.key);
+      const raw = { ...((a.values ?? {}) as Record<string, unknown>) };
+      if (!can(ctx.me.role, "editLogs")) {
+        const mine = await myRosterName(ctx, cfg);
+        if (!mine || !owner || !splitMulti(found.record[owner]).includes(mine)) {
+          return { error: "A Standard User can only change entries they are on." };
+        }
+        if (owner) {
+          delete raw[owner];
+          const label = log.fields.find((f) => f.key === owner)?.label;
+          if (label) delete raw[label];
+        }
+      }
+      const deptField = log.fields.find((f) => f.hrSource === "departments");
+      const depts = deptField ? splitMulti(String(raw[deptField.key] ?? found.record[deptField.key] ?? "")) : [];
+      const n = normalizeValues(log, raw, await choicesOf(ctx, cfg, log, depts), { isNew: false });
+      if (Object.keys(n.errors).length) return { error: "Fix these before proposing", fields: n.errors };
+      const changed = Object.fromEntries(Object.entries(n.values).filter(([k, v]) => String(found.record[k] ?? "") !== String(v ?? "")));
+      if (!Object.keys(changed).length) return { error: "Nothing would change: the entry already has those values." };
+      const action: AgentAction = { kind: "update", workspace: cfg.id, logKey: log.key, id: found.record.id, values: changed };
+      ctx.proposals.push({
+        token: signAction(ctx.me.id, action),
+        kind: "update",
+        title: `Update ${log.singular}: ${titleOf(log, found.record)}`,
+        workspace: cfg.id,
+        workspaceName: cfg.name,
+        logLabel: log.label,
+        fields: log.fields
+          .filter((f) => Object.hasOwn(changed, f.key))
+          .map((f) => ({ label: f.label, value: `${show(found.record[f.key])} → ${show(changed[f.key])}` })),
+      });
+      return { ok: true, note: "A card is shown. It is NOT saved until the person presses Confirm." };
+    },
+  },
+
+  propose_delete_entry: {
+    def: fn("propose_delete_entry", "Prepare deleting an entry. Only Managers / Admins may delete. Not deleted until the person presses Confirm.", {
+      workspace: str("Team type id."),
+      id: str("The entry id."),
+    }, ["id"]),
+    run: async (ctx, a) => {
+      if (!can(ctx.me.role, "deleteLogs")) return { error: `A ${roleLabel(ctx.me.role)} can't delete entries.` };
+      const cfg = pickWorkspace(ctx, a.workspace);
+      if (typeof cfg === "string") return { error: cfg };
+      const found = await getRecord(cfg.id, String(a.id ?? ""));
+      if (!found) return { error: "No entry with that id in this team type." };
+      if (found.record.source === "sync") return { error: "This entry is synced from a portal ticket and can't be deleted here." };
+      const log = cfg.logs.find((l) => l.key === found.logKey);
+      if (!log) return { error: "Unknown log." };
+      const action: AgentAction = { kind: "delete", workspace: cfg.id, logKey: log.key, id: found.record.id };
+      ctx.proposals.push({
+        token: signAction(ctx.me.id, action),
+        kind: "delete",
+        title: `Delete ${log.singular}: ${titleOf(log, found.record)}`,
+        workspace: cfg.id,
+        workspaceName: cfg.name,
+        logLabel: log.label,
+        fields: cardFields(log, found.record as Record<string, LogValue>).slice(0, 8),
+      });
+      return { ok: true, note: "A card is shown. It is NOT deleted until the person presses Confirm." };
+    },
+  },
+};
+
+/** History for the model: only the newest message's pictures go along (the older ones are named). */
+function toModel(history: HistoryItem[]): ChatMessage[] {
+  return history.map((m, i) => {
+    const text = String(m.content ?? "").slice(0, 4000);
+    const pics = m.images ?? [];
+    if (!pics.length) return { role: m.role, content: text };
+    if (m.role !== "user" || i !== history.length - 1) {
+      return { role: m.role, content: `${text}\n[${pics.length} picture${pics.length > 1 ? "s" : ""} attached earlier]`.trim() };
+    }
+    const parts: ContentPart[] = [{ type: "text", text: text || "(see the attached picture)" }];
+    for (const url of pics) parts.push({ type: "image_url", image_url: { url, detail: "auto" } });
+    return { role: "user", content: parts };
+  });
+}
+
+function fn(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): ToolDef {
+  return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
+}
+function str(description: string) {
+  return { type: "string", description };
+}
+
+function systemPrompt(ctx: Ctx, voice: boolean): string {
+  const now = istClock();
+  const perms = [
+    "read the data of the team types listed below",
+    can(ctx.me.role, "editLogs") ? "add and change any entry in those team types" : "add entries for their own work (they are always on it) and change only entries they are on",
+    can(ctx.me.role, "deleteLogs") ? "delete entries (not portal-synced ones)" : "NOT delete entries",
+  ];
+  return [
+    `You are ${AGENT_NAME}, the assistant inside ATLAS TechTrack (the Software Development & IT team's work tracker at ATLAS SkillTech University).`,
+    `You speak to ${ctx.me.name} <${ctx.me.email}>, role: ${roleLabel(ctx.me.role)}. Today is ${now.toDateString()} (IST).`,
+    `They can ${perms.join("; ")}. Never offer or attempt anything beyond that — say plainly that their role doesn't allow it.`,
+    `Team types they can open: ${ctx.workspaces.map((w) => `${w.id} (${w.name})`).join(", ") || "none"}. They are on: ${ctx.current ?? "unknown"}.`,
+    "",
+    "How you work:",
+    "- Answer only from the tools. Never invent entries, numbers, names or choices.",
+    "- To raise a ticket / work item: call get_form, then ask the person for every required field that is still missing, a few at a time, offering the real choices (short lists in full; long lists — suggest the closest few). Fill what they already told you; don't ask again. Infer sensible values only when obvious (e.g. 'bug' → a Bug work type that exists in the choices).",
+    "- Dates in YYYY-MM-DD. 'Assigned to' and similar take roster names from the choices.",
+    "- When everything is known, call propose_add_entry. A card appears with Confirm / Cancel. Then say briefly what you prepared and ask them to press Confirm. NEVER say it is created or saved — only Confirm saves it.",
+    "- Updates and deletes work the same way: find the entry with search_entries, then propose_update_entry / propose_delete_entry.",
+    "- If a tool returns an error, explain it in plain words and ask for what is needed.",
+    "- Reply in the person's language (Hindi / Hinglish / English), short and friendly.",
+    "- Pictures: the person may attach screenshots (an error, a page). Read them carefully and use what they show (e.g. the error text, the page, the portal) to fill the ticket's title and remarks; mention what you saw.",
+    voice
+      ? "- VOICE MODE: your reply is read aloud. Talk like a person on a call: 1-3 short sentences, no emoji, no lists, no markdown, no ids or links. Ask one question at a time. When a card is ready, say they can say \"confirm\" or press Confirm."
+      : "- Make replies lively with a few fitting emojis (e.g. 🎫 ticket, ✅ done, 📊 numbers, ⚠️ problem, 👋 hello, 🔍 search) — one or two per reply, never on every line. Use short bullet lists for several items.",
+  ].join("\n");
+}
+
+export interface HistoryItem {
+  role: "user" | "assistant";
+  content: string;
+  /** Pictures on this message (data URLs). Only the latest message's are sent to the model. */
+  images?: string[];
+}
+
+export async function runAgent(input: {
+  me: User;
+  current: string | null;
+  history: HistoryItem[];
+  portalTickets: (args: Args) => Promise<unknown>;
+  voice?: boolean;
+}): Promise<AgentReply> {
+  const ctx: Ctx = { me: input.me, current: null, workspaces: await workspacesFor(input.me), proposals: [] };
+  ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
+  const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));
+  tools.portal_tickets = (_c, a) => input.portalTickets(a);
+  const defs = Object.values(TOOLS).map((t) => t.def);
+
+  const messages: ChatMessage[] = [
+    { role: "system", content: systemPrompt(ctx, !!input.voice) },
+    ...toModel(input.history.slice(-20)),
+  ];
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const msg = await chat(messages, defs);
+    messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
+    if (!msg.tool_calls?.length) return { reply: (typeof msg.content === "string" ? msg.content : "").trim(), proposals: ctx.proposals };
+    for (const call of msg.tool_calls) {
+      let result: unknown;
+      try {
+        const args = JSON.parse(call.function.arguments || "{}") as Args;
+        const run = tools[call.function.name];
+        result = run ? await run(ctx, args) : { error: `Unknown tool ${call.function.name}` };
+      } catch (err) {
+        console.error(`[agent:tool:${call.function.name}]`, err);
+        result = { error: "That lookup failed. Try a different question." };
+      }
+      messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, 24_000) });
+    }
+  }
+  return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals };
+}
