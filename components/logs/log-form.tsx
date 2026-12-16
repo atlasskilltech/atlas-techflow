@@ -15,6 +15,7 @@ import { useHrDirectory } from "./use-hr-directory";
 import { useMyOptions } from "./use-my-options";
 import { cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
 import type { ComboManage } from "@/components/ui/combobox";
+import { AttachmentField, fileUrl, readyIds, stillUploading, type PendingFile } from "./attachments";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
   if (field.listKey === "members") return roster.map((m) => m.name);
@@ -96,10 +97,13 @@ export function LogEntryForm({
   lockedOwner,
   actor,
   copyOf,
+  userId,
+  isManager = false,
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (values: Record<string, LogValue>) => void;
+  /** `attachmentIds`: files uploaded in the form, saved with the entry. */
+  onSubmit: (values: Record<string, LogValue>, attachmentIds: string[]) => void;
   log: LogDef;
   config: WorkspaceConfig;
   roster: Member[];
@@ -111,10 +115,15 @@ export function LogEntryForm({
   actor?: string;
   /** Duplicate: a new entry pre-filled from this one. */
   copyOf?: LogRecord;
+  /** The signed-in user (who may remove the files they attached). */
+  userId?: string;
+  /** Managers may remove anyone's files. */
+  isManager?: boolean;
 }) {
   const ownerKey = log.fields.find((f) => f.listKey === "members")?.key;
   const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner, actor, roster, copyOf));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<PendingFile[]>([]);
   // re-init when the record identity changes
   const key = record?.id ?? (copyOf ? `copy:${copyOf.id}` : "new");
   const [formKey, setFormKey] = useState(key);
@@ -122,7 +131,14 @@ export function LogEntryForm({
     setFormKey(key);
     setForm(initialForm(log, record, lockedOwner, actor, roster, copyOf));
     setErrors({});
+    setPending([]);
   }
+  const uploading = stillUploading(pending);
+  /** Closing without saving: the files uploaded here are not kept. */
+  const cancel = () => {
+    for (const id of readyIds(pending)) void fetch(fileUrl(config.id, id), { method: "DELETE" }).catch(() => undefined);
+    onClose();
+  };
 
   const hrDir = useHrDirectory(open && log.fields.some((f) => f.hrSource));
   const mine = useMyOptions(config.id, open && log.fields.some((f) => f.allowOther));
@@ -195,22 +211,24 @@ export function LogEntryForm({
       else values[f.key] = raw;
     }
     if (log.statusFlow) Object.assign(values, stampStatus(log.statusFlow, record, values, new Date(), actor));
-    onSubmit(values);
+    onSubmit(values, readyIds(pending));
   };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={cancel}
       size="lg"
       title={record ? `Edit ${log.singular}` : copyOf ? `Duplicate ${log.singular}` : `Add ${log.singular}`}
       subtitle={log.label}
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={cancel}>
             Cancel
           </Button>
-          <Button onClick={submit}>{record ? "Save changes" : `Add ${log.singular}`}</Button>
+          <Button onClick={submit} disabled={uploading} title={uploading ? "Wait for the files to finish uploading" : undefined}>
+            {uploading ? "Uploading files…" : record ? "Save changes" : `Add ${log.singular}`}
+          </Button>
         </>
       }
     >
@@ -296,6 +314,14 @@ export function LogEntryForm({
           );
         })}
       </div>
+      <AttachmentField
+        workspace={config.id}
+        recordId={record?.id}
+        pending={pending}
+        onPendingChange={setPending}
+        userId={userId}
+        isManager={isManager}
+      />
       {log.statusFlow && record ? <StatusTimeline value={record[log.statusFlow.historyKey]} /> : null}
     </Modal>
   );

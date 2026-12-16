@@ -2,10 +2,11 @@
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { Fragment, useEffect, useState } from "react";
-import { ArrowUpDown, Copy, Download, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
+import { AttachmentList } from "./attachments";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
@@ -118,6 +119,25 @@ export function LogTable({ logKey }: { logKey: string }) {
 
   const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
   const [showFilters, setShowFilters] = useState(false);
+  // how many files each entry has (refreshed whenever the log reloads)
+  const [fileCounts, setFileCounts] = useState<Record<string, number>>({});
+  const logRows = state.records[logKey];
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/workspace/${encodeURIComponent(config.id)}/attachments?counts=1`, { cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as { counts?: Record<string, number> };
+        if (live && res.ok) setFileCounts(data.counts ?? {});
+      } catch {
+        /* no counts: the paperclips just don't show */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [config.id, logRows]);
+  const titleKey = log.fields.find((x) => x.type === "text" && !x.multiline)?.key;
   const [sortKey, setSortKey] = useState(log.dateKey);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
@@ -223,13 +243,14 @@ export function LogTable({ logKey }: { logKey: string }) {
     }
   };
 
-  const onSubmit = (values: Record<string, LogValue>) => {
+  const onSubmit = (values: Record<string, LogValue>, attachmentIds: string[]) => {
+    const files = attachmentIds.length ? ` with ${attachmentIds.length} ${attachmentIds.length === 1 ? "file" : "files"}` : "";
     if (editing) {
-      updateRecord(logKey, editing.id, values);
-      toast.success("Changes saved.");
+      updateRecord(logKey, editing.id, values, attachmentIds);
+      toast.success(`Changes saved${files}.`);
     } else {
-      addRecord(logKey, values);
-      toast.success(`${log.singular} added.`);
+      addRecord(logKey, values, attachmentIds);
+      toast.success(`${log.singular} added${files}.`);
     }
     setFormOpen(false);
     setEditing(undefined);
@@ -447,6 +468,20 @@ export function LogTable({ logKey }: { logKey: string }) {
                           >
                             {f.key === log.statusFlow?.field && rec[f.key] ? (
                               <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                            ) : f.key === titleKey && fileCounts[rec.id] ? (
+                              <span className="inline-flex max-w-full items-center gap-1.5">
+                                <span className="truncate">{cellText(f, rec[f.key])}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewing(rec)}
+                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted hover:border-primary/40 hover:text-primary"
+                                  title={`${fileCounts[rec.id]} attached ${fileCounts[rec.id] === 1 ? "file" : "files"} — open`}
+                                  aria-label={`${fileCounts[rec.id]} attached files`}
+                                >
+                                  <Paperclip className="h-3 w-3" />
+                                  {fileCounts[rec.id]}
+                                </button>
+                              </span>
                             ) : (
                               cellText(f, rec[f.key])
                             )}
@@ -539,6 +574,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           rec={viewing}
           derived={deriveFields(logKey, viewing, env)}
           red={isRedRow(logKey, viewing, env)}
+          workspace={config.id}
           onClose={() => setViewing(undefined)}
           onDuplicate={
             canAdd
@@ -577,6 +613,8 @@ export function LogTable({ logKey }: { logKey: string }) {
           copyOf={editing ? undefined : copying}
           lockedOwner={lockedOwner}
           actor={myMember?.name ?? user?.name ?? undefined}
+          userId={user?.id}
+          isManager={canEdit}
         />
       )}
       <CsvImport
@@ -602,11 +640,13 @@ function LogDetail({
   onClose,
   onEdit,
   onDuplicate,
+  workspace,
 }: {
   log: LogDef;
   rec: LogRecord;
   derived: Record<string, unknown>;
   red: boolean;
+  workspace: string;
   onClose: () => void;
   onEdit?: () => void;
   onDuplicate?: () => void;
@@ -686,6 +726,7 @@ function LogDetail({
           );
         })}
       </dl>
+      <AttachmentList workspace={workspace} recordId={rec.id} />
     </Modal>
   );
 }

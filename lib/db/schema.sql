@@ -166,6 +166,28 @@ CREATE TABLE IF NOT EXISTS portal_tickets_techtrack (
   KEY idx_ptickets_updated (updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Files attached to a log entry (a reference screenshot when a ticket is raised,
+-- a screenshot of the fix when it is done). The bytes live here so they need no
+-- other storage. A file is uploaded first (record_id NULL, owned by its
+-- uploader) and joined to its entry when the entry is saved. One left behind
+-- by a cancelled form is removed after a day (lib/attachments/store.ts).
+CREATE TABLE IF NOT EXISTS attachments_techtrack (
+  attachment_id VARCHAR(64)  NOT NULL,
+  workspace_id  VARCHAR(64)  NOT NULL,
+  record_id     VARCHAR(128) NULL,
+  file_name     VARCHAR(255) NOT NULL,
+  mime_type     VARCHAR(128) NOT NULL,
+  size_bytes    INT          NOT NULL,
+  stage         VARCHAR(32)  NULL,
+  uploaded_by   VARCHAR(64)  NOT NULL,
+  uploaded_name VARCHAR(255) NULL,
+  created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  data          LONGBLOB     NOT NULL,
+  PRIMARY KEY (attachment_id),
+  KEY idx_attach_record (workspace_id, record_id),
+  KEY idx_attach_pending (record_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One row per portal / source: where the last sync got to and how it went.
 CREATE TABLE IF NOT EXISTS sync_state_techtrack (
   source       VARCHAR(32)  NOT NULL,

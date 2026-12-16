@@ -6,8 +6,8 @@ import type { ConfigState, LogRecord, LogValue, Member, Review, WorkspaceConfig,
 
 export type WorkspaceOp =
   | { op: "init"; state: Pick<WorkspaceState, "config" | "period" | "scorecard" | "trendFirstMonth"> }
-  | { op: "record.add"; logKey: string; record: LogRecord }
-  | { op: "record.update"; id: string; patch: Record<string, LogValue | undefined> }
+  | { op: "record.add"; logKey: string; record: LogRecord; attachmentIds?: string[] }
+  | { op: "record.update"; id: string; patch: Record<string, LogValue | undefined>; attachmentIds?: string[] }
   | { op: "record.delete"; id: string }
   | { op: "record.import"; logKey: string; records: LogRecord[] }
   | { op: "member.add"; member: Member }

@@ -48,6 +48,8 @@ export interface MailMessage {
   html: string;
   text: string;
   replyTo?: string;
+  /** Files sent with the mail. */
+  attachments?: { filename: string; type: string; content: Buffer }[];
 }
 
 /**
@@ -74,8 +76,18 @@ export async function sendMail(m: MailMessage): Promise<SendResult> {
           { type: "text/plain", value: m.text },
           { type: "text/html", value: m.html },
         ],
+        ...(m.attachments?.length
+          ? {
+              attachments: m.attachments.map((a) => ({
+                content: a.content.toString("base64"),
+                filename: a.filename,
+                type: a.type,
+                disposition: "attachment",
+              })),
+            }
+          : {}),
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(m.attachments?.length ? 60_000 : 20_000),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
