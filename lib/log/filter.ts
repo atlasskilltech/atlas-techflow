@@ -1,0 +1,130 @@
+/**
+ * The log table's filters (Work Item Log and every other log). Pure,
+ * client-safe, unit tested — the table only holds the state.
+ *
+ * Within one field the chosen values are an OR ("Platform: CRM or HRMS");
+ * different fields are an AND. A field that holds several values ("A; B")
+ * matches when any of them is chosen. "(blank)" finds entries with no value.
+ */
+import type { LogDef, LogRecord } from "@/lib/types";
+import { toDate } from "@/lib/utils";
+import { splitMulti } from "./multi";
+
+export const BLANK = "(blank)";
+
+export type LogRangePreset = "any" | "7" | "30" | "90" | "custom";
+
+export interface LogFilters {
+  q: string;
+  /** "all", or "mine" = entries the viewer is on. */
+  scope: "all" | "mine";
+  /** field key → chosen values. */
+  fields: Record<string, string[]>;
+  sources: string[];
+  dateField: string;
+  datePreset: LogRangePreset;
+  from: string;
+  to: string;
+  redOnly: boolean;
+}
+
+export function emptyLogFilters(log: Pick<LogDef, "dateKey">): LogFilters {
+  return { q: "", scope: "all", fields: {}, sources: [], dateField: log.dateKey, datePreset: "any", from: "", to: "", redOnly: false };
+}
+
+/** The fields offered as filters: every dropdown, plus Yes/No fields. Order follows the form. */
+export function filterableFields(log: LogDef): LogDef["fields"] {
+  return log.fields.filter((f) => f.type === "select" || f.type === "yesno");
+}
+
+/** The date fields a range can be set on (the log's main date first). */
+export function dateFields(log: LogDef): LogDef["fields"] {
+  const list = log.fields.filter((f) => f.type === "date" || f.type === "datetime");
+  return [...list.filter((f) => f.key === log.dateKey), ...list.filter((f) => f.key !== log.dateKey)];
+}
+
+export function valuesOf(rec: LogRecord, key: string): string[] {
+  const v = splitMulti(rec[key]);
+  return v.length ? v : [BLANK];
+}
+
+function inRange(rec: LogRecord, f: LogFilters, now: Date): boolean {
+  if (f.datePreset === "any") return true;
+  const d = toDate(rec[f.dateField]);
+  if (!d) return false;
+  const at = d.getTime();
+  if (f.datePreset === "custom") {
+    const from = f.from ? new Date(`${f.from}T00:00:00`).getTime() : -Infinity;
+    const to = f.to ? new Date(`${f.to}T23:59:59.999`).getTime() : Infinity;
+    return at >= from && at <= to;
+  }
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  return at >= start.getTime() - (Number(f.datePreset) - 1) * 86_400_000;
+}
+
+export interface LogFilterEnv {
+  now: Date;
+  /** Whether a row is red (overdue / late / reworked) — isRedRow bound to the log. */
+  isRed: (rec: LogRecord) => boolean;
+  /** For scope "mine": whether the viewer is on the entry. */
+  isMine: (rec: LogRecord) => boolean;
+}
+
+export function matchesLogFilters(rec: LogRecord, log: LogDef, f: LogFilters, env: LogFilterEnv, skipField?: string): boolean {
+  if (f.scope === "mine" && !env.isMine(rec)) return false;
+  if (f.sources.length && !f.sources.includes(rec.source)) return false;
+  if (f.redOnly && !env.isRed(rec)) return false;
+  for (const [key, chosen] of Object.entries(f.fields)) {
+    if (key === skipField || !chosen?.length) continue;
+    const have = valuesOf(rec, key);
+    if (!chosen.some((c) => have.includes(c))) return false;
+  }
+  if (!inRange(rec, f, env.now)) return false;
+  const q = f.q.trim().toLowerCase();
+  if (q) {
+    const hay = log.fields.map((fl) => String(rec[fl.key] ?? "")).join(" ").toLowerCase();
+    if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
+  }
+  return true;
+}
+
+export function filterLog(records: LogRecord[], log: LogDef, f: LogFilters, env: LogFilterEnv): LogRecord[] {
+  return records.filter((r) => matchesLogFilters(r, log, f, env));
+}
+
+/**
+ * The choices for one field filter, with counts that already respect every
+ * OTHER filter — so a count says how many rows picking it would show.
+ */
+export function fieldOptions(
+  records: LogRecord[],
+  log: LogDef,
+  key: string,
+  f: LogFilters,
+  env: LogFilterEnv,
+  listValues: string[] = [],
+): { value: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const v of listValues) counts.set(v, 0);
+  for (const r of records) {
+    if (!matchesLogFilters(r, log, f, env, key)) continue;
+    for (const v of valuesOf(r, key)) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  for (const v of f.fields[key] ?? []) if (!counts.has(v)) counts.set(v, 0);
+  return [...counts.entries()]
+    .filter(([v, n]) => n > 0 || (f.fields[key] ?? []).includes(v) || v !== BLANK)
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => (a.value === BLANK ? 1 : b.value === BLANK ? -1 : 0) || b.count - a.count || a.value.localeCompare(b.value));
+}
+
+/** How many filters are on (the scope and the date field don't count). */
+export function logActiveCount(f: LogFilters): number {
+  return (
+    (f.q.trim() ? 1 : 0) +
+    Object.values(f.fields).reduce((n, v) => n + (v?.length ?? 0), 0) +
+    f.sources.length +
+    (f.datePreset !== "any" ? 1 : 0) +
+    (f.redOnly ? 1 : 0)
+  );
+}

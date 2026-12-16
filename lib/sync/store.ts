@@ -3,6 +3,7 @@
  * synced items into TechTrack's own `_techtrack` tables. SERVER-ONLY.
  * Nothing here touches another project's tables.
  */
+import { upsertPortalTickets } from "@/lib/tickets/store";
 import type { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
 import { initWorkspace, listRoster, patchConfig } from "@/lib/db/workspace";
@@ -228,6 +229,9 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
     aliases.set(aliasKey("github", login), email);
     await addAlias("github", login, email).catch((err) => console.error("[sync] alias", err));
   }
+
+  // Every portal ticket, whoever worked it, for the Portal Tickets page (never a KPI).
+  await upsertPortalTickets(list);
 
   const keys = list.map(itemKeyFor);
   await pool.query("DELETE FROM activity_techtrack WHERE item_key IN (?)", [keys]);

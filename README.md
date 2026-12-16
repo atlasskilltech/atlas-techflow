@@ -185,6 +185,15 @@ Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Develop
 
 **Where it shows**
 
+- **Portal Tickets** page: every ticket from every connected portal, whoever worked it and
+  whatever its status (stored in `portal_tickets_techtrack`; KPIs never read it). The server
+  decides who sees what (`lib/tickets/visibility.ts`): Super Admin and Admin see all; a Manager
+  sees their team's tickets (worked by or raised by a team member, whoever assigned them) and
+  their own; a Standard User sees tickets assigned to them and the ones they raised. Filters:
+  view (Assigned to me / Raised by me / My team), portal, status, priority, type, assignee,
+  requester, date range, overdue, unassigned — remembered per person on the device.
+- **Log filters**: every log (Work Item Log included) filters on any dropdown field, source,
+  a date range and red rows, with removable filter chips; remembered per person and log.
 - **Portal Activity** page: per-member totals and every ticket / commit / PR; Admins and
   Managers also see each portal's sync status and can link other names / GitHub logins.
 - Tickets also become rows in the **Bug & Incident Log** or **Work Item Log**, badged

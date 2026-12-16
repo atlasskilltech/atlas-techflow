@@ -5,6 +5,7 @@ import { useWorkspace } from "@/components/providers/workspace-store";
 import { PageHeader } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
 import { LogTable } from "@/components/logs/log-table";
+import { useAuth } from "@/components/providers/auth";
 
 const DESCRIPTIONS: Record<string, string> = {
   tickets: "One row per ticket. Rows turn red if open past SLA, resolved late, or reopened.",
@@ -19,6 +20,7 @@ const DESCRIPTIONS: Record<string, string> = {
 export default function LogPage() {
   const params = useParams();
   const { config } = useWorkspace();
+  const { user } = useAuth();
   const logKey = String(params.log);
   const log = config.logs.find((l) => l.key === logKey);
 
@@ -33,7 +35,8 @@ export default function LogPage() {
   return (
     <div>
       <PageHeader title={log.label} description={DESCRIPTIONS[logKey]} />
-      <LogTable logKey={logKey} />
+      {/* re-mounted per log and person, so each starts from its own saved filters */}
+      <LogTable key={`${logKey}:${user?.id ?? ""}`} logKey={logKey} />
     </div>
   );
 }

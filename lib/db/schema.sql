@@ -133,6 +133,39 @@ CREATE TABLE IF NOT EXISTS activity_techtrack (
   KEY idx_activity_member (workspace_id, member_email, event_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Every ticket from every connected portal, whoever worked it (lib/tickets).
+-- Read by the Portal Tickets page, which shows each person only the tickets
+-- they may see (lib/tickets/visibility.ts). KPIs never read this table.
+CREATE TABLE IF NOT EXISTS portal_tickets_techtrack (
+  item_key        VARCHAR(160) NOT NULL,
+  source          VARCHAR(32)  NOT NULL,
+  external_id     VARCHAR(100) NOT NULL,
+  ref             VARCHAR(120) NULL,
+  title           VARCHAR(500) NULL,
+  item_type       VARCHAR(64)  NULL,
+  category        VARCHAR(255) NULL,
+  priority        VARCHAR(32)  NULL,
+  status          VARCHAR(32)  NULL,
+  requester       VARCHAR(255) NULL,
+  requester_email VARCHAR(255) NULL,
+  requester_dept  VARCHAR(255) NULL,
+  assignee_name   VARCHAR(255) NULL,
+  assignee_email  VARCHAR(255) NULL,
+  resolver_name   VARCHAR(255) NULL,
+  people_json     TEXT         NULL,
+  url             VARCHAR(600) NULL,
+  reopen_count    INT          NULL,
+  csat            DECIMAL(3,1) NULL,
+  created_at      DATETIME     NULL,
+  updated_at      DATETIME     NULL,
+  resolved_at     DATETIME     NULL,
+  due_at          DATETIME     NULL,
+  synced_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (item_key),
+  KEY idx_ptickets_source (source, updated_at),
+  KEY idx_ptickets_updated (updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One row per portal / source: where the last sync got to and how it went.
 CREATE TABLE IF NOT EXISTS sync_state_techtrack (
   source       VARCHAR(32)  NOT NULL,

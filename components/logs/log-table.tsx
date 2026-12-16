@@ -1,8 +1,8 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { Fragment, useState } from "react";
-import { ArrowUpDown, Copy, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { ArrowUpDown, Copy, Download, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
@@ -11,19 +11,40 @@ import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
+import { Input } from "@/components/ui/field";
 import { Badge, SourceBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
-import { Combobox } from "@/components/ui/combobox";
-import { hasValue, splitMulti } from "@/lib/log/multi";
+import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
+import { hasValue } from "@/lib/log/multi";
+import {
+  BLANK,
+  dateFields,
+  emptyLogFilters,
+  fieldOptions,
+  filterableFields,
+  filterLog,
+  logActiveCount,
+  type LogFilters,
+} from "@/lib/log/filter";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 
 const PAGE_SIZE = 15;
+
+function savedLogFilters(log: LogDef, key: string): LogFilters {
+  const base = emptyLogFilters(log);
+  if (typeof window === "undefined") return base;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...base, ...(JSON.parse(raw) as Partial<LogFilters>) } : base;
+  } catch {
+    return base;
+  }
+}
 
 function StatusPill({ status, done }: { status: string; done: string[] }) {
   const tone = done.includes(status)
@@ -95,10 +116,8 @@ export function LogTable({ logKey }: { logKey: string }) {
   // Source then follows Status; without a Status column it stays first.
   const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
 
-  const [query, setQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("all");
-  const [redOnly, setRedOnly] = useState(false);
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
+  const [showFilters, setShowFilters] = useState(true);
   const [sortKey, setSortKey] = useState(log.dateKey);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
@@ -114,22 +133,61 @@ export function LogTable({ logKey }: { logKey: string }) {
     setFormOpen(true);
   };
 
-  // choose up to two select fields as quick filters
-  const filterFields = log.fields.filter((f) => f.type === "select" && f.listKey !== "members").slice(0, 2);
+  // The viewer's last filters for this log, on this device (the page re-mounts the table per log and person).
+  const storeKey = `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`;
+  useEffect(() => {
+    try {
+      localStorage.setItem(storeKey, JSON.stringify(f));
+    } catch {
+      /* private mode: filters just aren't remembered */
+    }
+  }, [f, storeKey]);
+  const setFilter = (patch: Partial<LogFilters>) => {
+    setF((prev) => ({ ...prev, ...patch }));
+    setPage(0);
+  };
+  const setFieldValues = (key: string, values: string[]) => setFilter({ fields: { ...f.fields, [key]: values } });
 
-  const q = query.trim().toLowerCase();
-  const filtered = records.filter((rec) => {
-    if (sourceFilter !== "all" && rec.source !== sourceFilter) return false;
-    if (redOnly && !isRedRow(logKey, rec, env)) return false;
-    for (const [k, val] of Object.entries(filters)) {
-      if (val && !hasValue(rec[k], val)) return false;
+  const filterEnv = {
+    now,
+    isRed: (rec: LogRecord) => isRedRow(logKey, rec, env),
+    isMine: (rec: LogRecord) => !!myMember && !!ownerField && hasValue(rec[ownerField], myMember.name),
+  };
+  // Status and "Assigned to" first, then every other dropdown in form order.
+  const fieldFilters = (() => {
+    const list = filterableFields(log);
+    const first = [statusKey, ownerField].filter(Boolean) as string[];
+    return [...first.map((k) => list.find((x) => x.key === k)).filter((x): x is LogDef["fields"][number] => !!x), ...list.filter((x) => !first.includes(x.key))];
+  })();
+  const knownValues = (field: LogDef["fields"][number]): string[] => {
+    if (field.type === "yesno") return ["Yes", "No"];
+    if (field.listKey === "members") return state.roster.map((m) => m.name);
+    return field.listKey ? (state.config.lists[field.listKey] ?? []) : [];
+  };
+  const scoped = f.scope === "mine" && !onlyMine && !!myMember;
+  const filtered = filterLog(records, log, { ...f, scope: scoped ? "mine" : "all" }, filterEnv);
+  const dates = dateFields(log);
+  const sourceNames: Record<string, string> = { claude: "Claude", sync: "Portal sync", manual: "Manual" };
+
+  const chips: ActiveChip[] = [];
+  if (f.q.trim()) chips.push({ key: "q", label: `“${f.q.trim()}”`, onRemove: () => setFilter({ q: "" }) });
+  for (const field of fieldFilters) {
+    for (const v of f.fields[field.key] ?? []) {
+      chips.push({
+        key: `${field.key}:${v}`,
+        label: `${field.label}: ${v === BLANK ? "(blank)" : v}`,
+        onRemove: () => setFieldValues(field.key, (f.fields[field.key] ?? []).filter((x) => x !== v)),
+      });
     }
-    if (q) {
-      const hay = log.fields.map((f) => String(rec[f.key] ?? "")).join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  }
+  for (const v of f.sources) chips.push({ key: `src:${v}`, label: `Source: ${sourceNames[v] ?? v}`, onRemove: () => setFilter({ sources: f.sources.filter((x) => x !== v) }) });
+  if (f.datePreset !== "any") {
+    const label = dates.find((d) => d.key === f.dateField)?.label ?? "Date";
+    const range = f.datePreset === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : `last ${f.datePreset} days`;
+    chips.push({ key: "date", label: `${label}: ${range}`, onRemove: () => setFilter({ datePreset: "any", from: "", to: "" }) });
+  }
+  if (f.redOnly) chips.push({ key: "red", label: "Red rows only", onRemove: () => setFilter({ redOnly: false }) });
+  const panelCount = logActiveCount(f) - (f.q.trim() ? 1 : 0);
 
   const sortField = log.fields.find((f) => f.key === sortKey);
   const sorted = [...filtered].sort((a, b) => {
@@ -181,70 +239,115 @@ export function LogTable({ logKey }: { logKey: string }) {
   return (
     <div>
       {/* Toolbar */}
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <Input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(0);
-              }}
-              placeholder={`Search ${log.label.toLowerCase()}…`}
-              className="h-9 pl-8"
-            />
-          </div>
-          {filterFields.map((f) => (
-            <div key={f.key} className="w-52">
-              <Combobox
-                size="sm"
-                value={filters[f.key] ?? ""}
-                onChange={(v) => {
-                  setFilters((prev) => ({ ...prev, [f.key]: v }));
-                  setPage(0);
-                }}
-                placeholder={`All ${f.label.toLowerCase()}`}
-                aria-label={`Filter by ${f.label}`}
+      <Card className="mb-3 p-3.5">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            {canEdit && myMember && ownerField && (
+              <Segmented
+                aria-label="Whose entries"
+                value={f.scope}
+                onChange={(v) => setFilter({ scope: v })}
                 options={[
-                  ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.flatMap((r) => splitMulti(r[f.key]))]),
-                ].map((o) => ({ value: o, label: o }))}
+                  { value: "all", label: "All entries" },
+                  { value: "mine", label: "Assigned to me" },
+                ]}
+              />
+            )}
+            <div className="relative min-w-[200px] flex-1 lg:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted" />
+              <Input
+                value={f.q}
+                onChange={(e) => setFilter({ q: e.target.value })}
+                placeholder={`Search ${log.label.toLowerCase()}…`}
+                className="h-9 pl-8"
+                aria-label={`Search ${log.label}`}
               />
             </div>
-          ))}
-          {log.hasSource && (
-            <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 w-auto" aria-label="Filter by source">
-              <option value="all">All sources</option>
-              <option value="claude">Claude</option>
-              <option value="sync">Portal sync</option>
-              <option value="manual">Manual</option>
-            </Select>
-          )}
-          <label className="flex h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-muted">
-            <input type="checkbox" checked={redOnly} onChange={(e) => setRedOnly(e.target.checked)} className="accent-[var(--red)]" />
-            Red rows only
-          </label>
-        </div>
-        <div className="flex gap-2">
-          {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-              <Upload className="h-4 w-4" /> Import CSV
+            <Button variant={showFilters ? "secondary" : "outline"} size="sm" className="h-9" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+              <SlidersHorizontal className="h-4 w-4" /> Filters
+              {panelCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">{panelCount}</span>}
             </Button>
-          )}
-          {canAdd && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditing(undefined);
-                setCopying(undefined);
-                setFormOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Add {log.singular}
-            </Button>
-          )}
+          </div>
+          <div className="flex gap-2">
+            {canEdit && (
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" /> Import CSV
+              </Button>
+            )}
+            {canAdd && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(undefined);
+                  setCopying(undefined);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Add {log.singular}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+
+        {showFilters && (
+          <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-border pt-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {fieldFilters.map((field) => (
+              <MultiFilter
+                key={field.key}
+                label={field.label}
+                values={f.fields[field.key] ?? []}
+                onChange={(v) => setFieldValues(field.key, v)}
+                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field))}
+                placeholder="All"
+              />
+            ))}
+            {log.hasSource && (
+              <MultiFilter
+                label="Source"
+                values={f.sources}
+                onChange={(v) => setFilter({ sources: v })}
+                options={["sync", "manual", "claude"].map((v) => ({ value: v, label: sourceNames[v], count: records.filter((r) => r.source === v).length }))}
+                placeholder="All sources"
+              />
+            )}
+            {dates.length > 0 && (
+              <div className="sm:col-span-2">
+                <DateRangeFilter
+                  label="Date"
+                  preset={f.datePreset}
+                  from={f.from}
+                  to={f.to}
+                  onChange={(n) => setFilter({ datePreset: n.preset, from: n.from, to: n.to })}
+                  fields={dates.map((d) => ({ value: d.key, label: d.label }))}
+                  field={f.dateField}
+                  onFieldChange={(v) => setFilter({ dateField: v })}
+                />
+              </div>
+            )}
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">Quick</span>
+              <div>
+                <ToggleChip on={f.redOnly} onChange={(v) => setFilter({ redOnly: v })} tone="red">
+                  Red rows only
+                </ToggleChip>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-3 border-t border-border pt-2.5">
+          <ActiveFilters
+            chips={chips}
+            onClearAll={() => setFilter({ ...emptyLogFilters(log), scope: f.scope })}
+            summary={
+              <>
+                <b className="text-foreground tabular-nums">{filtered.length}</b> of <b className="text-foreground tabular-nums">{records.length}</b>{" "}
+                {records.length === 1 ? "entry" : "entries"}
+              </>
+            }
+          />
+        </div>
+      </Card>
 
       {!canEdit && !myMember && (
         <p className="mb-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-foreground">
