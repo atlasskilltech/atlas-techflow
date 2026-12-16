@@ -269,6 +269,19 @@ export function isDone(status: string): boolean {
   return DONE.has(status);
 }
 
+/**
+ * The Work Item Log status for a portal status (the log's own list: To do,
+ * In progress, On hold, In review, Done). Re-opened work is back to To do;
+ * anything the portal has closed (resolved, closed, cancelled, merged) is Done.
+ */
+export function workStatusFor(status: string): string {
+  const s = normStatus(status);
+  if (isDone(s)) return "Done";
+  if (s === "in_progress") return "In progress";
+  if (s === "on_hold") return "On hold";
+  return "To do";
+}
+
 /** Stable TechTrack record id for an item — re-syncing updates, never duplicates. */
 export function recordIdFor(item: Pick<SyncItem, "source" | "externalId">): string {
   return `sync:${item.source}:${item.externalId}`.slice(0, 128);
@@ -291,6 +304,7 @@ export const SYNC_OWNED_FIELDS = [
   "dateCreated",
   "workItem",
   "workType",
+  "status",
   "completedDate",
   "reworked",
   "syncPortal",
@@ -385,6 +399,7 @@ export function recordFor(
     dateCreated: istDate(item.createdAt),
     workItem: `${item.ref} — ${item.title}`.slice(0, 300),
     workType: WORK_TYPES[typeKey(item)] ?? "Support",
+    status: workStatusFor(item.status),
     completedDate: done ? istDate(item.resolvedAt ?? item.updatedAt) : null,
     reworked: reopened,
   };

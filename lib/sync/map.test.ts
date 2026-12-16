@@ -11,6 +11,7 @@ import {
   recordFor,
   recordIdFor,
   severityFor,
+  workStatusFor,
 } from "./map";
 import type { SyncItem, TeamPerson } from "./types";
 
@@ -141,5 +142,27 @@ describe("normStatus", () => {
     expect(normStatus("")).toBe("open");
     expect(isDone(normStatus("Done"))).toBe(true);
     expect(isDone(normStatus("On Hold"))).toBe(false);
+  });
+});
+
+describe("work item status from the portal", () => {
+  it("maps every portal status onto the Work Item Log's own list", () => {
+    expect(workStatusFor("open")).toBe("To do");
+    expect(workStatusFor("New")).toBe("To do");
+    expect(workStatusFor("reopened")).toBe("To do");
+    expect(workStatusFor("In Progress")).toBe("In progress");
+    expect(workStatusFor("in_review")).toBe("In progress");
+    expect(workStatusFor("on_hold")).toBe("On hold");
+    expect(workStatusFor("resolved")).toBe("Done");
+    expect(workStatusFor("closed")).toBe("Done");
+    expect(workStatusFor("cancelled")).toBe("Done");
+    expect(workStatusFor("something_else")).toBe("To do");
+  });
+
+  it("a synced work item carries it, and the portal's status wins over a stored one", () => {
+    const fresh = recordFor(ticket({ status: "in_progress", itemType: "new_feature" }), "X")!.record;
+    expect(fresh.status).toBe("In progress");
+    const merged = mergeRecord({ ...fresh, status: "To do" }, recordFor(ticket({ status: "resolved", itemType: "new_feature" }), "X")!.record);
+    expect(merged.status).toBe("Done");
   });
 });
