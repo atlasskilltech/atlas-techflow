@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Vincenzo's voice screen: a full-screen particle orb. Tap it (or "Start
+ * Vincenzo's voice screen: Vincenzo himself, talking (talking-avatar.tsx). Tap him (or "Start
  * talking") and speak; Vincenzo answers aloud and listens again, like a call.
  * Everything said is saved in the same chat as typed messages.
  *
@@ -17,7 +17,7 @@ import { Check, Keyboard, Languages, Loader2, MessageSquareText, Mic, Square, X 
 import { cn } from "@/lib/utils";
 import { AGENT_AVATAR, AGENT_NAME } from "@/lib/agent/persona";
 import { speakable, type AgentCard, type AgentMessage } from "@/lib/agent/types";
-import { Orb, type OrbState } from "./orb";
+import { TalkingAvatar, type AvatarState } from "./talking-avatar";
 
 type Lang = "auto" | "en" | "hi";
 const LANGS: { id: Lang; label: string; bcp: string }[] = [
@@ -62,7 +62,7 @@ export interface VoiceApi {
 }
 
 export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceApi; userName: string; onClose: () => void; onKeyboard: () => void }) {
-  const [state, setState] = useState<OrbState>("idle");
+  const [state, setState] = useState<AvatarState>("idle");
   const [lang, setLang] = useState<Lang>("auto");
   const [heard, setHeard] = useState("");
   const [said, setSaid] = useState("");
@@ -92,7 +92,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
 
   const pending = [...api.messages].reverse().flatMap((m) => m.cards ?? []).find((c) => !c.state);
 
-  /** How loud Vincenzo is right now (drives the orb). */
+  /** How loud Vincenzo is right now (drives his mouth and the rings). */
   const level = useCallback(() => {
     const a = analyserRef.current;
     if (!a) return 0.35 + Math.random() * 0.25;
@@ -323,7 +323,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
     listenRef.current = listen;
   }, [listen]);
 
-  /** The big button / the orb. */
+  /** The big button / tapping Vincenzo. */
   const toggle = () => {
     if (state === "speaking") {
       stopSpeaking(); // barge in
@@ -384,7 +384,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
 
   const first = userName.split(/\s+/)[0] || "";
   const statusLine =
-    state === "listening" ? "Listening… tap when you're done" : state === "thinking" ? "Thinking…" : state === "speaking" ? "Speaking… tap to interrupt" : "Tap the orb to start talking";
+    state === "listening" ? "Listening… tap when you're done" : state === "thinking" ? "Thinking…" : state === "speaking" ? "Speaking… tap to interrupt" : "Tap Vincenzo to start talking";
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[radial-gradient(1200px_800px_at_50%_35%,#0f2b33_0%,#081420_55%,#050b14_100%)] text-white">
@@ -417,7 +417,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col items-center px-4">
           <div className="relative w-full max-w-[520px] flex-1" style={{ minHeight: 240 }}>
-            <Orb state={state} level={level} onClick={toggle} />
+            <TalkingAvatar state={state} level={level} onClick={toggle} />
           </div>
           <div className="mb-2 w-full max-w-xl space-y-2 text-center" aria-live="polite">
             <p className="text-sm font-medium text-teal-300">{statusLine}</p>
