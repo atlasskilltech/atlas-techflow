@@ -262,6 +262,8 @@ SYNC_CRM_DB=atlas_crm
 SYNC_GITHUB_TOKEN=...
 SYNC_GITHUB_ORG=atlasskilltech
 # optional: SYNC_GITHUB_REPOS=repo-a,repo-b, SYNC_GITHUB_INTERVAL_MIN=15
+# Commits come from the default branch only, except ATLAS_DASHBOARD (every branch);
+# optional: SYNC_GITHUB_ALL_BRANCH_REPOS=repo-c adds more every-branch repos
 ```
 
 Read-only MySQL user (run once as a MySQL admin):
