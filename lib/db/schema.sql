@@ -322,3 +322,24 @@ CREATE TABLE IF NOT EXISTS uptime_techtrack (
   PRIMARY KEY (asset_id, month),
   KEY idx_uptime_month (month)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Comment thread on a Work Item. Work items whose Platform includes "Procurement"
+-- sync two-way with the Procurement app's Support Tickets (lib/procurement/sync.ts):
+-- a comment written here is sent there (synced_at is set once it arrived), and a
+-- comment written in Procurement arrives here with origin = 'procurement' and its
+-- key ("procurement:comment:<id>") in external_key, so it is stored only once.
+CREATE TABLE IF NOT EXISTS work_item_comments_techtrack (
+  comment_id    VARCHAR(64)  NOT NULL,
+  workspace_id  VARCHAR(32)  NOT NULL,
+  record_id     VARCHAR(128) NOT NULL,
+  author_name   VARCHAR(255) NULL,
+  author_email  VARCHAR(255) NULL,
+  body          TEXT         NOT NULL,
+  origin        VARCHAR(16)  NOT NULL DEFAULT 'techtrack',
+  external_key  VARCHAR(128) NULL,
+  synced_at     DATETIME     NULL,
+  created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (comment_id),
+  UNIQUE KEY uq_wicomments_external (external_key),
+  KEY idx_wicomments_record (workspace_id, record_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

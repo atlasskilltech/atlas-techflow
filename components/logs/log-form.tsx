@@ -16,6 +16,7 @@ import { useMyOptions } from "./use-my-options";
 import { cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
 import type { ComboManage } from "@/components/ui/combobox";
 import { AttachmentField, fileUrl, readyIds, stillUploading, type PendingFile } from "./attachments";
+import { CommentThread } from "./comments";
 
 function optionsFor(field: LogField, config: WorkspaceConfig, roster: Member[], lists: Record<string, string[]>): string[] {
   if (field.listKey === "members") return roster.map((m) => m.name);
@@ -323,6 +324,7 @@ export function LogEntryForm({
         isManager={isManager}
       />
       {log.statusFlow && record ? <StatusTimeline value={record[log.statusFlow.historyKey]} /> : null}
+      {log.key === "workItems" && record ? <CommentThread workspace={config.id} record={record} me={actor} /> : null}
     </Modal>
   );
 }
