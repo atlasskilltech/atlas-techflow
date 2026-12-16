@@ -98,6 +98,37 @@ function todayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** One activity row with every field in the shape the page expects, whatever the API sent. */
+function cleanRow(raw: unknown): Activity | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  const opt = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
+  const memberEmail = str(r.memberEmail);
+  const itemKey = str(r.itemKey) || str(r.id);
+  if (!memberEmail || !itemKey) return null;
+  return {
+    id: str(r.id) || itemKey,
+    itemKey,
+    source: str(r.source),
+    kind: str(r.kind),
+    ref: str(r.ref),
+    title: str(r.title),
+    itemType: opt(r.itemType),
+    category: opt(r.category),
+    priority: opt(r.priority),
+    status: str(r.status),
+    memberEmail,
+    memberName: str(r.memberName),
+    roles: Array.isArray(r.roles) ? r.roles.map(String) : str(r.roles).split(",").filter(Boolean),
+    requester: opt(r.requester),
+    url: opt(r.url),
+    eventAt: opt(r.eventAt),
+    actedAt: opt(r.actedAt),
+    resolvedAt: opt(r.resolvedAt),
+  };
+}
+
 function ago(iso: string | null): string {
   if (!iso) return "never";
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -131,15 +162,26 @@ export default function PortalActivityPage() {
   const [itemType, setItemType] = useState("all");
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Activity[] | null>(null);
+  const [rowsError, setRowsError] = useState("");
   const [status, setStatus] = useState<SyncStatus | null>(null);
 
   const loadRows = useCallback(async () => {
     try {
       const res = await fetch(`/api/workspace/${config.id}/activity?from=${from}&to=${to}`, { cache: "no-store" });
-      const data = await res.json();
-      setRows(Array.isArray(data) ? data : []);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data)) {
+        setRowsError(
+          (data && typeof data === "object" && "error" in data && String(data.error)) ||
+            `The activity list could not load (HTTP ${res.status}).`,
+        );
+        setRows((prev) => prev ?? []);
+        return;
+      }
+      setRowsError("");
+      setRows(data.map(cleanRow).filter((x): x is Activity => x !== null));
     } catch {
-      setRows([]);
+      setRowsError("The activity list could not load. Check your connection and try again.");
+      setRows((prev) => prev ?? []);
     }
   }, [config.id, from, to]);
 
@@ -172,7 +214,7 @@ export default function PortalActivityPage() {
     const m = new Map<string, string>();
     for (const r of rows ?? []) m.set(r.memberEmail, r.memberName || r.memberEmail);
     for (const t of status?.team ?? []) m.set(t.email, t.name);
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    return [...m.entries()].sort((a, b) => String(a[1] ?? "").localeCompare(String(b[1] ?? "")));
   }, [rows, status]);
 
   const filtered = useMemo(() => {
@@ -343,6 +385,15 @@ export default function PortalActivityPage() {
           </FilterBar>
         </CardBody>
       </Card>
+
+      {rowsError && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red/30 bg-red-soft px-4 py-3 text-sm text-red">
+          <span>{rowsError}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadRows()}>
+            <RefreshCw className="h-4 w-4" /> Try again
+          </Button>
+        </div>
+      )}
 
       <Card className="mb-5">
         <CardHeader title="By team member" subtitle="A ticket counts for everyone who was assigned to it, replied on it or resolved it. GitHub: commits and pull requests of the team in every repo." />
