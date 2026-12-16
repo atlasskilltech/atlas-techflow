@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filters";
+import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filter-pills";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";

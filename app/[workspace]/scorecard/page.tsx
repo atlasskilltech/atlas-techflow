@@ -12,7 +12,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge, RatingBadge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
-import { DateRangeFilter, FilterBar, FilterSelect, TextFilter } from "@/components/ui/filters";
+import { DateRangeFilter, FilterBar, FilterSelect, TextFilter } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { formatActual, formatTarget } from "@/components/kpi/format";

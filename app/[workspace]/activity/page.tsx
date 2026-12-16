@@ -8,7 +8,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
-import { DateRangeFilter, FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filters";
+import { DateRangeFilter, FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";

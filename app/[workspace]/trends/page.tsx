@@ -5,7 +5,7 @@ import { useWorkspace } from "@/components/providers/workspace-store";
 import { trendSeries } from "@/lib/kpi/periods";
 import { fmtPct } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { FilterSelect } from "@/components/ui/filters";
+import { FilterSelect } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { MonthControl } from "@/components/kpi/controls";
 import { ScoreTrendChart, ValueBarChart } from "@/components/charts/charts";

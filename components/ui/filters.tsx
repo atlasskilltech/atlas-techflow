@@ -1,680 +1,248 @@
 "use client";
 
 /**
- * Filter controls used across TechTrack: rounded "pill" buttons that open a
- * small panel. A filter that is narrowing the list turns green and gets an ×
- * to clear it. Panels open in a layer above the page (a portal), so a card
- * never clips them, and flip upward when there is no room below.
- *
- *   <FilterBar onClear={…} canClear={…}>
- *     <SearchFilter … />
- *     <DateRangeFilter … />
- *     <FilterSelect label="Portal" … />
- *   </FilterBar>
+ * Building blocks for a list's filter bar: a labelled multi-select, a
+ * segmented "view" switch, a date-range control and the row of active-filter
+ * chips with "Clear all". Shared by Portal Tickets and the logs.
  */
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { Calendar, Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { filterOptions, type ComboOption } from "@/lib/ui/combobox-filter";
-import { DATE_PRESETS, MONTHS, monthLabel, presetOf, rangeLabel, type DateRange } from "@/lib/ui/date-presets";
+import { ClearX, MultiSelectPill, pill, pillIdle, pillOn, usePopover } from "./filter-pills";
 
-const pill =
-  "inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50";
-const pillIdle = "border-border bg-surface text-foreground hover:border-primary/40 hover:bg-surface-2";
-const pillOn = "border-primary/50 bg-accent text-primary";
-
-/* ------------------------------------------------------------------ layout */
-
-/** A row of filters that wraps, with a "Clear" link when any filter is narrowing. */
-export function FilterBar({
-  children,
-  onClear,
-  canClear,
-  end,
-  className,
-}: {
-  children: ReactNode;
-  onClear?: () => void;
-  /** Show the Clear link (some filter is set). */
-  canClear?: boolean;
-  /** Pushed to the right end of the row (e.g. buttons). */
-  end?: ReactNode;
-  className?: string;
-}) {
+export function FilterField({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-2.5", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
+      <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">{label}</span>
       {children}
-      {onClear && canClear && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="h-10 rounded-xl px-2.5 text-[13px] font-semibold text-primary hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        >
-          Clear
-        </button>
-      )}
-      {end ? <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div> : null}
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ popover */
-
-interface Pos {
-  left: number;
-  top?: number;
-  bottom?: number;
-  maxH: number;
-}
-
-function usePopover(width: number) {
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<Pos | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  const place = useCallback(() => {
-    const t = triggerRef.current;
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom - 8;
-    const above = r.top - 8;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    if (below < 260 && above > below) setPos({ left, bottom: window.innerHeight - r.top + 6, maxH: Math.min(440, above) });
-    else setPos({ left, top: r.bottom + 6, maxH: Math.min(440, Math.max(below, 200)) });
-  }, [width]);
-
-  const close = useCallback((focus = true) => {
-    setOpen(false);
-    if (focus) triggerRef.current?.focus();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    place();
-    const onMove = () => place();
-    window.addEventListener("resize", onMove);
-    window.addEventListener("scroll", onMove, true);
-    return () => {
-      window.removeEventListener("resize", onMove);
-      window.removeEventListener("scroll", onMove, true);
-    };
-  }, [open, place]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const n = e.target as Node;
-      if (panelRef.current?.contains(n) || triggerRef.current?.contains(n)) return;
-      close(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, close]);
-
-  const panel = (id: string, label: string, children: ReactNode) =>
-    open && pos
-      ? createPortal(
-          <div
-            ref={panelRef}
-            id={id}
-            role="dialog"
-            aria-label={label}
-            style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width, maxHeight: pos.maxH }}
-            className="animate-in fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl ring-1 ring-black/5"
-          >
-            {children}
-          </div>,
-          document.body,
-        )
-      : null;
-
-  return { open, setOpen, close, triggerRef, panel };
-}
-
-function ClearX({ onClear, label }: { onClear: () => void; label: string }) {
-  return (
-    <span
-      role="button"
-      tabIndex={0}
-      aria-label={`Clear ${label}`}
-      title={`Clear ${label}`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClear();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          e.stopPropagation();
-          onClear();
-        }
-      }}
-      className="-mr-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-primary/70 hover:bg-primary/15 hover:text-primary"
-    >
-      <X className="h-3.5 w-3.5" />
-    </span>
-  );
-}
-
-/* ------------------------------------------------------------------ select */
-
-/**
- * One filter as a pill: "Portal ⌄". Picking a value turns it green and shows
- * the value ("Portal: CRM ×"). `allValue` is the "no filter" value ("all" or "").
- * Without `allValue` the pill always has a value (e.g. the person on a scorecard).
- */
-export function FilterSelect({
+/** A multi-select filter as a pill ("Status ⌄", "Status (2) ×"). Options show how many rows carry them. */
+export function MultiFilter({
   label,
+  values,
+  onChange,
+  options,
+  placeholder,
   icon,
+}: {
+  label: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  options: { value: string; label?: string; count?: number }[];
+  placeholder?: string;
+  icon?: ReactNode;
+  className?: string;
+}) {
+  return <MultiSelectPill label={label} values={values} onChange={onChange} options={options} allLabel={placeholder ?? "All"} icon={icon} />;
+}
+
+/** A row of mutually exclusive tabs, each with an optional count. */
+export function Segmented<T extends string>({
   value,
   onChange,
   options,
-  allValue,
-  allLabel,
-  searchThreshold = 8,
-  disabled,
-  className,
-}: {
-  label: string;
-  icon?: ReactNode;
-  value: string;
-  onChange: (v: string) => void;
-  options: ComboOption[];
-  /** The value meaning "no filter". Omit when the pill must always hold a value. */
-  allValue?: string;
-  /** Text of the "no filter" row in the list, e.g. "All portals". */
-  allLabel?: string;
-  searchThreshold?: number;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const id = useId();
-  const { open, setOpen, close, triggerRef, panel } = usePopover(280);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLUListElement>(null);
-
-  const optional = allValue !== undefined;
-  const all: ComboOption[] = optional ? [{ value: allValue, label: allLabel ?? `All` }] : [];
-  const rows = [...(query ? [] : all), ...filterOptions(options, query)];
-  const selected = options.find((o) => o.value === value);
-  const isOn = optional ? value !== allValue : false;
-  const searchable = options.length > searchThreshold;
-
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  const pick = (v: string) => {
-    onChange(v);
-    setQuery("");
-    close();
-  };
-  const toggle = () => {
-    if (disabled) return;
-    if (!open) {
-      const i = rows.findIndex((o) => o.value === value);
-      setActive(i >= 0 ? i : 0);
-    }
-    setQuery("");
-    setOpen(!open);
-  };
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(rows.length - 1, a + 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(0, a - 1));
-    } else if (e.key === "Enter" && rows[active]) {
-      e.preventDefault();
-      pick(rows[active].value);
-    }
-  };
-
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={`${label}: ${selected?.label ?? allLabel ?? "All"}`}
-        onClick={toggle}
-        onKeyDown={(e) => {
-          if (!open && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            toggle();
-          } else if (open) onKey(e);
-        }}
-        className={cn(pill, isOn || (open && !optional) ? pillOn : pillIdle, open && "ring-2 ring-ring/30", "max-w-full", className)}
-      >
-        {icon ? <span className={cn("shrink-0", isOn ? "text-primary" : "text-muted")}>{icon}</span> : null}
-        {optional ? (
-          isOn ? (
-            <span className="min-w-0 truncate">
-              <span className="font-medium text-primary/80">{label}:</span> {selected?.label ?? value}
-            </span>
-          ) : (
-            <span className="truncate">{label}</span>
-          )
-        ) : (
-          <span className="min-w-0 truncate">
-            <span className="font-medium text-muted">{label}:</span> {selected?.label ?? "Choose…"}
-          </span>
-        )}
-        {isOn ? <ClearX onClear={() => onChange(allValue!)} label={label} /> : null}
-        <ChevronDown className={cn("h-4 w-4 shrink-0 opacity-60 transition-transform", open && "rotate-180")} />
-      </button>
-      {panel(
-        id,
-        label,
-        <>
-          <div className="border-b border-border px-3 pb-2 pt-2.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-            {searchable && (
-              <div className="relative mt-2">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                <input
-                  autoFocus
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setActive(0);
-                  }}
-                  onKeyDown={onKey}
-                  placeholder={`Search ${label.toLowerCase()}…`}
-                  aria-label={`Search ${label}`}
-                  className="h-9 w-full rounded-lg border border-border bg-surface-2/60 pl-8 pr-2 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
-                />
-              </div>
-            )}
-          </div>
-          <ul ref={listRef} role="listbox" aria-label={label} className="scroll-thin flex-1 overflow-y-auto p-1.5">
-            {rows.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted">No matches</li>}
-            {rows.map((o, i) => {
-              const on = o.value === value;
-              return (
-                <li
-                  key={`${o.value}-${i}`}
-                  data-i={i}
-                  role="option"
-                  aria-selected={on}
-                  onMouseEnter={() => setActive(i)}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(o.value)}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm",
-                    i === active ? "bg-surface-2" : "",
-                    on ? "font-semibold text-primary" : "text-foreground",
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{o.label}</span>
-                    {o.hint ? <span className="block truncate text-[11px] font-normal text-muted">{o.hint}</span> : null}
-                  </span>
-                  {on ? <Check className="h-4 w-4 shrink-0" /> : null}
-                </li>
-              );
-            })}
-          </ul>
-        </>,
-      )}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ dates */
-
-/** A date range as a pill ("📅 1 – 30 Nov 2026"), with quick ranges and exact dates in the panel. */
-export function DateRangeFilter({
-  start,
-  end,
-  onChange,
-  label = "Period",
-  clearable = false,
-  className,
-}: {
-  start: string;
-  end: string;
-  onChange: (next: DateRange) => void;
-  label?: string;
-  /** Allow an empty range (no date filter); shows an × when set. */
-  clearable?: boolean;
-  className?: string;
-}) {
-  const id = useId();
-  const { open, setOpen, close, triggerRef, panel } = usePopover(380);
-  const [today] = useState(() => new Date());
-  const preset = presetOf({ start, end }, today);
-  const isSet = Boolean(start || end);
-  const isOn = clearable && isSet;
-
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={`${label}: ${rangeLabel({ start, end })}`}
-        onClick={() => setOpen(!open)}
-        className={cn(pill, isOn || open ? pillOn : pillIdle, open && "ring-2 ring-ring/30", className)}
-      >
-        <Calendar className="h-4 w-4 shrink-0 text-primary" />
-        <span className="whitespace-nowrap">
-          {isSet || !clearable ? (
-            <>
-              {preset ? <span className="font-medium text-muted">{preset.label} · </span> : null}
-              {rangeLabel({ start, end })}
-            </>
-          ) : (
-            label
-          )}
-        </span>
-        {isOn ? <ClearX onClear={() => onChange({ start: "", end: "" })} label={label} /> : null}
-        <ChevronDown className={cn("h-4 w-4 shrink-0 opacity-60 transition-transform", open && "rotate-180")} />
-      </button>
-      {panel(
-        id,
-        label,
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <ul className="scroll-thin flex gap-1 overflow-x-auto border-b border-border p-1.5 sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r">
-            {DATE_PRESETS.map((p) => {
-              const on = preset?.id === p.id;
-              return (
-                <li key={p.id} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(p.range(today));
-                      close();
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px]",
-                      on ? "bg-accent font-semibold text-primary" : "text-foreground hover:bg-surface-2",
-                    )}
-                  >
-                    {p.label}
-                    {on ? <Check className="h-3.5 w-3.5" /> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="flex flex-1 flex-col gap-3 p-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Custom range</p>
-            <DateBox label="From" value={start} max={end || undefined} onChange={(v) => onChange({ start: v, end })} />
-            <DateBox label="To" value={end} min={start || undefined} onChange={(v) => onChange({ start, end: v })} />
-            <button
-              type="button"
-              onClick={() => close()}
-              className="mt-auto h-9 rounded-lg bg-primary text-[13px] font-semibold text-primary-foreground hover:bg-primary-hover"
-            >
-              Done
-            </button>
-          </div>
-        </div>,
-      )}
-    </>
-  );
-}
-
-function DateBox({
-  label,
-  value,
-  onChange,
-  min,
-  max,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  min?: string;
-  max?: string;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-muted">{label}</span>
-      <input
-        type="date"
-        value={value}
-        min={min}
-        max={max}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
-      />
-    </label>
-  );
-}
-
-/** A month as a pill ("📅 From: Jul 2026"), picked from a year grid. `value` is YYYY-MM-01. */
-export function MonthFilter({
-  value,
-  onChange,
-  label = "From",
-  className,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  label?: string;
-  className?: string;
-}) {
-  const id = useId();
-  const { open, setOpen, close, triggerRef, panel } = usePopover(280);
-  const cur = /^(\d{4})-(\d{2})/.exec(value);
-  const [year, setYear] = useState(() => (cur ? Number(cur[1]) : new Date().getFullYear()));
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          if (!open && cur) setYear(Number(cur[1]));
-          setOpen(!open);
-        }}
-        className={cn(pill, open ? pillOn : pillIdle, open && "ring-2 ring-ring/30", className)}
-      >
-        <Calendar className="h-4 w-4 shrink-0 text-primary" />
-        <span className="whitespace-nowrap">
-          <span className="font-medium text-muted">{label}:</span> {monthLabel(value)}
-        </span>
-        <ChevronDown className={cn("h-4 w-4 shrink-0 opacity-60 transition-transform", open && "rotate-180")} />
-      </button>
-      {panel(
-        id,
-        label,
-        <div className="p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <button
-              type="button"
-              aria-label="Previous year"
-              onClick={() => setYear((y) => y - 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm font-semibold text-foreground">{year}</span>
-            <button
-              type="button"
-              aria-label="Next year"
-              onClick={() => setYear((y) => y + 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {MONTHS.map((m, i) => {
-              const v = `${year}-${String(i + 1).padStart(2, "0")}-01`;
-              const on = value.slice(0, 7) === v.slice(0, 7);
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    onChange(v);
-                    close();
-                  }}
-                  className={cn(
-                    "h-9 rounded-lg text-[13px]",
-                    on ? "bg-primary font-semibold text-primary-foreground" : "text-foreground hover:bg-surface-2",
-                  )}
-                >
-                  {m}
-                </button>
-              );
-            })}
-          </div>
-        </div>,
-      )}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ inputs */
-
-/** A search box styled as a filter pill. */
-export function SearchFilter({
-  value,
-  onChange,
-  placeholder = "Search…",
-  className,
   "aria-label": ariaLabel,
 }: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  className?: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string; count?: number; hint?: string }[];
   "aria-label"?: string;
 }) {
   return (
-    <div className={cn("relative min-w-[260px] flex-1 sm:max-w-sm", className)}>
-      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-      <input
-        type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={ariaLabel ?? placeholder}
-        className={cn(
-          "h-10 w-full rounded-xl border bg-surface pl-10 pr-9 text-[13px] text-foreground shadow-sm placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30 [&::-webkit-search-cancel-button]:hidden",
-          value ? "border-primary/50" : "border-border",
-        )}
-      />
-      {value ? (
-        <button
-          type="button"
-          aria-label="Clear search"
-          onClick={() => onChange("")}
-          className="absolute right-2.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      ) : null}
+    <div role="tablist" aria-label={ariaLabel} className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-surface-2 p-1 shadow-sm">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            title={o.hint}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-colors",
+              on ? "bg-primary text-primary-foreground shadow-sm" : "text-muted hover:bg-surface hover:text-foreground",
+            )}
+          >
+            {o.label}
+            {o.count !== undefined && (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums",
+                  on ? "bg-white/25 text-primary-foreground" : "bg-surface text-muted",
+                )}
+              >
+                {o.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-/** A free-text value as a pill-shaped box with a label inside ("Reviewer  Name"). */
-export function TextFilter({
+export type RangePreset = "any" | "7" | "30" | "90" | "custom";
+
+export const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
+  { value: "any", label: "Any time" },
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+  { value: "custom", label: "Custom range…" },
+];
+
+/** "📅 Raised on: Last 30 days ⌄" as a pill. The panel picks which date, a quick range, or a custom From / To. */
+export function DateRangeFilter({
   label,
-  icon,
-  value,
+  preset,
+  from,
+  to,
   onChange,
-  placeholder,
-  className,
+  fields,
+  field,
+  onFieldChange,
 }: {
   label: string;
-  icon?: ReactNode;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  className?: string;
+  preset: RangePreset;
+  from: string;
+  to: string;
+  onChange: (next: { preset: RangePreset; from: string; to: string }) => void;
+  /** Which date the range applies to, when there is a choice. */
+  fields?: { value: string; label: string }[];
+  field?: string;
+  onFieldChange?: (v: string) => void;
 }) {
   const id = useId();
+  const { open, setOpen, close, triggerRef, panel } = usePopover(400);
+  const isOn = preset !== "any";
+  const which = fields && fields.length > 1 ? (fields.find((x) => x.value === field)?.label ?? label) : label;
+  const fmt = (iso: string) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "…");
+  const shown =
+    preset === "custom" ? `${fmt(from)} – ${fmt(to)}` : (RANGE_PRESETS.find((p) => p.value === preset)?.label ?? "Any time");
+  const box =
+    "h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30";
   return (
-    <label
-      htmlFor={id}
-      className={cn(
-        "inline-flex h-10 items-center gap-2 rounded-xl border bg-surface px-3.5 text-[13px] shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/30",
-        value ? "border-primary/50" : "border-border",
-        className,
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`${which}: ${shown}`}
+        onClick={() => setOpen(!open)}
+        className={cn(pill, isOn ? pillOn : pillIdle, open && "ring-2 ring-ring/30")}
+      >
+        <Calendar className={cn("h-4 w-4 shrink-0", isOn ? "text-primary" : "text-muted")} />
+        <span className="whitespace-nowrap">
+          {which}
+          {isOn ? <span className="font-medium">: {shown}</span> : null}
+        </span>
+        {isOn ? <ClearX onClear={() => onChange({ preset: "any", from: "", to: "" })} label={which} /> : null}
+        <ChevronDown className={cn("h-4 w-4 shrink-0 opacity-60 transition-transform", open && "rotate-180")} />
+      </button>
+      {panel(
+        id,
+        label,
+        <div className="flex min-h-0 flex-1 flex-col">
+          {fields && fields.length > 1 && (
+            <div className="border-b border-border p-3">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Filter on</p>
+              <Segmented value={field ?? fields[0].value} onChange={(v) => onFieldChange?.(v)} options={fields} aria-label="Date to filter on" />
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+            <ul className="flex gap-1 overflow-x-auto border-b border-border p-1.5 sm:w-44 sm:flex-col sm:border-b-0 sm:border-r">
+              {RANGE_PRESETS.map((p) => {
+                const on = p.value === preset;
+                return (
+                  <li key={p.value} className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange({ preset: p.value, from, to });
+                        if (p.value !== "custom") close();
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[13px]",
+                        on ? "bg-accent font-semibold text-primary" : "text-foreground hover:bg-surface-2",
+                      )}
+                    >
+                      {p.label}
+                      {on ? <Check className="h-3.5 w-3.5" /> : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex flex-1 flex-col gap-3 p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Custom range</p>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted">From</span>
+                <input type="date" aria-label="From" className={box} value={from} max={to || undefined} onChange={(e) => onChange({ preset: "custom", from: e.target.value, to })} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted">To</span>
+                <input type="date" aria-label="To" className={box} value={to} min={from || undefined} onChange={(e) => onChange({ preset: "custom", from, to: e.target.value })} />
+              </label>
+              <button
+                type="button"
+                onClick={() => close()}
+                className="mt-auto h-9 rounded-lg bg-primary text-[13px] font-semibold text-primary-foreground hover:bg-primary-hover"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>,
       )}
-    >
-      {icon ? <span className="shrink-0 text-muted">{icon}</span> : null}
-      <span className="shrink-0 font-medium text-muted">{label}:</span>
-      <input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="h-full min-w-0 flex-1 bg-transparent font-semibold text-foreground placeholder:font-normal placeholder:text-muted focus:outline-none"
-      />
-    </label>
+    </>
   );
 }
 
-/** An on/off filter as a pill with a switch ("● Red rows only"). */
-export function ToggleFilter({
-  label,
-  checked,
-  onChange,
-  className,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  className?: string;
-}) {
+/** An on/off quick filter as a pill with a switch ("● Overdue only"). */
+export function ToggleChip({ on, onChange, children, tone = "primary" }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode; tone?: "primary" | "red" | "amber" }) {
+  const onCls = tone === "red" ? "border-red/40 bg-red-soft text-red" : tone === "amber" ? "border-amber/40 bg-amber-soft text-amber" : pillOn;
+  const knob = tone === "red" ? "bg-red" : tone === "amber" ? "bg-amber" : "bg-primary";
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={cn(pill, checked ? pillOn : pillIdle, className)}
-    >
-      <span
-        className={cn(
-          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-          checked ? "bg-primary" : "bg-border",
-        )}
-      >
-        <span
-          className={cn(
-            "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform",
-            checked ? "translate-x-[18px]" : "translate-x-0.5",
-          )}
-        />
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className={cn(pill, on ? onCls : pillIdle)}>
+      <span className={cn("relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors", on ? knob : "bg-border")} aria-hidden>
+        <span className={cn("inline-block h-4 w-4 rounded-full bg-white shadow transition-transform", on ? "translate-x-[18px]" : "translate-x-0.5")} />
       </span>
-      {label}
+      {children}
     </button>
+  );
+}
+
+export interface ActiveChip {
+  key: string;
+  label: string;
+  onRemove: () => void;
+}
+
+/** "Showing 24 of 310 · [Status: Open ×] [Portal: CRM ×] · Clear all". */
+export function ActiveFilters({ chips, onClearAll, summary }: { chips: ActiveChip[]; onClearAll: () => void; summary: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="mr-1 text-muted">{summary}</span>
+      {chips.map((c) => (
+        <span key={c.key} className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-accent py-0.5 pr-1 pl-2.5 font-medium text-primary">
+          {c.label}
+          <button type="button" onClick={c.onRemove} aria-label={`Remove filter ${c.label}`} className="rounded-full p-0.5 hover:bg-primary/15">
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      {chips.length > 0 && (
+        <button type="button" onClick={onClearAll} className="ml-1 font-medium text-muted underline-offset-2 hover:text-foreground hover:underline">
+          Clear all
+        </button>
+      )}
+    </div>
   );
 }

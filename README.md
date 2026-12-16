@@ -183,8 +183,32 @@ Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Develop
    `SYNC_*` settings below. Every connection is set to `READ ONLY` and every query has a time
    limit.
 
+**Attachments on log entries**
+
+Any log entry (e.g. a Work Item) can carry files: a reference screenshot or document when it
+is raised, a screenshot of the fix when it is done. In the entry form, choose files, drag them
+in, or paste a screenshot (Ctrl+V). Images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP,
+up to 10 MB each, 10 per save, 30 per entry. Files are stored in MySQL
+(`attachments_techtrack`, `lib/attachments/`) and are uploaded first, then joined to the entry
+when it is saved (a file left behind by a cancelled form is removed after a day). On the Work
+Item Log, the files added in a save go out with that save's ticket mail as attachments (up to
+about 18 MB per mail; anything larger is listed by name, to open in TechTrack). Adding files
+without changing the status sends a "Files added" mail. Anyone who can open the workspace can
+view the files; the person who attached a file, or a manager, can remove it. A 📎 count shows
+next to the entry in the table. If a proxy sits in front of the app, its request size limit
+must allow 10 MB uploads (e.g. nginx `client_max_body_size 12m;`).
+
 **Where it shows**
 
+- **Portal Tickets** page: every ticket from every connected portal, whoever worked it and
+  whatever its status (stored in `portal_tickets_techtrack`; KPIs never read it). The server
+  decides who sees what (`lib/tickets/visibility.ts`): Super Admin and Admin see all; a Manager
+  sees their team's tickets (worked by or raised by a team member, whoever assigned them) and
+  their own; a Standard User sees tickets assigned to them and the ones they raised. Filters:
+  view (Assigned to me / Raised by me / My team), portal, status, priority, type, assignee,
+  requester, date range, overdue, unassigned — remembered per person on the device.
+- **Log filters**: every log (Work Item Log included) filters on any dropdown field, source,
+  a date range and red rows, with removable filter chips; remembered per person and log.
 - **Portal Activity** page: per-member totals and every ticket / commit / PR; Admins and
   Managers also see each portal's sync status and can link other names / GitHub logins.
 - Tickets also become rows in the **Bug & Incident Log** or **Work Item Log**, badged
@@ -234,10 +258,18 @@ SYNC_DASHBOARD_DB=atlas
 SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
 SYNC_CRM_DB=atlas_crm
 
+# Vincenzo Cassano (the TechTrack agent: chat + raise tickets by talking) — OpenAI
+AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
+# optional: AI_MODEL=gpt-4o-mini (must read pictures — attached screenshots)
+# Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=onyx, AI_STT_MODEL=whisper-1
+# Chats are saved per user in agent_chats_techtrack / agent_messages_techtrack.
+
 # GitHub (if not set in the UI) — read-only token; read every 15 min
 SYNC_GITHUB_TOKEN=...
 SYNC_GITHUB_ORG=atlasskilltech
 # optional: SYNC_GITHUB_REPOS=repo-a,repo-b, SYNC_GITHUB_INTERVAL_MIN=15
+# Commits come from the default branch only, except ATLAS_DASHBOARD (every branch);
+# optional: SYNC_GITHUB_ALL_BRANCH_REPOS=repo-c adds more every-branch repos
 ```
 
 Read-only MySQL user (run once as a MySQL admin):

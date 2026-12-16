@@ -8,10 +8,11 @@ import type { LogRecord, LogValue } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
 import { ratingBlockHtml, ratingBlockText } from "@/lib/rating/email";
+import { fmtBytes } from "@/lib/attachments/rules";
 
 export const TECH_BCC = "tech@atlasuniversity.edu.in";
 
-export type TicketEvent = "raised" | "status";
+export type TicketEvent = "raised" | "status" | "files";
 export type RecipientRole = "requester" | "assignee";
 
 export interface TicketMailInput {
@@ -28,6 +29,8 @@ export interface TicketMailInput {
   now?: Date;
   /** A requester whose ticket is resolved gets "How did we do?" score links. */
   rateLink?: (score: number) => string;
+  /** Files added in this save; `attached` false = too big for the mail, named only. */
+  files?: { name: string; size: number; attached: boolean }[];
 }
 
 const esc = (s: string) =>
@@ -74,9 +77,9 @@ export function ticketTitle(record: LogRecord): string {
 export function ticketSubject(input: Pick<TicketMailInput, "event" | "record">): string {
   const title = ticketTitle(input.record).slice(0, 120);
   const status = str(input.record.status) || "To do";
-  return input.event === "raised"
-    ? `ATLAS TechTrack: Ticket raised — ${title}`
-    : `ATLAS TechTrack: Ticket ${status} — ${title}`;
+  if (input.event === "raised") return `ATLAS TechTrack: Ticket raised — ${title}`;
+  if (input.event === "files") return `ATLAS TechTrack: Files added — ${title}`;
+  return `ATLAS TechTrack: Ticket ${status} — ${title}`;
 }
 
 /** The useful facts only, in reading order; blanks are left out. */
@@ -107,6 +110,10 @@ function intro(input: TicketMailInput): string {
       ? `${who} has raised a ticket on ATLAS TechTrack and assigned it to you: ${title}.`
       : `A ticket has been raised on ATLAS TechTrack for your request: ${title}. The details are below.`;
   }
+  if (input.event === "files") {
+    const n = input.files?.length ?? 0;
+    return `${who} added ${n === 1 ? "a file" : `${n} files`} to ${title}.`;
+  }
   const from = input.previousStatus ? ` from <strong>${esc(input.previousStatus)}</strong>` : "";
   return `${who} moved ${title}${from} to <strong>${status}</strong>.`;
 }
@@ -121,7 +128,22 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
   const color = STATUS_COLOR[status.toLowerCase()] ?? "#16a34a";
   const remarks = str(input.record.remarks);
   const heading =
-    input.event === "raised" ? "New ticket raised" : status.toLowerCase() === "done" ? "Ticket resolved" : `Ticket ${status.toLowerCase()}`;
+    input.event === "raised"
+      ? "New ticket raised"
+      : input.event === "files"
+        ? "Files added"
+        : status.toLowerCase() === "done"
+          ? "Ticket resolved"
+          : `Ticket ${status.toLowerCase()}`;
+  const files = input.files ?? [];
+  const filesHtml = files.length
+    ? `<div style="margin-top:18px;padding:12px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb"><div style="color:#6b7280;font-size:12px;font-weight:700;margin-bottom:6px">ATTACHMENTS</div>${files
+        .map(
+          (f) =>
+            `<div style="color:#111827;font-size:13px;line-height:1.7">&#128206; ${esc(f.name)} <span style="color:#9ca3af">(${esc(fmtBytes(f.size))}${f.attached ? "" : " · too large for e-mail, open it in TechTrack"})</span></div>`,
+        )
+        .join("")}${files.some((f) => f.attached) ? `<div style="margin-top:6px;color:#6b7280;font-size:12px">Attached to this e-mail.</div>` : ""}</div>`
+    : "";
   const roleLine =
     input.recipient.role === "assignee" ? "You are receiving this because the ticket is assigned to you." : "You are receiving this because you requested this work.";
 
@@ -161,6 +183,7 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
       ? `<div style="margin-top:18px;padding:12px 16px;border-left:4px solid #16a34a;background:#f9fafb;border-radius:4px"><div style="color:#6b7280;font-size:12px;font-weight:700;margin-bottom:4px">REMARKS</div><div style="color:#111827;font-size:13px;line-height:1.55;white-space:pre-wrap">${esc(remarks)}</div></div>`
       : ""
   }
+  ${filesHtml}
   ${input.rateLink ? ratingBlockHtml(input.rateLink) : ""}
   ${
     input.link
@@ -179,6 +202,9 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...(remarks ? ["", `Remarks: ${remarks}`] : []),
+    ...(files.length
+      ? ["", "Attachments:", ...files.map((f) => `- ${f.name} (${fmtBytes(f.size)}${f.attached ? ", attached" : ", too large for e-mail, open it in TechTrack"})`)]
+      : []),
     ...(input.rateLink ? ["", ratingBlockText(input.rateLink)] : []),
     ...(input.link ? ["", `Open in TechTrack: ${input.link}`] : []),
     "",

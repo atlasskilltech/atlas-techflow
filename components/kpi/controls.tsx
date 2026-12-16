@@ -1,6 +1,6 @@
 "use client";
 
-import { DateRangeFilter, MonthFilter } from "@/components/ui/filters";
+import { DateRangeFilter, MonthFilter } from "@/components/ui/filter-pills";
 
 /** The reporting period of the KPI views, as a date filter pill. */
 export function DateRangeControl({

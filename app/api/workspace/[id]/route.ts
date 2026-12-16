@@ -27,6 +27,8 @@ import { hasValue } from "@/lib/log/multi";
 import { employeeAssignees } from "@/lib/log/owners";
 import { TICKET_LOG_KEY, sendTicketMails } from "@/lib/email/ticket-send";
 import type { LogRecord, Member } from "@/lib/types";
+import { claimForRecord, deleteForRecord, type ClaimedFile } from "@/lib/attachments/store";
+import { stageFor } from "@/lib/attachments/rules";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
 export const runtime = "nodejs";
@@ -106,11 +108,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           if (!manager || !r.source || r.source === "sync") r.source = "manual";
         }
         await insertRecords(id, op.logKey, recs);
+        // files uploaded with the form (a reference screenshot, a document) join the new entry
+        const files: ClaimedFile[] =
+          op.op === "record.add" && op.attachmentIds?.length
+            ? await claimForRecord({ workspace: id, recordId: String(recs[0].id), ids: op.attachmentIds, userId: me.id, stage: "raised" })
+            : [];
         if (op.op === "record.add" && op.logKey === TICKET_LOG_KEY) {
           const roster = await listRoster(id);
           // in the background: a slow mail server must not hold up the save
           for (const r of recs) {
-            void sendTicketMails({ workspace: id, event: "raised", record: r, actor: me.name, actorEmail: me.email, roster });
+            void sendTicketMails({ workspace: id, event: "raised", record: r, actor: me.name, actorEmail: me.email, roster, files });
           }
         }
         break;
@@ -137,12 +144,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         }
         await writeRecord(id, next);
         const flow = config.logs.find((l) => l.key === found.logKey)?.statusFlow;
+        const before = flow ? String(found.record[flow.field] ?? "") : "";
+        const after = flow ? String(next[flow.field] ?? "") : "";
+        // files added in this save (e.g. a screenshot of the fix when it is done)
+        const files = op.attachmentIds?.length
+          ? await claimForRecord({ workspace: id, recordId: String(found.record.id), ids: op.attachmentIds, userId: me.id, stage: stageFor(false, after, before) })
+          : [];
         if (found.logKey === TICKET_LOG_KEY && flow) {
-          const before = String(found.record[flow.field] ?? "");
-          const after = String(next[flow.field] ?? "");
-          if (after && after !== before) {
+          const statusChanged = !!after && after !== before;
+          if (statusChanged || files.length) {
             void listRoster(id).then((roster) =>
-              sendTicketMails({ workspace: id, event: "status", record: next, previousStatus: before || null, actor: me.name, actorEmail: me.email, roster }),
+              sendTicketMails({
+                workspace: id,
+                event: statusChanged ? "status" : "files",
+                record: next,
+                previousStatus: before || null,
+                actor: me.name,
+                actorEmail: me.email,
+                roster,
+                files,
+              }),
             );
           }
         }
@@ -156,6 +177,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           return json({ error: "This entry is synced from a portal ticket — it updates itself and can't be deleted here." }, 409);
         }
         await deleteRecord(id, op.id);
+        await deleteForRecord(id, op.id).catch((err) => console.error(`[attachments:delete-with-record:${id}]`, err));
         break;
       }
 

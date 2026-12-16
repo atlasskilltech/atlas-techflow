@@ -132,3 +132,49 @@ describe("github source — one bad repo", () => {
     await expect(githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"))).rejects.toThrow("GitHub 401");
   });
 });
+
+describe("github source — every branch of ATLAS_DASHBOARD", () => {
+  const commit = (sha: string, date: string) => ({
+    sha,
+    html_url: `https://github.com/x/r/commit/${sha}`,
+    commit: { message: `Work ${sha}`, author: { name: "Rizwan Hashmi", email: "r@x.edu", date } },
+    author: { login: "rizwan" },
+  });
+
+  function stubRepo(calls: string[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${url}`);
+        if (url.includes("/branches")) return respond([{ name: "main" }, { name: "android" }, { name: "claude/x" }]);
+        if (url.includes("/commits")) {
+          if (url.includes("sha=android")) return respond([commit("aaa1111", "2026-08-02T10:00:00Z"), commit("bbb2222", "2026-08-01T10:00:00Z")]);
+          if (url.includes("sha=claude%2Fx")) return respond([commit("ccc3333", "2026-08-03T10:00:00Z")]);
+          return respond([commit("bbb2222", "2026-08-01T10:00:00Z")]); // main (default and sha=main)
+        }
+        return respond([]);
+      }),
+    );
+  }
+
+  it("reads every branch of ATLAS_DASHBOARD and counts a shared commit once", async () => {
+    process.env.SYNC_GITHUB_TOKEN = "t";
+    process.env.SYNC_GITHUB_REPOS = "ATLAS_DASHBOARD";
+    const calls: string[] = [];
+    stubRepo(calls);
+    const res = await githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"));
+    expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
+    const shas = res.items.filter((i) => i.kind === "commit").map((i) => i.externalId).sort();
+    expect(shas).toEqual(["ATLAS_DASHBOARD@aaa1111", "ATLAS_DASHBOARD@bbb2222", "ATLAS_DASHBOARD@ccc3333"]);
+  });
+
+  it("still reads only the default branch of every other repo", async () => {
+    process.env.SYNC_GITHUB_TOKEN = "t";
+    process.env.SYNC_GITHUB_REPOS = "uat-crm";
+    const calls: string[] = [];
+    stubRepo(calls);
+    const res = await githubSource().fetch(null, new Date("2026-07-01T00:00:00Z"));
+    expect(calls.some((c) => c.includes("/branches"))).toBe(false);
+    expect(res.items.filter((i) => i.kind === "commit").map((i) => i.externalId)).toEqual(["uat-crm@bbb2222"]);
+  });
+});

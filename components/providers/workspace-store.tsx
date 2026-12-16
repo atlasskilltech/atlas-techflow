@@ -34,8 +34,9 @@ interface Store {
   now: Date;
   /** The roster entry linked to the signed-in user's email (null if not on the roster). */
   myMember: Member | null;
-  addRecord: (logKey: string, rec: Partial<LogRecord>) => LogRecord;
-  updateRecord: (logKey: string, id: string, patch: Partial<LogRecord>) => void;
+  /** `attachmentIds`: files uploaded with the form, joined to the entry when it is saved. */
+  addRecord: (logKey: string, rec: Partial<LogRecord>, attachmentIds?: string[]) => LogRecord;
+  updateRecord: (logKey: string, id: string, patch: Partial<LogRecord>, attachmentIds?: string[]) => void;
   deleteRecord: (logKey: string, id: string) => void;
   importRecords: (logKey: string, recs: Partial<LogRecord>[]) => number;
   addMember: (m: Omit<Member, "id">) => void;
@@ -224,16 +225,16 @@ export function WorkspaceStoreProvider({
       return { ...rec, [field]: employeeAssignees(rec[field], myMember.name, state.roster.map((m) => m.name), multiple) };
     };
 
-    const addRecord: Store["addRecord"] = (logKey, rec) => {
+    const addRecord: Store["addRecord"] = (logKey, rec, attachmentIds) => {
       const created = { source: "manual", ...asMine(logKey, rec), id: uid(logKey) } as LogRecord;
       commit(
         (prev) => ({ ...prev, records: { ...prev.records, [logKey]: [created, ...(prev.records[logKey] ?? [])] } }),
-        { op: "record.add", logKey, record: created },
+        { op: "record.add", logKey, record: created, ...(attachmentIds?.length ? { attachmentIds } : {}) },
       );
       return created;
     };
 
-    const updateRecord: Store["updateRecord"] = (logKey, id, patch) => {
+    const updateRecord: Store["updateRecord"] = (logKey, id, patch, attachmentIds) => {
       // employees can't change who an entry is assigned to (the server keeps it too)
       const field = ownerFieldOf(config, logKey);
       const clean = { ...patch };
@@ -246,7 +247,7 @@ export function WorkspaceStoreProvider({
             [logKey]: (prev.records[logKey] ?? []).map((r) => (r.id === id ? ({ ...r, ...clean } as LogRecord) : r)),
           },
         }),
-        { op: "record.update", id, patch: clean },
+        { op: "record.update", id, patch: clean, ...(attachmentIds?.length ? { attachmentIds } : {}) },
       );
     };
 

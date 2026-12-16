@@ -67,3 +67,42 @@ describe("ticket mail", () => {
     expect(m.text).toContain("Resolved at:");
   });
 });
+
+describe("ticket e-mail attachments", () => {
+  const record = { id: "w1", source: "manual", workItem: "Filter closed by default", status: "Done", assignedTo: "Faizan Shaikh", requestedBy: "Prasun" } as LogRecord;
+  const recipient = { name: "Prasun Pakhira", email: "p@x.edu", role: "requester" as const };
+
+  it("lists the files, marking those too large for the mail", () => {
+    const m = renderTicketEmail({
+      event: "status",
+      record,
+      previousStatus: "In progress",
+      actor: "Faizan",
+      recipient,
+      files: [
+        { name: "fix.png", size: 2048, attached: true },
+        { name: "huge.zip", size: 30 * 1024 * 1024, attached: false },
+      ],
+    });
+    expect(m.html).toContain("ATTACHMENTS");
+    expect(m.html).toContain("fix.png");
+    expect(m.html).toContain("too large for e-mail");
+    expect(m.text).toContain("- fix.png (2 KB, attached)");
+  });
+
+  it("a files-only save has its own subject and intro", () => {
+    const m = renderTicketEmail({ event: "files", record, actor: "Faizan", recipient, files: [{ name: "a.png", size: 10, attached: true }] });
+    expect(m.subject).toBe("ATLAS TechTrack: Files added — Filter closed by default");
+    expect(m.text).toContain("Faizan added a file to Filter closed by default.");
+  });
+
+  it("no files, no attachments block", () => {
+    const m = renderTicketEmail({ event: "raised", record, actor: "Faizan", recipient });
+    expect(m.html).not.toContain("ATTACHMENTS");
+  });
+
+  it("escapes file names", () => {
+    const m = renderTicketEmail({ event: "files", record, actor: "A", recipient, files: [{ name: "<b>x</b>.png", size: 1, attached: true }] });
+    expect(m.html).not.toContain("<b>x</b>");
+  });
+});

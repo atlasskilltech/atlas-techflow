@@ -1,11 +1,12 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { Fragment, useState } from "react";
-import { ArrowUpDown, Database, Download, Filter, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
+import { AttachmentList } from "./attachments";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
@@ -17,12 +18,34 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
-import { FilterBar, FilterSelect, SearchFilter, ToggleFilter } from "@/components/ui/filters";
-import { hasValue, splitMulti } from "@/lib/log/multi";
+import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
+import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
+import { hasValue } from "@/lib/log/multi";
+import {
+  BLANK,
+  dateFields,
+  emptyLogFilters,
+  fieldOptions,
+  filterableFields,
+  filterLog,
+  logActiveCount,
+  type LogFilters,
+} from "@/lib/log/filter";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 
 const PAGE_SIZE = 15;
+
+function savedLogFilters(log: LogDef, key: string): LogFilters {
+  const base = emptyLogFilters(log);
+  if (typeof window === "undefined") return base;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...base, ...(JSON.parse(raw) as Partial<LogFilters>) } : base;
+  } catch {
+    return base;
+  }
+}
 
 function StatusPill({ status, done }: { status: string; done: string[] }) {
   const tone = done.includes(status)
@@ -94,10 +117,27 @@ export function LogTable({ logKey }: { logKey: string }) {
   // Source then follows Status; without a Status column it stays first.
   const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
 
-  const [query, setQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("all");
-  const [redOnly, setRedOnly] = useState(false);
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
+  const [showFilters, setShowFilters] = useState(false);
+  // how many files each entry has (refreshed whenever the log reloads)
+  const [fileCounts, setFileCounts] = useState<Record<string, number>>({});
+  const logRows = state.records[logKey];
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/workspace/${encodeURIComponent(config.id)}/attachments?counts=1`, { cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as { counts?: Record<string, number> };
+        if (live && res.ok) setFileCounts(data.counts ?? {});
+      } catch {
+        /* no counts: the paperclips just don't show */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [config.id, logRows]);
+  const titleKey = log.fields.find((x) => x.type === "text" && !x.multiline)?.key;
   const [sortKey, setSortKey] = useState(log.dateKey);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
@@ -106,23 +146,68 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [editing, setEditing] = useState<LogRecord | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
   const [viewing, setViewing] = useState<LogRecord | undefined>(undefined);
+  const [copying, setCopying] = useState<LogRecord | undefined>(undefined);
+  const openDuplicate = (rec: LogRecord) => {
+    setEditing(undefined);
+    setCopying(rec);
+    setFormOpen(true);
+  };
 
-  // choose up to two select fields as quick filters
-  const filterFields = log.fields.filter((f) => f.type === "select" && f.listKey !== "members").slice(0, 2);
+  // The viewer's last filters for this log, on this device (the page re-mounts the table per log and person).
+  const storeKey = `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`;
+  useEffect(() => {
+    try {
+      localStorage.setItem(storeKey, JSON.stringify(f));
+    } catch {
+      /* private mode: filters just aren't remembered */
+    }
+  }, [f, storeKey]);
+  const setFilter = (patch: Partial<LogFilters>) => {
+    setF((prev) => ({ ...prev, ...patch }));
+    setPage(0);
+  };
+  const setFieldValues = (key: string, values: string[]) => setFilter({ fields: { ...f.fields, [key]: values } });
 
-  const q = query.trim().toLowerCase();
-  const filtered = records.filter((rec) => {
-    if (sourceFilter !== "all" && rec.source !== sourceFilter) return false;
-    if (redOnly && !isRedRow(logKey, rec, env)) return false;
-    for (const [k, val] of Object.entries(filters)) {
-      if (val && !hasValue(rec[k], val)) return false;
+  const filterEnv = {
+    now,
+    isRed: (rec: LogRecord) => isRedRow(logKey, rec, env),
+    isMine: (rec: LogRecord) => !!myMember && !!ownerField && hasValue(rec[ownerField], myMember.name),
+  };
+  // Status and "Assigned to" first, then every other dropdown in form order.
+  const fieldFilters = (() => {
+    const list = filterableFields(log);
+    const first = [statusKey, ownerField].filter(Boolean) as string[];
+    return [...first.map((k) => list.find((x) => x.key === k)).filter((x): x is LogDef["fields"][number] => !!x), ...list.filter((x) => !first.includes(x.key))];
+  })();
+  const knownValues = (field: LogDef["fields"][number]): string[] => {
+    if (field.type === "yesno") return ["Yes", "No"];
+    if (field.listKey === "members") return state.roster.map((m) => m.name);
+    return field.listKey ? (state.config.lists[field.listKey] ?? []) : [];
+  };
+  const scoped = f.scope === "mine" && !onlyMine && !!myMember;
+  const filtered = filterLog(records, log, { ...f, scope: scoped ? "mine" : "all" }, filterEnv);
+  const dates = dateFields(log);
+  const sourceNames: Record<string, string> = { claude: "Claude", sync: "Portal sync", manual: "Manual" };
+
+  const chips: ActiveChip[] = [];
+  if (f.q.trim()) chips.push({ key: "q", label: `“${f.q.trim()}”`, onRemove: () => setFilter({ q: "" }) });
+  for (const field of fieldFilters) {
+    for (const v of f.fields[field.key] ?? []) {
+      chips.push({
+        key: `${field.key}:${v}`,
+        label: `${field.label}: ${v === BLANK ? "(blank)" : v}`,
+        onRemove: () => setFieldValues(field.key, (f.fields[field.key] ?? []).filter((x) => x !== v)),
+      });
     }
-    if (q) {
-      const hay = log.fields.map((f) => String(rec[f.key] ?? "")).join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  }
+  for (const v of f.sources) chips.push({ key: `src:${v}`, label: `Source: ${sourceNames[v] ?? v}`, onRemove: () => setFilter({ sources: f.sources.filter((x) => x !== v) }) });
+  if (f.datePreset !== "any") {
+    const label = dates.find((d) => d.key === f.dateField)?.label ?? "Date";
+    const range = f.datePreset === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : `last ${f.datePreset} days`;
+    chips.push({ key: "date", label: `${label}: ${range}`, onRemove: () => setFilter({ datePreset: "any", from: "", to: "" }) });
+  }
+  if (f.redOnly) chips.push({ key: "red", label: "Red rows only", onRemove: () => setFilter({ redOnly: false }) });
+  const panelCount = logActiveCount(f) - (f.q.trim() ? 1 : 0);
 
   const sortField = log.fields.find((f) => f.key === sortKey);
   const sorted = [...filtered].sort((a, b) => {
@@ -158,94 +243,118 @@ export function LogTable({ logKey }: { logKey: string }) {
     }
   };
 
-  const onSubmit = (values: Record<string, LogValue>) => {
+  const onSubmit = (values: Record<string, LogValue>, attachmentIds: string[]) => {
+    const files = attachmentIds.length ? ` with ${attachmentIds.length} ${attachmentIds.length === 1 ? "file" : "files"}` : "";
     if (editing) {
-      updateRecord(logKey, editing.id, values);
-      toast.success("Changes saved.");
+      updateRecord(logKey, editing.id, values, attachmentIds);
+      toast.success(`Changes saved${files}.`);
     } else {
-      addRecord(logKey, values);
-      toast.success(`${log.singular} added.`);
+      addRecord(logKey, values, attachmentIds);
+      toast.success(`${log.singular} added${files}.`);
     }
     setFormOpen(false);
     setEditing(undefined);
+    setCopying(undefined);
   };
 
   return (
     <div>
       {/* Toolbar */}
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <FilterBar
-          className="flex-1"
-          canClear={Boolean(query) || Object.values(filters).some(Boolean) || sourceFilter !== "all" || redOnly}
-          onClear={() => {
-            setQuery("");
-            setFilters({});
-            setSourceFilter("all");
-            setRedOnly(false);
-            setPage(0);
-          }}
-        >
-          <SearchFilter
-            value={query}
-            onChange={(v) => {
-              setQuery(v);
-              setPage(0);
-            }}
-            placeholder={`Search ${log.label.toLowerCase()}…`}
-          />
-          {filterFields.map((f) => (
-            <FilterSelect
-              key={f.key}
-              label={f.label}
-              icon={<Filter className="h-4 w-4" />}
-              allValue=""
-              allLabel={`All ${f.label.toLowerCase()}`}
-              value={filters[f.key] ?? ""}
-              onChange={(v) => {
-                setFilters((prev) => ({ ...prev, [f.key]: v }));
-                setPage(0);
-              }}
-              options={[
-                ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.flatMap((r) => splitMulti(r[f.key]))]),
-              ].map((o) => ({ value: o, label: o }))}
+      <Card className="mb-3 p-3.5">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            {canEdit && myMember && ownerField && (
+              <Segmented
+                aria-label="Whose entries"
+                value={f.scope}
+                onChange={(v) => setFilter({ scope: v })}
+                options={[
+                  { value: "all", label: "All entries" },
+                  { value: "mine", label: "Assigned to me" },
+                ]}
+              />
+            )}
+            <SearchFilter
+              value={f.q}
+              onChange={(v) => setFilter({ q: v })}
+              placeholder={`Search ${log.label.toLowerCase()}…`}
+              aria-label={`Search ${log.label}`}
             />
-          ))}
-          {log.hasSource && (
-            <FilterSelect
-              label="Source"
-              icon={<Database className="h-4 w-4" />}
-              allValue="all"
-              allLabel="All sources"
-              value={sourceFilter}
-              onChange={setSourceFilter}
-              options={[
-                { value: "claude", label: "Claude" },
-                { value: "sync", label: "Portal sync" },
-                { value: "manual", label: "Manual" },
-              ]}
-            />
-          )}
-          <ToggleFilter label="Red rows only" checked={redOnly} onChange={setRedOnly} />
-        </FilterBar>
-        <div className="flex gap-2">
-          {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-              <Upload className="h-4 w-4" /> Import CSV
-            </Button>
-          )}
-          {canAdd && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditing(undefined);
-                setFormOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Add {log.singular}
-            </Button>
-          )}
+            <FiltersButton open={showFilters} onToggle={() => setShowFilters((v) => !v)} count={panelCount} />
+          </div>
+          <div className="flex gap-2">
+            {canEdit && (
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" /> Import CSV
+              </Button>
+            )}
+            {canAdd && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(undefined);
+                  setCopying(undefined);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Add {log.singular}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+
+        {showFilters && (
+          <div className="mt-3.5 flex flex-wrap items-center gap-2.5 border-t border-border pt-3.5">
+            {fieldFilters.map((field) => (
+              <MultiFilter
+                key={field.key}
+                label={field.label}
+                values={f.fields[field.key] ?? []}
+                onChange={(v) => setFieldValues(field.key, v)}
+                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field))}
+                placeholder="All"
+              />
+            ))}
+            {log.hasSource && (
+              <MultiFilter
+                label="Source"
+                values={f.sources}
+                onChange={(v) => setFilter({ sources: v })}
+                options={["sync", "manual", "claude"].map((v) => ({ value: v, label: sourceNames[v], count: records.filter((r) => r.source === v).length }))}
+                placeholder="All sources"
+              />
+            )}
+            {dates.length > 0 && (
+                <DateRangeFilter
+                  label="Date"
+                  preset={f.datePreset}
+                  from={f.from}
+                  to={f.to}
+                  onChange={(n) => setFilter({ datePreset: n.preset, from: n.from, to: n.to })}
+                  fields={dates.map((d) => ({ value: d.key, label: d.label }))}
+                  field={f.dateField}
+                  onFieldChange={(v) => setFilter({ dateField: v })}
+                />
+            )}
+            <ToggleChip on={f.redOnly} onChange={(v) => setFilter({ redOnly: v })} tone="red">
+              Red rows only
+            </ToggleChip>
+          </div>
+        )}
+
+        <div className="mt-3 border-t border-border pt-2.5">
+          <ActiveFilters
+            chips={chips}
+            onClearAll={() => setFilter({ ...emptyLogFilters(log), scope: f.scope })}
+            summary={
+              <>
+                <b className="text-foreground tabular-nums">{filtered.length}</b> of <b className="text-foreground tabular-nums">{records.length}</b>{" "}
+                {records.length === 1 ? "entry" : "entries"}
+              </>
+            }
+          />
+        </div>
+      </Card>
 
       {!canEdit && !myMember && (
         <p className="mb-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-foreground">
@@ -320,6 +429,11 @@ export function LogTable({ logKey }: { logKey: string }) {
                               <Pencil className="h-4 w-4" />
                             </Button>
                           )}
+                          {canAdd && (
+                            <Button variant="ghost" size="icon" aria-label="Duplicate" title="Duplicate" onClick={() => openDuplicate(rec)}>
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                          )}
                           {canDelete && (
                             <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
                               <Trash2 className="h-4 w-4 text-red" />
@@ -340,6 +454,20 @@ export function LogTable({ logKey }: { logKey: string }) {
                           >
                             {f.key === log.statusFlow?.field && rec[f.key] ? (
                               <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                            ) : f.key === titleKey && fileCounts[rec.id] ? (
+                              <span className="inline-flex max-w-full items-center gap-1.5">
+                                <span className="truncate">{cellText(f, rec[f.key])}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewing(rec)}
+                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted hover:border-primary/40 hover:text-primary"
+                                  title={`${fileCounts[rec.id]} attached ${fileCounts[rec.id] === 1 ? "file" : "files"} — open`}
+                                  aria-label={`${fileCounts[rec.id]} attached files`}
+                                >
+                                  <Paperclip className="h-3 w-3" />
+                                  {fileCounts[rec.id]}
+                                </button>
+                              </span>
                             ) : (
                               cellText(f, rec[f.key])
                             )}
@@ -432,7 +560,17 @@ export function LogTable({ logKey }: { logKey: string }) {
           rec={viewing}
           derived={deriveFields(logKey, viewing, env)}
           red={isRedRow(logKey, viewing, env)}
+          workspace={config.id}
           onClose={() => setViewing(undefined)}
+          onDuplicate={
+            canAdd
+              ? () => {
+                  const rec = viewing;
+                  setViewing(undefined);
+                  openDuplicate(rec);
+                }
+              : undefined
+          }
           onEdit={
             canEditRow(viewing)
               ? () => {
@@ -450,6 +588,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           onClose={() => {
             setFormOpen(false);
             setEditing(undefined);
+            setCopying(undefined);
           }}
           onSubmit={onSubmit}
           log={log}
@@ -457,8 +596,11 @@ export function LogTable({ logKey }: { logKey: string }) {
           roster={state.roster}
           lists={state.config.lists}
           record={editing}
+          copyOf={editing ? undefined : copying}
           lockedOwner={lockedOwner}
           actor={myMember?.name ?? user?.name ?? undefined}
+          userId={user?.id}
+          isManager={canEdit}
         />
       )}
       <CsvImport
@@ -483,13 +625,17 @@ function LogDetail({
   red,
   onClose,
   onEdit,
+  onDuplicate,
+  workspace,
 }: {
   log: LogDef;
   rec: LogRecord;
   derived: Record<string, unknown>;
   red: boolean;
+  workspace: string;
   onClose: () => void;
   onEdit?: () => void;
+  onDuplicate?: () => void;
 }) {
   const title = log.fields.map((f) => cellText(f, rec[f.key])).find((t) => t && t.length > 3) ?? log.singular;
   return (
@@ -509,6 +655,11 @@ function LogDetail({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
+          {onDuplicate && (
+            <Button variant="outline" onClick={onDuplicate}>
+              <Copy className="h-4 w-4" /> Duplicate
+            </Button>
+          )}
           {onEdit && (
             <Button onClick={onEdit}>
               <Pencil className="h-4 w-4" /> Edit
@@ -561,6 +712,7 @@ function LogDetail({
           );
         })}
       </dl>
+      <AttachmentList workspace={workspace} recordId={rec.id} />
     </Modal>
   );
 }

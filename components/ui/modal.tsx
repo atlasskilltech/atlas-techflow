@@ -32,21 +32,30 @@ export function Modal({
   size?: Size;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The latest onClose, read when Escape is pressed. Callers often pass a new
+  // function on every render (e.g. while typing in the form inside); the
+  // effect below must not re-run for that, or it would move the focus off the
+  // field being typed in after every key.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
     };
     document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    ref.current?.focus();
+    // focus the dialog once, when it opens (not when something inside is already focused)
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 

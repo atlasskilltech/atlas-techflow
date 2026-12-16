@@ -10,7 +10,7 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { RatingBadge } from "@/components/ui/badge";
 import { initialsOf } from "@/components/ui/avatar";
 import { DateRangeControl } from "@/components/kpi/controls";
-import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filters";
+import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filter-pills";
 import { attainTone, type AttainTone } from "@/components/kpi/format";
 import type { Rating } from "@/lib/types";
 

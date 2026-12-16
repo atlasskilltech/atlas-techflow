@@ -12,6 +12,8 @@ import { sendMail } from "./sendgrid";
 import { TECH_BCC, renderTicketEmail, type RecipientRole, type TicketEvent } from "./ticket";
 import { ratingLink } from "@/lib/rating/email";
 import { ratingToken } from "@/lib/rating/token";
+import { fitMailBudget } from "@/lib/attachments/rules";
+import type { ClaimedFile } from "@/lib/attachments/store";
 
 /** The log ticket mails are sent for. */
 export const TICKET_LOG_KEY = "workItems";
@@ -49,6 +51,8 @@ export async function sendTicketMails(params: {
   actor: string;
   actorEmail?: string;
   roster: Member[];
+  /** Files added in this save: sent with the mail (within the size budget, the rest named). */
+  files?: ClaimedFile[];
 }): Promise<void> {
   try {
     if (!process.env.SENDGRID_API_KEY) return;
@@ -65,6 +69,9 @@ export async function sendTicketMails(params: {
     const rated = Number(record.stakeholderRating) >= 1;
     const resolved = params.event === "status" && String(record.status ?? "").trim().toLowerCase() === "done";
     const token = resolved && !rated && base && record.id ? ratingToken(params.workspace, String(record.id)) : null;
+    const { attached, skipped } = fitMailBudget(params.files ?? []);
+    const mailFiles = attached.map((f) => ({ filename: f.name, type: f.type, content: f.data }));
+    const fileList = [...attached.map((f) => ({ name: f.name, size: f.size, attached: true })), ...skipped.map((f) => ({ name: f.name, size: f.size, attached: false }))];
     let bccDone = false;
     for (const r of list) {
       const mail = renderTicketEmail({
@@ -75,9 +82,15 @@ export async function sendTicketMails(params: {
         recipient: r,
         link,
         rateLink: token && r.role === "requester" ? (n: number) => ratingLink(base, token, n) : undefined,
+        files: fileList,
       });
       const bcc: string[] = !bccDone && r.email !== TECH_BCC ? [TECH_BCC] : [];
-      const res = await sendMail({ to: r.email, bcc, subject: mail.subject, html: mail.html, text: mail.text, replyTo: params.actorEmail });
+      let res = await sendMail({ to: r.email, bcc, subject: mail.subject, html: mail.html, text: mail.text, replyTo: params.actorEmail, attachments: mailFiles });
+      if (!res.sent && mailFiles.length) {
+        // the files must not cost the mail: send it again without them (they are listed by name)
+        console.error(`[ticket-mail] could not mail ${r.email} with its files (${res.reason}); sending without them`);
+        res = await sendMail({ to: r.email, bcc, subject: mail.subject, html: mail.html, text: mail.text, replyTo: params.actorEmail });
+      }
       if (res.sent) bccDone = bccDone || bcc.length > 0 || r.email === TECH_BCC;
       else console.error(`[ticket-mail] could not mail ${r.email}: ${res.reason}`);
     }

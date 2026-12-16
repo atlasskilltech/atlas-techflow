@@ -1,6 +1,7 @@
 import {
   Blocks,
   ClipboardList,
+  Ticket,
   Download,
   Grid3x3,
   Network,
@@ -45,6 +46,8 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
         ...(config.id === "internal"
           ? [{ label: "Portal Activity", href: `${base}/activity`, icon: Network } as NavItem]
           : []),
+        // every connected portal's tickets — each person sees only theirs (lib/tickets/visibility.ts)
+        { label: "Portal Tickets", href: `${base}/tickets`, icon: Ticket },
       ],
     },
     {
