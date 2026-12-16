@@ -139,11 +139,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Accessible emerald focus ring for interactive elements. */
-:where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: 6px;
+/*
+ * Accessible emerald focus ring for interactive elements. In @layer base so a
+ * control that draws its own focus style (focus:outline-none plus a ring or
+ * border, e.g. the box inside a filter pill) doesn't get a second outline.
+ */
+@layer base {
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
 }
 
 /* Thin scrollbars for table overflow areas. */
