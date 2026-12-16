@@ -7,5 +7,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { startSyncScheduler } = await import("./lib/sync/scheduler");
     startSyncScheduler();
+    // Procurement Support Tickets ⇄ Work Items: re-send failed pushes every 15 min.
+    const { startProcurementRetry } = await import("./lib/procurement/sync");
+    startProcurementRetry();
   }
 }

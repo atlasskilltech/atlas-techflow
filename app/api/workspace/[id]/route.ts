@@ -29,6 +29,8 @@ import { TICKET_LOG_KEY, sendTicketMails } from "@/lib/email/ticket-send";
 import type { LogRecord, Member } from "@/lib/types";
 import { claimForRecord, deleteForRecord, type ClaimedFile } from "@/lib/attachments/store";
 import { stageFor } from "@/lib/attachments/rules";
+import { pushInBackground, shouldPush } from "@/lib/procurement/sync";
+import { deleteForRecord as deleteCommentsForRecord } from "@/lib/procurement/comments";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
 export const runtime = "nodejs";
@@ -107,7 +109,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         for (const r of recs) {
           if (!manager || !r.source || r.source === "sync") r.source = "manual";
         }
+        // Procurement work items: stamp the change time (newest change wins in the two-way sync).
+        const stamp = new Date().toISOString();
+        for (const r of recs) if (shouldPush(op.logKey, r)) r.syncChangedAt = stamp;
         await insertRecords(id, op.logKey, recs);
+        if (op.op === "record.add") {
+          for (const r of recs) if (shouldPush(op.logKey, r)) pushInBackground(id, String(r.id));
+        }
         // files uploaded with the form (a reference screenshot, a document) join the new entry
         const files: ClaimedFile[] =
           op.op === "record.add" && op.attachmentIds?.length
@@ -142,7 +150,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           }
           next[field] = found.record[field];
         }
+        const toProcurement = shouldPush(found.logKey, next);
+        if (toProcurement) next.syncChangedAt = new Date().toISOString();
         await writeRecord(id, next);
+        // a Procurement work item: send the change to its Support Ticket (in the background)
+        if (toProcurement) pushInBackground(id, String(found.record.id));
         const flow = config.logs.find((l) => l.key === found.logKey)?.statusFlow;
         const before = flow ? String(found.record[flow.field] ?? "") : "";
         const after = flow ? String(next[flow.field] ?? "") : "";
@@ -178,6 +190,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         }
         await deleteRecord(id, op.id);
         await deleteForRecord(id, op.id).catch((err) => console.error(`[attachments:delete-with-record:${id}]`, err));
+        await deleteCommentsForRecord(id, op.id).catch((err) => console.error(`[comments:delete-with-record:${id}]`, err));
         break;
       }
 
