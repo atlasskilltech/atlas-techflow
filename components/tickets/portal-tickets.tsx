@@ -131,7 +131,7 @@ function TicketsView({ uid }: { uid: string }) {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
   const [viewing, setViewing] = useState<VisibleTicket | null>(null);
-  const [showMore, setShowMore] = useState(true);
+  const [showMore, setShowMore] = useState(false);
   const [now] = useState(() => new Date());
 
   useEffect(() => {

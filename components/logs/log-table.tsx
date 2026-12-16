@@ -117,7 +117,7 @@ export function LogTable({ logKey }: { logKey: string }) {
   const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
 
   const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
-  const [showFilters, setShowFilters] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
   const [sortKey, setSortKey] = useState(log.dateKey);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
