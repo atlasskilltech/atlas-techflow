@@ -1,0 +1,20 @@
+/** POST /api/agent/cancel — { chatId, token }: the person pressed Cancel on a card. Nothing is changed in the logs. */
+import type { NextRequest } from "next/server";
+import { currentUser } from "@/lib/auth/guard";
+import { appendMessage, setCardState } from "@/lib/agent/chats";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  const me = await currentUser();
+  if (!me) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const body = (await req.json().catch(() => ({}))) as { chatId?: unknown; token?: unknown; via?: unknown };
+  const chatId = String(body.chatId ?? "");
+  const token = String(body.token ?? "");
+  if (!chatId || !token) return Response.json({ ok: true });
+  if (await setCardState(me.id, chatId, token, { state: "cancelled" })) {
+    await appendMessage(chatId, { role: "assistant", content: "👍 Okay, I won't save that.", via: body.via === "voice" ? "voice" : "text" });
+  }
+  return Response.json({ ok: true });
+}

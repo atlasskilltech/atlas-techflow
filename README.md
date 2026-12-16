@@ -260,7 +260,9 @@ SYNC_CRM_DB=atlas_crm
 
 # Vincenzo Cassano (the TechTrack agent: chat + raise tickets by talking) — OpenAI
 AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
-# optional: AI_MODEL=gpt-4o-mini
+# optional: AI_MODEL=gpt-4o-mini (must read pictures — attached screenshots)
+# Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=onyx, AI_STT_MODEL=whisper-1
+# Chats are saved per user in agent_chats_techtrack / agent_messages_techtrack.
 
 # GitHub (if not set in the UI) — read-only token; read every 15 min
 SYNC_GITHUB_TOKEN=...

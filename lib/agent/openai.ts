@@ -1,10 +1,16 @@
 /**
- * OpenAI Chat Completions with tool calls, over fetch (no SDK). SERVER-ONLY.
- * Key: AI_API_KEY (OPENAI_API_KEY also read). Model: AI_MODEL (default gpt-4o-mini).
+ * OpenAI over fetch (no SDK). SERVER-ONLY.
+ *   chat()       — Chat Completions with tool calls; a user message may carry pictures.
+ *   speak()      — text → speech (mp3) for Vincenzo's voice.
+ *   transcribe() — recorded speech → text (browsers without speech recognition).
+ * Key: AI_API_KEY (OPENAI_API_KEY also read). Models: AI_MODEL (gpt-4o-mini),
+ * AI_TTS_MODEL (gpt-4o-mini-tts), AI_TTS_VOICE (onyx), AI_STT_MODEL (whisper-1).
  */
+export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  content: string | ContentPart[] | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 }
@@ -19,6 +25,8 @@ export interface ToolDef {
   type: "function";
   function: { name: string; description: string; parameters: Record<string, unknown> };
 }
+
+const API = "https://api.openai.com/v1";
 
 export function aiKey(): string {
   return (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || "").trim();
@@ -35,23 +43,65 @@ export class AiError extends Error {
 }
 
 export async function chat(messages: ChatMessage[], tools: ToolDef[]): Promise<ChatMessage> {
-  const key = aiKey();
-  if (!key) throw new AiError("The AI key is not set. Add AI_API_KEY to the server .env and restart.", 503);
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  const res = await fetch(`${API}/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
     body: JSON.stringify({ model: aiModel(), messages, tools, tool_choice: "auto", temperature: 0.2 }),
     signal: AbortSignal.timeout(60_000),
   });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    console.error(`[agent:openai] ${res.status}`, detail.slice(0, 500));
-    if (res.status === 401) throw new AiError("The AI key was refused. Check AI_API_KEY on the server.", 502);
-    if (res.status === 429) throw new AiError("The AI service is busy or out of credit. Try again in a minute.", 503);
-    throw new AiError("The AI service did not answer. Try again.", 502);
-  }
+  await failIfBad(res, "chat");
   const data = (await res.json()) as { choices?: { message?: ChatMessage }[] };
   const msg = data.choices?.[0]?.message;
   if (!msg) throw new AiError("The AI service gave an empty answer.", 502);
   return msg;
+}
+
+async function failIfBad(res: Response, what: string): Promise<void> {
+  if (res.ok) return;
+  const detail = await res.text().catch(() => "");
+  console.error(`[agent:openai:${what}] ${res.status}`, detail.slice(0, 500));
+  if (res.status === 401) throw new AiError("The AI key was refused. Check AI_API_KEY on the server.", 502);
+  if (res.status === 429) throw new AiError("The AI service is busy or out of credit. Try again in a minute.", 503);
+  throw new AiError("The AI service did not answer. Try again.", 502);
+}
+
+function needKey(): string {
+  const key = aiKey();
+  if (!key) throw new AiError("The AI key is not set. Add AI_API_KEY to the server .env and restart.", 503);
+  return key;
+}
+
+/** Speech (mp3) for `text`. */
+export async function speak(text: string): Promise<ArrayBuffer> {
+  const res = await fetch(`${API}/audio/speech`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
+    body: JSON.stringify({
+      model: (process.env.AI_TTS_MODEL || "gpt-4o-mini-tts").trim(),
+      voice: (process.env.AI_TTS_VOICE || "onyx").trim(),
+      input: text.slice(0, 4000),
+      instructions: "Warm, calm, confident and friendly. Speak naturally; with an Indian English or Hindi accent to match the text.",
+      response_format: "mp3",
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  await failIfBad(res, "speech");
+  return res.arrayBuffer();
+}
+
+/** Text of a recorded clip. `language` is an ISO code ("hi", "en") or empty for auto. */
+export async function transcribe(audio: Blob, filename: string, language = ""): Promise<string> {
+  const form = new FormData();
+  form.append("file", audio, filename);
+  form.append("model", (process.env.AI_STT_MODEL || "whisper-1").trim());
+  if (language) form.append("language", language);
+  const res = await fetch(`${API}/audio/transcriptions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${needKey()}` },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  });
+  await failIfBad(res, "transcribe");
+  const data = (await res.json()) as { text?: string };
+  return String(data.text ?? "").trim();
 }

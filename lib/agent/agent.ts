@@ -23,22 +23,15 @@ import { employeeAssignees } from "@/lib/log/owners";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import type { LogDef, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
 import { AGENT_NAME } from "./persona";
-import { chat, type ChatMessage, type ToolDef } from "./openai";
+import { chat, type ChatMessage, type ContentPart, type ToolDef } from "./openai";
+import type { AgentCard } from "./types";
 import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from "./record";
 import { signAction, type AgentAction } from "./action-token";
 
 const MAX_STEPS = 8;
 const MAX_ROWS = 40;
 
-export interface Proposal {
-  token: string;
-  kind: AgentAction["kind"];
-  title: string;
-  workspace: string;
-  workspaceName: string;
-  logLabel: string;
-  fields: { label: string; value: string }[];
-}
+export type Proposal = AgentCard;
 
 export interface AgentReply {
   reply: string;
@@ -405,6 +398,21 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
   },
 };
 
+/** History for the model: only the newest message's pictures go along (the older ones are named). */
+function toModel(history: HistoryItem[]): ChatMessage[] {
+  return history.map((m, i) => {
+    const text = String(m.content ?? "").slice(0, 4000);
+    const pics = m.images ?? [];
+    if (!pics.length) return { role: m.role, content: text };
+    if (m.role !== "user" || i !== history.length - 1) {
+      return { role: m.role, content: `${text}\n[${pics.length} picture${pics.length > 1 ? "s" : ""} attached earlier]`.trim() };
+    }
+    const parts: ContentPart[] = [{ type: "text", text: text || "(see the attached picture)" }];
+    for (const url of pics) parts.push({ type: "image_url", image_url: { url, detail: "auto" } });
+    return { role: "user", content: parts };
+  });
+}
+
 function fn(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): ToolDef {
   return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
 }
@@ -412,7 +420,7 @@ function str(description: string) {
   return { type: "string", description };
 }
 
-function systemPrompt(ctx: Ctx): string {
+function systemPrompt(ctx: Ctx, voice: boolean): string {
   const now = istClock();
   const perms = [
     "read the data of the team types listed below",
@@ -432,15 +440,27 @@ function systemPrompt(ctx: Ctx): string {
     "- When everything is known, call propose_add_entry. A card appears with Confirm / Cancel. Then say briefly what you prepared and ask them to press Confirm. NEVER say it is created or saved — only Confirm saves it.",
     "- Updates and deletes work the same way: find the entry with search_entries, then propose_update_entry / propose_delete_entry.",
     "- If a tool returns an error, explain it in plain words and ask for what is needed.",
-    "- Reply in the person's language (Hindi / Hinglish / English), short and friendly. Use bullet lists for several items.",
+    "- Reply in the person's language (Hindi / Hinglish / English), short and friendly.",
+    "- Pictures: the person may attach screenshots (an error, a page). Read them carefully and use what they show (e.g. the error text, the page, the portal) to fill the ticket's title and remarks; mention what you saw.",
+    voice
+      ? "- VOICE MODE: your reply is read aloud. Talk like a person on a call: 1-3 short sentences, no emoji, no lists, no markdown, no ids or links. Ask one question at a time. When a card is ready, say they can say \"confirm\" or press Confirm."
+      : "- Make replies lively with a few fitting emojis (e.g. 🎫 ticket, ✅ done, 📊 numbers, ⚠️ problem, 👋 hello, 🔍 search) — one or two per reply, never on every line. Use short bullet lists for several items.",
   ].join("\n");
+}
+
+export interface HistoryItem {
+  role: "user" | "assistant";
+  content: string;
+  /** Pictures on this message (data URLs). Only the latest message's are sent to the model. */
+  images?: string[];
 }
 
 export async function runAgent(input: {
   me: User;
   current: string | null;
-  history: { role: "user" | "assistant"; content: string }[];
+  history: HistoryItem[];
   portalTickets: (args: Args) => Promise<unknown>;
+  voice?: boolean;
 }): Promise<AgentReply> {
   const ctx: Ctx = { me: input.me, current: null, workspaces: await workspacesFor(input.me), proposals: [] };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
@@ -449,13 +469,13 @@ export async function runAgent(input: {
   const defs = Object.values(TOOLS).map((t) => t.def);
 
   const messages: ChatMessage[] = [
-    { role: "system", content: systemPrompt(ctx) },
-    ...input.history.slice(-20).map((m) => ({ role: m.role, content: String(m.content ?? "").slice(0, 4000) })),
+    { role: "system", content: systemPrompt(ctx, !!input.voice) },
+    ...toModel(input.history.slice(-20)),
   ];
   for (let step = 0; step < MAX_STEPS; step++) {
     const msg = await chat(messages, defs);
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
-    if (!msg.tool_calls?.length) return { reply: (msg.content ?? "").trim(), proposals: ctx.proposals };
+    if (!msg.tool_calls?.length) return { reply: (typeof msg.content === "string" ? msg.content : "").trim(), proposals: ctx.proposals };
     for (const call of msg.tool_calls) {
       let result: unknown;
       try {

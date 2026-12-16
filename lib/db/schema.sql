@@ -322,3 +322,31 @@ CREATE TABLE IF NOT EXISTS uptime_techtrack (
   PRIMARY KEY (asset_id, month),
   KEY idx_uptime_month (month)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Vincenzo Cassano (the TechTrack agent): each person's saved conversations,
+-- typed or spoken. A chat belongs to one user and only they read it.
+CREATE TABLE IF NOT EXISTS agent_chats_techtrack (
+  id          VARCHAR(64)  NOT NULL,
+  user_id     VARCHAR(128) NOT NULL,
+  title       VARCHAR(255) NOT NULL,
+  created_at  DATETIME(3)  NOT NULL,
+  updated_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_chats_user (user_id, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One message of a chat. images = JSON list of the pictures attached (data URLs),
+-- cards = JSON list of the changes Vincenzo prepared and what became of them,
+-- via = text or voice.
+CREATE TABLE IF NOT EXISTS agent_messages_techtrack (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  chat_id     VARCHAR(64)  NOT NULL,
+  role        VARCHAR(16)  NOT NULL,
+  content     MEDIUMTEXT   NOT NULL,
+  images      MEDIUMTEXT   NULL,
+  cards       MEDIUMTEXT   NULL,
+  via         VARCHAR(8)   NOT NULL DEFAULT 'text',
+  created_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_messages_chat (chat_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
