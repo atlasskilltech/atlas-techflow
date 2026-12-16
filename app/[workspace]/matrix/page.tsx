@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDownWideNarrow, Search, TriangleAlert, TrendingDown, Users, Gauge, Database } from "lucide-react";
+import { ArrowDownWideNarrow, TriangleAlert, TrendingDown, Users, Gauge, Database } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { periodFromState, scoreAllMembers } from "@/lib/kpi/engine";
 import { cn, fmtPct } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { RatingBadge } from "@/components/ui/badge";
 import { initialsOf } from "@/components/ui/avatar";
 import { DateRangeControl } from "@/components/kpi/controls";
+import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filters";
 import { attainTone, type AttainTone } from "@/components/kpi/format";
 import type { Rating } from "@/lib/types";
 
@@ -152,31 +153,21 @@ export default function MatrixPage() {
       <Card className="overflow-hidden">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 items-center gap-2">
-            <div className="relative w-full max-w-xs">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search member or role…"
-                className="h-9 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
-              />
-            </div>
-            <label className="relative flex items-center">
-              <ArrowDownWideNarrow className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted" />
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
-                className="h-9 rounded-lg border border-border bg-background pl-8 pr-3 text-sm text-foreground focus:border-primary focus:outline-none"
-                aria-label="Sort"
-              >
-                <option value="roster">Roster sequence</option>
-                <option value="score-desc">Score: high → low</option>
-                <option value="score-asc">Score: low → high</option>
-                <option value="name">Name A → Z</option>
-              </select>
-            </label>
-          </div>
+          <FilterBar className="flex-1">
+            <SearchFilter value={query} onChange={setQuery} placeholder="Search member or role…" />
+            <FilterSelect
+              label="Sort"
+              icon={<ArrowDownWideNarrow className="h-4 w-4" />}
+              value={sort}
+              onChange={(v) => setSort(v as SortKey)}
+              options={[
+                { value: "roster", label: "Roster sequence" },
+                { value: "score-desc", label: "Score: high → low" },
+                { value: "score-asc", label: "Score: low → high" },
+                { value: "name", label: "Name A → Z" },
+              ]}
+            />
+          </FilterBar>
           <Legend green={st.green} amber={st.amber} />
         </div>
 

@@ -2,7 +2,7 @@
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { Fragment, useState } from "react";
-import { ArrowUpDown, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Database, Download, Filter, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
@@ -11,14 +11,13 @@ import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
 import { Badge, SourceBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
-import { Combobox } from "@/components/ui/combobox";
+import { FilterBar, FilterSelect, SearchFilter, ToggleFilter } from "@/components/ui/filters";
 import { hasValue, splitMulti } from "@/lib/log/multi";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
@@ -175,49 +174,59 @@ export function LogTable({ logKey }: { logKey: string }) {
     <div>
       {/* Toolbar */}
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <Input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+        <FilterBar
+          className="flex-1"
+          canClear={Boolean(query) || Object.values(filters).some(Boolean) || sourceFilter !== "all" || redOnly}
+          onClear={() => {
+            setQuery("");
+            setFilters({});
+            setSourceFilter("all");
+            setRedOnly(false);
+            setPage(0);
+          }}
+        >
+          <SearchFilter
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setPage(0);
+            }}
+            placeholder={`Search ${log.label.toLowerCase()}…`}
+          />
+          {filterFields.map((f) => (
+            <FilterSelect
+              key={f.key}
+              label={f.label}
+              icon={<Filter className="h-4 w-4" />}
+              allValue=""
+              allLabel={`All ${f.label.toLowerCase()}`}
+              value={filters[f.key] ?? ""}
+              onChange={(v) => {
+                setFilters((prev) => ({ ...prev, [f.key]: v }));
                 setPage(0);
               }}
-              placeholder={`Search ${log.label.toLowerCase()}…`}
-              className="h-9 pl-8"
+              options={[
+                ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.flatMap((r) => splitMulti(r[f.key]))]),
+              ].map((o) => ({ value: o, label: o }))}
             />
-          </div>
-          {filterFields.map((f) => (
-            <div key={f.key} className="w-52">
-              <Combobox
-                size="sm"
-                value={filters[f.key] ?? ""}
-                onChange={(v) => {
-                  setFilters((prev) => ({ ...prev, [f.key]: v }));
-                  setPage(0);
-                }}
-                placeholder={`All ${f.label.toLowerCase()}`}
-                aria-label={`Filter by ${f.label}`}
-                options={[
-                  ...new Set([...(state.config.lists[f.listKey!] ?? []), ...records.flatMap((r) => splitMulti(r[f.key]))]),
-                ].map((o) => ({ value: o, label: o }))}
-              />
-            </div>
           ))}
           {log.hasSource && (
-            <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 w-auto" aria-label="Filter by source">
-              <option value="all">All sources</option>
-              <option value="claude">Claude</option>
-              <option value="sync">Portal sync</option>
-              <option value="manual">Manual</option>
-            </Select>
+            <FilterSelect
+              label="Source"
+              icon={<Database className="h-4 w-4" />}
+              allValue="all"
+              allLabel="All sources"
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              options={[
+                { value: "claude", label: "Claude" },
+                { value: "sync", label: "Portal sync" },
+                { value: "manual", label: "Manual" },
+              ]}
+            />
           )}
-          <label className="flex h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-muted">
-            <input type="checkbox" checked={redOnly} onChange={(e) => setRedOnly(e.target.checked)} className="accent-[var(--red)]" />
-            Red rows only
-          </label>
-        </div>
+          <ToggleFilter label="Red rows only" checked={redOnly} onChange={setRedOnly} />
+        </FilterBar>
         <div className="flex gap-2">
           {canEdit && (
             <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>

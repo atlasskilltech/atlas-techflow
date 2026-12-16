@@ -13,7 +13,6 @@ import {
   Link2,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   Sparkles,
   Trash2,
@@ -25,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filters";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
@@ -233,25 +233,37 @@ export default function ClaudeProjectsPage() {
 
           <Card className="mb-5">
             <div className="flex flex-col gap-2 border-b border-border p-3 sm:flex-row sm:items-center">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects…" className="pl-9" />
-              </div>
-              <Select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="sm:w-52" aria-label="Account">
-                <option value="">All accounts</option>
-                {data.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-                <option value="_manual">Added by hand</option>
-              </Select>
-              <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} className="sm:w-40" aria-label="Type">
-                <option value="">All types</option>
-                <option value="repo">Repositories</option>
-                <option value="portal">Portals</option>
-                <option value="other">Other</option>
-              </Select>
+              <FilterBar
+                className="flex-1"
+                canClear={Boolean(q || accountFilter || kindFilter)}
+                onClear={() => {
+                  setQ("");
+                  setAccountFilter("");
+                  setKindFilter("");
+                }}
+              >
+                <SearchFilter value={q} onChange={setQ} placeholder="Search projects…" />
+                <FilterSelect
+                  label="Account"
+                  allValue=""
+                  allLabel="All accounts"
+                  value={accountFilter}
+                  onChange={setAccountFilter}
+                  options={[...data.accounts.map((a) => ({ value: a.id, label: a.name })), { value: "_manual", label: "Added by hand" }]}
+                />
+                <FilterSelect
+                  label="Type"
+                  allValue=""
+                  allLabel="All types"
+                  value={kindFilter}
+                  onChange={setKindFilter}
+                  options={[
+                    { value: "repo", label: "Repositories" },
+                    { value: "portal", label: "Portals" },
+                    { value: "other", label: "Other" },
+                  ]}
+                />
+              </FilterBar>
               {hiddenCount > 0 && (
                 <Button variant={filter === "hidden" ? "secondary" : "ghost"} size="sm" onClick={() => setFilter(filter === "hidden" ? "all" : "hidden")}>
                   Hidden ({hiddenCount})

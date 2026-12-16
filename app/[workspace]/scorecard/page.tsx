@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Save } from "lucide-react";
+import { Save, UserRound, UserCheck } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
@@ -11,7 +11,8 @@ import { toDate, fmtPct } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge, RatingBadge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Textarea } from "@/components/ui/field";
+import { DateRangeFilter, FilterBar, FilterSelect, TextFilter } from "@/components/ui/filters";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { formatActual, formatTarget } from "@/components/kpi/format";
@@ -62,30 +63,30 @@ export default function ScorecardPage() {
 
       {/* Selectors */}
       <Card className="mb-5">
-        <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Team member">
-            {(id) => (
-              <Select id={id} value={sc.memberId} onChange={(e) => setScorecard({ memberId: e.target.value })}>
-                <option value="">Select…</option>
-                {state.roster.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Reviewer / manager">
-            {(id) => (
-              <Input id={id} value={sc.reviewer} onChange={(e) => setScorecard({ reviewer: e.target.value })} placeholder="Name" />
-            )}
-          </Field>
-          <Field label="Period start">
-            {(id) => <Input id={id} type="date" value={sc.start} onChange={(e) => setScorecard({ start: e.target.value })} />}
-          </Field>
-          <Field label="Period end">
-            {(id) => <Input id={id} type="date" value={sc.end} onChange={(e) => setScorecard({ end: e.target.value })} />}
-          </Field>
+        <CardBody>
+          <FilterBar>
+            <FilterSelect
+              label="Team member"
+              icon={<UserRound className="h-4 w-4" />}
+              value={sc.memberId}
+              onChange={(v) => setScorecard({ memberId: v })}
+              options={state.roster.map((m) => ({ value: m.id, label: m.name, hint: m.title || m.roleGroup }))}
+            />
+            <DateRangeFilter
+              label="Period"
+              start={sc.start}
+              end={sc.end}
+              onChange={({ start, end }) => setScorecard({ start, end })}
+            />
+            <TextFilter
+              label="Reviewer / manager"
+              icon={<UserCheck className="h-4 w-4" />}
+              value={sc.reviewer}
+              onChange={(v) => setScorecard({ reviewer: v })}
+              placeholder="Name"
+              className="min-w-[260px] flex-1 sm:max-w-sm"
+            />
+          </FilterBar>
         </CardBody>
       </Card>
 
