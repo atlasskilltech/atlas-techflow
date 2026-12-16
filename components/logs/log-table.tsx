@@ -2,7 +2,7 @@
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { Fragment, useState } from "react";
-import { ArrowUpDown, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Copy, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
@@ -107,6 +107,12 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [editing, setEditing] = useState<LogRecord | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
   const [viewing, setViewing] = useState<LogRecord | undefined>(undefined);
+  const [copying, setCopying] = useState<LogRecord | undefined>(undefined);
+  const openDuplicate = (rec: LogRecord) => {
+    setEditing(undefined);
+    setCopying(rec);
+    setFormOpen(true);
+  };
 
   // choose up to two select fields as quick filters
   const filterFields = log.fields.filter((f) => f.type === "select" && f.listKey !== "members").slice(0, 2);
@@ -169,6 +175,7 @@ export function LogTable({ logKey }: { logKey: string }) {
     }
     setFormOpen(false);
     setEditing(undefined);
+    setCopying(undefined);
   };
 
   return (
@@ -229,6 +236,7 @@ export function LogTable({ logKey }: { logKey: string }) {
               size="sm"
               onClick={() => {
                 setEditing(undefined);
+                setCopying(undefined);
                 setFormOpen(true);
               }}
             >
@@ -309,6 +317,11 @@ export function LogTable({ logKey }: { logKey: string }) {
                               }}
                             >
                               <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canAdd && (
+                            <Button variant="ghost" size="icon" aria-label="Duplicate" title="Duplicate" onClick={() => openDuplicate(rec)}>
+                              <Copy className="h-4 w-4" />
                             </Button>
                           )}
                           {canDelete && (
@@ -424,6 +437,15 @@ export function LogTable({ logKey }: { logKey: string }) {
           derived={deriveFields(logKey, viewing, env)}
           red={isRedRow(logKey, viewing, env)}
           onClose={() => setViewing(undefined)}
+          onDuplicate={
+            canAdd
+              ? () => {
+                  const rec = viewing;
+                  setViewing(undefined);
+                  openDuplicate(rec);
+                }
+              : undefined
+          }
           onEdit={
             canEditRow(viewing)
               ? () => {
@@ -441,6 +463,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           onClose={() => {
             setFormOpen(false);
             setEditing(undefined);
+            setCopying(undefined);
           }}
           onSubmit={onSubmit}
           log={log}
@@ -448,6 +471,7 @@ export function LogTable({ logKey }: { logKey: string }) {
           roster={state.roster}
           lists={state.config.lists}
           record={editing}
+          copyOf={editing ? undefined : copying}
           lockedOwner={lockedOwner}
           actor={myMember?.name ?? user?.name ?? undefined}
         />
@@ -474,6 +498,7 @@ function LogDetail({
   red,
   onClose,
   onEdit,
+  onDuplicate,
 }: {
   log: LogDef;
   rec: LogRecord;
@@ -481,6 +506,7 @@ function LogDetail({
   red: boolean;
   onClose: () => void;
   onEdit?: () => void;
+  onDuplicate?: () => void;
 }) {
   const title = log.fields.map((f) => cellText(f, rec[f.key])).find((t) => t && t.length > 3) ?? log.singular;
   return (
@@ -500,6 +526,11 @@ function LogDetail({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
+          {onDuplicate && (
+            <Button variant="outline" onClick={onDuplicate}>
+              <Copy className="h-4 w-4" /> Duplicate
+            </Button>
+          )}
           {onEdit && (
             <Button onClick={onEdit}>
               <Pencil className="h-4 w-4" /> Edit

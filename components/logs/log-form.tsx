@@ -33,12 +33,32 @@ function initialForm(
   lockedOwner?: string,
   me?: string,
   roster: Member[] = [],
+  copyOf?: LogRecord,
+): Record<string, string> {
+  // A duplicate starts from the copied entry, without what belongs to that entry alone:
+  // its auto-filled times, its status and its date (a new entry starts as new).
+  let seed: Record<string, LogValue> | undefined;
+  if (!record && copyOf) {
+    const skip = new Set([log.dateKey, log.statusFlow?.field].filter(Boolean) as string[]);
+    seed = {};
+    for (const f of log.fields) if (!f.auto && !skip.has(f.key)) seed[f.key] = copyOf[f.key] ?? null;
+  }
+  return initialFormFrom(log, record, lockedOwner, me, roster, seed);
+}
+
+function initialFormFrom(
+  log: LogDef,
+  record: LogRecord | undefined,
+  lockedOwner: string | undefined,
+  me: string | undefined,
+  roster: Member[],
+  seed: Record<string, LogValue> | undefined,
 ): Record<string, string> {
   // only the entry's owner field (the first team-member field) is locked to an employee
   const ownerKey = log.fields.find((f) => f.listKey === "members")?.key;
   const out: Record<string, string> = {};
   for (const f of log.fields) {
-    const v = record?.[f.key];
+    const v = record ? record[f.key] : seed?.[f.key];
     if (v === null || v === undefined) {
       out[f.key] = "";
     } else if (f.type === "date") {
@@ -75,6 +95,7 @@ export function LogEntryForm({
   record,
   lockedOwner,
   actor,
+  copyOf,
 }: {
   open: boolean;
   onClose: () => void;
@@ -88,16 +109,18 @@ export function LogEntryForm({
   lockedOwner?: string;
   /** who is saving: recorded against each status change. */
   actor?: string;
+  /** Duplicate: a new entry pre-filled from this one. */
+  copyOf?: LogRecord;
 }) {
   const ownerKey = log.fields.find((f) => f.listKey === "members")?.key;
-  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner, actor, roster));
+  const [form, setForm] = useState<Record<string, string>>(() => initialForm(log, record, lockedOwner, actor, roster, copyOf));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // re-init when the record identity changes
-  const key = record?.id ?? "new";
+  const key = record?.id ?? (copyOf ? `copy:${copyOf.id}` : "new");
   const [formKey, setFormKey] = useState(key);
   if (formKey !== key) {
     setFormKey(key);
-    setForm(initialForm(log, record, lockedOwner, actor, roster));
+    setForm(initialForm(log, record, lockedOwner, actor, roster, copyOf));
     setErrors({});
   }
 
@@ -180,7 +203,7 @@ export function LogEntryForm({
       open={open}
       onClose={onClose}
       size="lg"
-      title={record ? `Edit ${log.singular}` : `Add ${log.singular}`}
+      title={record ? `Edit ${log.singular}` : copyOf ? `Duplicate ${log.singular}` : `Add ${log.singular}`}
       subtitle={log.label}
       footer={
         <>
