@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
@@ -158,8 +158,9 @@ function SidebarBody({
       ) : null}
       <div
         className={cn(
-          "scroll-dark relative flex-1 overflow-y-auto overflow-x-hidden border-t border-white/5 pb-6 pt-4",
-          collapsed ? "px-2" : "px-3",
+          "relative flex-1 overflow-y-auto overflow-x-hidden border-t border-white/5 pb-6 pt-4",
+          // The narrow icon rail hides its scrollbar (it still scrolls); the open menu shows a thin one.
+          collapsed ? "px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "scroll-dark px-3",
         )}
       >
         <NavLinks config={config} onNavigate={onNavigate} collapsed={collapsed} />
@@ -178,7 +179,32 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   const { user } = useAuth();
   const isAdmin = isAdminRole(user?.role);
   const collapsed = useSyncExternalStore(subscribeCollapse, readCollapse, () => false);
-  const toggleCollapsed = useCallback(() => writeCollapse(!readCollapse()), []);
+  // Collapsed: hovering (or tabbing into) the icon rail opens the full menu over the page
+  // for a moment, without moving the page. A short delay stops it flashing open when the
+  // pointer only passes over it, and a short grace period lets it be re-entered.
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const schedulePeek = (open: boolean, ms: number) => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => {
+      peekTimer.current = null;
+      setPeek(open);
+    }, ms);
+  };
+  useEffect(
+    () => () => {
+      if (peekTimer.current) clearTimeout(peekTimer.current);
+    },
+    [],
+  );
+
+  const toggleCollapsed = useCallback(() => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+    setPeek(false);
+    writeCollapse(!readCollapse());
+  }, []);
+  const expanded = !collapsed || peek;
 
   // Ctrl/Cmd + B toggles the sidebar.
   useEffect(() => {
@@ -196,12 +222,29 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
     <div className="min-h-screen bg-background">
       {/* Desktop sidebar: the dark ATLAS-green brand panel */}
       <aside
+        onPointerEnter={(e) => {
+          if (collapsed && e.pointerType === "mouse") schedulePeek(true, 120);
+        }}
+        onPointerMove={(e) => {
+          // The pointer can already be over the rail when the page loads (no "enter" then).
+          if (collapsed && !peek && !peekTimer.current && e.pointerType === "mouse") schedulePeek(true, 120);
+        }}
+        onPointerLeave={(e) => {
+          if (collapsed && e.pointerType === "mouse") schedulePeek(false, 250);
+        }}
+        onFocus={() => {
+          if (collapsed) schedulePeek(true, 0);
+        }}
+        onBlur={(e) => {
+          if (collapsed && !e.currentTarget.contains(e.relatedTarget as Node | null)) schedulePeek(false, 0);
+        }}
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-white/5 bg-navy transition-[width] duration-200 lg:flex",
-          collapsed ? "w-16" : "w-64",
+          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-white/5 bg-navy transition-[width,box-shadow] duration-200 lg:flex",
+          expanded ? "w-64" : "w-16",
+          collapsed && peek && "z-40 shadow-2xl shadow-black/40",
         )}
       >
-        <SidebarBody config={config} isAdmin={isAdmin} collapsed={collapsed} />
+        <SidebarBody config={config} isAdmin={isAdmin} collapsed={!expanded} />
       </aside>
 
       {/* Mobile drawer */}
