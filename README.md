@@ -258,6 +258,10 @@ SYNC_DASHBOARD_DB=atlas
 SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
 SYNC_CRM_DB=atlas_crm
 
+# Vincenzo Cassano (the TechTrack agent: chat + raise tickets by talking) — OpenAI
+AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
+# optional: AI_MODEL=gpt-4o-mini
+
 # GitHub (if not set in the UI) — read-only token; read every 15 min
 SYNC_GITHUB_TOKEN=...
 SYNC_GITHUB_ORG=atlasskilltech

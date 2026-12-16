@@ -14,6 +14,7 @@ import { UserMenu } from "./user-menu";
 import { ThemeToggle } from "./theme-toggle";
 import { HeaderExport } from "@/components/export/header-export";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
+import { AgentPanel } from "@/components/agent/agent-panel";
 
 /** Desktop sidebar collapsed state, persisted in localStorage. */
 const COLLAPSE_KEY = "techtrack.sidebar-collapsed";
@@ -248,6 +249,8 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
         </header>
         <main className="w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 animate-in">{children}</main>
       </div>
+      {/* Vincenzo Cassano, the TechTrack agent */}
+      <AgentPanel workspace={config.id} />
     </div>
   );
 }
