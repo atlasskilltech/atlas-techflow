@@ -282,10 +282,12 @@ The engine is pure, framework-free TypeScript in `lib/kpi/*` and is unit-tested.
 - **Attainment** per KPI = `min(1, actual / target)` when `target > 0`. A KPI with
   `weight = 0` is **N/A** and excluded; a KPI with **no data** is left out and the score
   **re-weights** over the remaining KPIs (exactly as the workbook does).
-- **N/A for one person**: KPI Targets & Settings → *Not applicable — by person* ticks a KPI
-  off for a single team member (stored as `memberNa` in the workspace config). It shows N/A
-  for them only and their score re-weights over the rest; weight 0 still makes a KPI N/A for a
-  whole role group.
+- **Switching KPIs on/off**: in KPI Targets & Settings each KPI has an *Applies* switch per
+  role. Off = weight 0 (N/A); its weight is shared out over the KPIs still on so the role stays
+  at 100%, and switching it back on restores its weight (`lib/kpi/weights.ts`).
+- **N/A for one person**: *Not applicable — by person* has a switch per team member and KPI
+  (stored as `memberNa` in the workspace config). Off shows N/A for that person only and their
+  score re-weights over the rest.
 - **Score** = Σ(attainment × weight) ÷ Σ(weight of KPIs that have data).
 - **Rating bands**: Excellent ≥ 90%, Good ≥ 75%, Needs improvement ≥ 60%, else Critical focus.
 - **KPI status colours**: green ≥ 90% attainment, amber ≥ 70%, red below.
