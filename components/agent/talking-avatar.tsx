@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * Vincenzo himself on the voice screen (in place of the particle ball). His
+ * TARA herself on the voice screen (in place of the particle ball). Her
  * portrait sits in the middle and comes alive with the conversation:
  *
  *   idle      — a slow breathing glow
  *   listening — rings ripple outward, a mic badge shows
- *   thinking  — a ring turns around him
- *   speaking  — his mouth moves and the rings pulse with his voice (`level` 0–1)
+ *   thinking  — a ring turns around her
+ *   speaking  — her mouth moves and the rings pulse with her voice (`level` 0–1)
  *
  * Everything is driven from one animation frame loop writing styles through
  * refs, so the 60fps work never re-renders React.
@@ -19,8 +19,8 @@ import { AGENT_AVATAR, AGENT_NAME } from "@/lib/agent/persona";
 
 export type AvatarState = "idle" | "listening" | "thinking" | "speaking";
 
-/** Where his mouth is in the round frame (fractions of the frame; the portrait fills its width, top-aligned). */
-const MOUTH = { x: 0.508, y: 0.566, w: 0.075 };
+/** Where her mouth is in the round frame (fractions of the frame; the avatar fills it). */
+const MOUTH = { x: 0.5, y: 0.6, w: 0.085 };
 
 const TINT: Record<AvatarState, string> = {
   idle: "45, 212, 191",

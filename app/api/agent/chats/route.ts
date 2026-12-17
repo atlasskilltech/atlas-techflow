@@ -1,4 +1,4 @@
-/** GET /api/agent/chats — the signed-in person's saved conversations with Vincenzo, newest first. */
+/** GET /api/agent/chats — the signed-in person's saved conversations with TARA, newest first. */
 import { currentUser } from "@/lib/auth/guard";
 import { listChats } from "@/lib/agent/chats";
 

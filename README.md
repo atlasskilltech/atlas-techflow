@@ -127,19 +127,26 @@ Ticket **e-mails** (Work Item Log) are not sent while a ticket is **To do**: not
 raised, not for files added, not when it is moved back to To do. The first mail goes when
 its status moves on (In progress, Done …).
 
-### Vincenzo raising a ticket
+### TARA raising a ticket
 
-Vincenzo always raises it in the team type the person is on, in that type's ticket /
-work-item log, and **creates it straight away** (no Confirm): "Ticket has been created
-successfully — you can now edit it as per your requirement." It asks only
-**Platform → Requesting department → Requested by**, one at a time with tap-to-answer
-buttons, and fills the rest: title and remarks from what was described (or
-"<Platform> request from <requester>"), work type when obvious (else a default), today's
-date, status **To do**, **Assigned to** = the person themself. Spelling mistakes, initials
-and first names are matched to the real choices (`lib/agent/fuzzy.ts`); when several fit,
-it asks which one. Since the ticket starts as To do, no e-mail goes out until its status
-moves on. Updates and deletes still need Confirm. The Add form also starts with
-**Assigned to** = the person adding the entry.
+TARA (**T**echnology **A**ssistant for **R**equests & **A**ctions) is the TechTrack agent,
+named and drawn like the other ATLAS agents on IntelligenceOS (AILA, KAIRO, VOYA, NOVA,
+MIRA, SAGE, ARYA, ORIN, IRIS, LYRA, NEXUS). Avatar: `public/agents/tara.svg` (the same file is
+in `atlas-Intelligence-os/public/agents`). Her voice defaults to OpenAI `nova` (`AI_TTS_VOICE`).
+
+She raises a ticket the way AILA raises a CRM support ticket: the person just describes the
+issue, and TARA decides the details — a clear title (system first), structured remarks
+(Issue / Expected / Details, also from a screenshot), the work type, and the platform when the
+system is named (matched word for word against the Platform list). **Requested by** is the
+person themself, found in HRMS by e-mail (else exact name) with their department, unless they
+say it is for someone else. She asks only what she can't work out — usually just the Platform,
+with tap-to-answer buttons. It is always raised in the team type the person is on, in that
+type's ticket / work-item log, and **created straight away** (no Confirm): "Ticket has been
+created successfully — you can now edit it as per your requirement." Today's date, status
+**To do** and **Assigned to** = the person themself are set by the app. Spelling mistakes,
+initials and first names are matched to the real choices (`lib/agent/fuzzy.ts`). Since the
+ticket starts as To do, no e-mail goes out until its status moves on. Updates and deletes
+still need Confirm. The Add form also starts with **Assigned to** = the person adding the entry.
 
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
 
@@ -303,10 +310,10 @@ SYNC_DASHBOARD_DB=atlas
 SYNC_CRM_MONGO_URI=mongodb://techtrack_ro:...@127.0.0.1:27017/atlas_crm?authSource=atlas_crm
 SYNC_CRM_DB=atlas_crm
 
-# Vincenzo Cassano (the TechTrack agent: chat + raise tickets by talking) — OpenAI
+# TARA (the TechTrack agent: chat + raise tickets by talking) — OpenAI
 AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
 # optional: AI_MODEL=gpt-4o-mini (must read pictures — attached screenshots)
-# Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=onyx, AI_STT_MODEL=whisper-1
+# Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=nova, AI_STT_MODEL=whisper-1
 # Chats are saved per user in agent_chats_techtrack / agent_messages_techtrack.
 
 # GitHub (if not set in the UI) — read-only token; read every 15 min

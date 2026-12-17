@@ -1,5 +1,5 @@
 /**
- * Saved conversations with Vincenzo (agent_chats_techtrack / agent_messages_techtrack).
+ * Saved conversations with TARA (agent_chats_techtrack / agent_messages_techtrack).
  * SERVER-ONLY. Every read and write is scoped to the owner's user id, so one
  * person can never open or change another's chat.
  */
@@ -132,7 +132,7 @@ export async function findCard(userId: string, chatId: string, token: string): P
 }
 
 /**
- * Answers Vincenzo matched earlier in this chat, since the last ticket was created — without
+ * Answers TARA matched earlier in this chat, since the last ticket was created — without
  * this each turn saw only the raw words ("hr") and asked the same question again.
  */
 export function knownAnswers(history: AgentMessage[]): Record<string, string> {

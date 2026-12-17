@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Vincenzo Cassano — the chat panel. A round button with his picture sits in the
+ * TARA — the chat panel. A round button with her picture sits in the
  * bottom-right corner of every TechTrack page; it opens a chat that answers
  * from TechTrack's data and prepares entries (raise a ticket by talking).
  *
@@ -9,7 +9,7 @@
  *     history list reopens any earlier conversation, typed or spoken.
  *   - Pictures can be attached (button, paste or drop) — a screenshot of an
  *     error becomes a ticket. They are shrunk in the browser before upload.
- *   - The mic opens the voice screen (voice-mode.tsx): talk to him like a call.
+ *   - The mic opens the voice screen (voice-mode.tsx): talk to her like a call.
  *   - A prepared change shows as a card and is saved only on Confirm.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { useWorkspace } from "@/components/providers/workspace-store";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AGENT_AVATAR, AGENT_NAME } from "@/lib/agent/persona";
+import { AGENT_AVATAR, AGENT_MEANING, AGENT_NAME } from "@/lib/agent/persona";
 import { MAX_IMAGES, type AgentCard, type AgentChatSummary, type AgentMessage } from "@/lib/agent/types";
 import { VoiceMode, type VoiceApi } from "./voice-mode";
 
@@ -45,7 +45,7 @@ function greeting(name: string): AgentMessage {
   const first = name.split(/\s+/)[0] || "there";
   return {
     role: "assistant",
-    content: `Hi ${first} 👋 I'm ${AGENT_NAME}, your TechTrack agent. Tell me what you need — I'll do it for you in the portal.`,
+    content: `Hi ${first} 👋 I'm ${AGENT_NAME} — your ${AGENT_MEANING}. Tell me what you need (just describe an issue and I'll raise the ticket) — I'll do it for you in the portal.`,
   };
 }
 
@@ -193,15 +193,15 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           throw new Error(
             data.error ||
               (res.status === 502 || res.status === 503 || res.status === 504
-                ? "Vincenzo took too long to answer. Please send that again."
-                : "Vincenzo couldn't answer just now. Please send that again."),
+                ? "TARA took too long to answer. Please send that again."
+                : "TARA couldn't answer just now. Please send that again."),
           );
         }
         if (data.chatId) pickChat(data.chatId);
         const reply = data.reply || "Done ✅";
         const cards = data.proposals ?? [];
         const options = (data.options ?? []).filter((o) => typeof o === "string" && o.trim());
-        // a ticket Vincenzo created straight away: show it in the open log
+        // a ticket TARA created straight away: show it in the open log
         if (cards.some((c) => c.state === "done" && c.workspace === workspace)) void store.reload();
         setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via, ...(options.length ? { options } : {}) }]);
         return { reply, cards };
@@ -331,7 +331,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           <header className="flex items-center gap-3 border-b border-border bg-navy px-4 py-3 text-white">
             <Face size={40} className="ring-2 ring-primary/70" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{AGENT_NAME}</p>
+              <p className="truncate text-sm font-semibold" title={AGENT_MEANING}>{AGENT_NAME}</p>
               <p className="truncate text-[11px] text-emerald-200/70">TechTrack agent · works as you · chats saved</p>
             </div>
             <button
@@ -481,7 +481,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
               {busy && (
                 <div className="flex items-center gap-2 text-xs text-muted">
                   <Face size={26} />
-                  <Loader2 className="h-4 w-4 animate-spin" /> Vincenzo is thinking… 🤔
+                  <Loader2 className="h-4 w-4 animate-spin" /> TARA is thinking… 🤔
                 </div>
               )}
               {msgs.length <= 1 && !busy && (

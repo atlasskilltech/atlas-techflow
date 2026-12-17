@@ -1,5 +1,5 @@
 /**
- * POST /api/agent — one turn with Vincenzo Cassano (lib/agent/agent.ts).
+ * POST /api/agent — one turn with TARA (lib/agent/agent.ts).
  * Body: { chatId?, content, images?: data URLs, via: "text"|"voice", workspace }.
  * The conversation is read from and saved to the person's own chat
  * (lib/agent/chats.ts); a missing / foreign chatId starts a new chat.
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof AiError) return json({ error: err.message }, err.status);
     console.error("[agent:POST]", err);
-    return json({ error: "Vincenzo couldn't answer just now. Try again." }, 500);
+    return json({ error: "TARA couldn't answer just now. Try again." }, 500);
   }
 }
 

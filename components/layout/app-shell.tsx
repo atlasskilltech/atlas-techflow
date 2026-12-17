@@ -222,7 +222,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   }, [toggleCollapsed]);
 
   return (
-    // --rail: room the docked right sidebar takes (wide screens), so Vincenzo's button moves over
+    // --rail: room the docked right sidebar takes (wide screens), so TARA's button moves over
     <div className={cn("min-h-screen bg-background [--rail:0px]", railOpen && "xl:[--rail:20rem]")}>
       {/* Desktop sidebar: the dark ATLAS-green brand panel */}
       <aside
@@ -300,7 +300,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       {/* Notifications + Google Calendar, and the one-at-a-time popup */}
       <RightRail api={notes} open={railOpen} onClose={() => setRailOpen(false)} />
       <NotificationPopup api={notes} />
-      {/* Vincenzo Cassano, the TechTrack agent */}
+      {/* TARA, the TechTrack agent */}
       <AgentPanel workspace={config.id} />
     </div>
   );

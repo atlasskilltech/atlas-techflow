@@ -1,5 +1,5 @@
 /**
- * POST /api/agent/confirm — the person pressed Confirm on a card Vincenzo
+ * POST /api/agent/confirm — the person pressed Confirm on a card TARA
  * prepared. Body: { token }. The token is checked (signed, theirs, not
  * expired), then the change is sent through POST /api/workspace/[id] — the
  * same route the forms use — so every role rule is enforced again here.
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   const card = chatId ? await findCard(me.id, chatId, token) : null;
   if (!card) return json({ error: "This card is not in your chat any more." }, 404);
   if (card.state === "done") return json({ error: "Already saved." }, 409);
-  if (card.state === "cancelled") return json({ error: "This card was cancelled. Ask Vincenzo again." }, 409);
+  if (card.state === "cancelled") return json({ error: "This card was cancelled. Ask TARA again." }, 409);
   if (inFlight.has(token)) return json({ error: "Already saving." }, 409);
   inFlight.add(token);
   try {

@@ -1,6 +1,6 @@
-/** Shapes shared by Vincenzo's server code and the chat / voice UI. Client-safe. */
+/** Shapes shared by TARA's server code and the chat / voice UI. Client-safe. */
 
-/** A change Vincenzo prepared: shown as a card, saved only on Confirm. */
+/** A change TARA prepared: shown as a card, saved only on Confirm. */
 export interface AgentCard {
   token: string;
   kind: "add" | "update" | "delete";
@@ -21,7 +21,7 @@ export interface AgentMessage {
   /** Pictures attached to the message (data URLs). */
   images?: string[];
   cards?: AgentCard[];
-  /** Answers Vincenzo matched in this turn (field label → value), so later turns never ask them again. */
+  /** Answers TARA matched in this turn (field label → value), so later turns never ask them again. */
   facts?: Record<string, string>;
   /** Tap-to-answer choices for the question this message asks (latest message only). */
   options?: string[];
@@ -35,7 +35,7 @@ export interface AgentChatSummary {
   updatedAt: string;
 }
 
-/** Image data URLs Vincenzo accepts: png / jpeg / webp / gif, at most MAX_IMAGES, each under MAX_IMAGE_CHARS. */
+/** Image data URLs TARA accepts: png / jpeg / webp / gif, at most MAX_IMAGES, each under MAX_IMAGE_CHARS. */
 export const MAX_IMAGES = 3;
 export const MAX_IMAGE_CHARS = 3_000_000;
 export const IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;

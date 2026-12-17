@@ -1,4 +1,4 @@
-/** POST /api/agent/speak — { text }: Vincenzo's voice (mp3) for a reply. Signed-in users only. */
+/** POST /api/agent/speak — { text }: TARA's voice (mp3) for a reply. Signed-in users only. */
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { AiError, speak } from "@/lib/agent/openai";
