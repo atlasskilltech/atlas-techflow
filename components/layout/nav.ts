@@ -1,5 +1,6 @@
 import {
   Blocks,
+  BrainCircuit,
   ClipboardList,
   Ticket,
   Download,
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 import type { WorkspaceConfig } from "@/lib/types";
 import type { Role } from "@/lib/auth/types";
-import { isAdmin } from "@/lib/auth/roles";
+import { isAdmin, isSuperAdmin } from "@/lib/auth/roles";
 
 export interface NavItem {
   label: string;
@@ -73,6 +74,8 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
               { label: "Export", href: `${base}/export`, icon: Download } as NavItem,
             ]),
         ...(isAdmin(role) ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
+        // connect TARA to ATLAS IntelligenceOS (keys for the Agent API, /agent-api)
+        ...(isSuperAdmin(role) ? [{ label: "IntelligenceOS", href: `${base}/intelligence-os`, icon: BrainCircuit } as NavItem] : []),
       ],
     },
   ];
@@ -80,7 +83,7 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
 }
 
 /** Manage pages an employee (Member) can't use; they are hidden and redirect home. */
-export const MEMBER_HIDDEN_PAGES = ["roster", "claude", "targets", "export", "users", "team-types"];
+export const MEMBER_HIDDEN_PAGES = ["roster", "claude", "targets", "export", "users", "team-types", "intelligence-os"];
 
 /**
  * Where a user lands in a workspace: employees go straight to the workspace's main log

@@ -209,8 +209,7 @@ CREATE TABLE IF NOT EXISTS sync_identity_techtrack (
   created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (identity_id),
   UNIQUE KEY uq_identity_alias (source, alias)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Portal connector addresses + API keys (encrypted), set on the Portal Activity page.
 CREATE TABLE IF NOT EXISTS sync_connections_techtrack (
@@ -221,8 +220,7 @@ CREATE TABLE IF NOT EXISTS sync_connections_techtrack (
   updated_by   VARCHAR(255)  NULL,
   updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (source)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Dropdown choices a user added themselves with "Other" (only that user sees them).
 CREATE TABLE IF NOT EXISTS user_options_techtrack (
@@ -232,8 +230,7 @@ CREATE TABLE IF NOT EXISTS user_options_techtrack (
   value        VARCHAR(255)  NOT NULL,
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, workspace_id, list_key, value)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Claude Projects: accounts that work is read from, the projects, their activity, and Claude Code usage.
 CREATE TABLE IF NOT EXISTS claude_accounts_techtrack (
@@ -402,4 +399,40 @@ CREATE TABLE IF NOT EXISTS portal_callbacks_techtrack (
   registered_at DATETIME(3)   NULL,
   last_error    VARCHAR(500)  NULL,
   PRIMARY KEY (source)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- IntelligenceOS keys (Agent API, /agent-api). Only sha256(key) is kept, and the key is shown once.
+-- scopes = comma list: read (brain, memory, activity, search) and ask (ask_tara).
+CREATE TABLE IF NOT EXISTS intos_keys_techtrack (
+  id            VARCHAR(64)  NOT NULL,
+  name          VARCHAR(120) NOT NULL,
+  key_hash      CHAR(64)     NOT NULL,
+  last4         VARCHAR(8)   NOT NULL,
+  scopes        VARCHAR(255) NOT NULL,
+  created_by    VARCHAR(255) NOT NULL,
+  created_at    DATETIME(3)  NOT NULL,
+  expires_at    DATETIME(3)  NULL,
+  revoked_at    DATETIME(3)  NULL,
+  last_used_at  DATETIME(3)  NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_intos_keys_hash (key_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- What TARA did (ask answered, ticket raised …), for IntelligenceOS's Agent Network
+-- (tara_activity). Titles carry no personal values. Kept 7 days.
+CREATE TABLE IF NOT EXISTS agent_activity_techtrack (
+  id           VARCHAR(64)  NOT NULL,
+  kind         VARCHAR(16)  NOT NULL,
+  state        VARCHAR(16)  NOT NULL,
+  title        VARCHAR(160) NOT NULL,
+  ref          VARCHAR(64)  NULL,
+  item_count   INT          NULL,
+  duration_ms  INT          NULL,
+  actor_role   VARCHAR(32)  NULL,
+  user_id      VARCHAR(128) NULL,
+  started_at   DATETIME(3)  NOT NULL,
+  ended_at     DATETIME(3)  NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_activity_time (started_at),
+  KEY idx_agent_activity_user (user_id, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

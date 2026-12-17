@@ -8,10 +8,14 @@ import { memberByEmail } from "@/lib/db/workspace";
 import { ensureTeams, releaseMember } from "@/lib/db/teams";
 import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
 import { readSession } from "./session";
+import { actingUserId } from "@/lib/intos/acting";
 import type { User } from "./types";
 import { bootstrapSuperAdmins, isAdmin } from "@/lib/auth/roles";
 
 export async function currentUser(): Promise<User | null> {
+  // an IntelligenceOS Agent API call acting as a named person (lib/intos/acting.ts)
+  const acting = actingUserId();
+  if (acting) return findById(acting);
   const session = await readSession();
   if (!session) return null;
   let user = await findById(session.sub);
