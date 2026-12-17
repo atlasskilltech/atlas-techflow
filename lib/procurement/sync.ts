@@ -25,7 +25,6 @@ import { uid } from "@/lib/utils";
 import { sign } from "./sign";
 import {
   WORK_ITEMS,
-  isProcurementItem,
   newWorkItem,
   toTicket,
   updateFromTicket,
@@ -38,7 +37,12 @@ export const syncUrl = () => String(process.env.PROCUREMENT_SYNC_URL ?? "").repl
 export const syncSecret = () => String(process.env.PROCUREMENT_SYNC_SECRET ?? "");
 export const syncWorkspace = () => String(process.env.PROCUREMENT_SYNC_WORKSPACE || "internal");
 export const platformName = () => String(process.env.PROCUREMENT_PLATFORM || "Procurement");
-export const procurementSyncEnabled = () => !!(syncUrl() && syncSecret());
+/**
+ * RETIRED (Dec 2026): Procurement syncs like every other portal now (lib/portalsync, Portal Activity →
+ * Connections → Procurement), so this older Procurement-only path never runs, whatever
+ * PROCUREMENT_SYNC_URL / PROCUREMENT_SYNC_SECRET say. Kept only for the shared helpers.
+ */
+export const procurementSyncEnabled = () => false;
 
 export class InboundError extends Error {
   constructor(message: string, readonly status: number) {
@@ -52,8 +56,14 @@ async function flowFor(workspace: string): Promise<StatusFlow | undefined> {
 }
 
 /** Whether a saved entry should be (re)sent to Procurement. */
+/**
+ * RETIRED (Dec 2026): Procurement now syncs exactly like the other portals (lib/portalsync, set up on
+ * Portal Activity → Connections → Procurement). Nothing is pushed through this path any more.
+ */
 export function shouldPush(logKey: string, rec: LogRecord | null | undefined): boolean {
-  return procurementSyncEnabled() && logKey === WORK_ITEMS && isProcurementItem(rec, platformName());
+  void logKey;
+  void rec;
+  return false;
 }
 
 // ── TechTrack → Procurement ───────────────────────────────────────────────

@@ -15,7 +15,7 @@ import { stampStatus } from "@/lib/log/status";
 import { toDateInput } from "@/lib/utils";
 
 /** The portals that can hold a ticket (TechTrack source ids). */
-export const PORTAL_SOURCES = ["crm", "career", "international", "hr", "dashboard"] as const;
+export const PORTAL_SOURCES = ["crm", "career", "international", "hr", "dashboard", "procurement"] as const;
 export type PortalSource = (typeof PORTAL_SOURCES)[number];
 
 /** Platform words (folded) that mean each portal. The first is the label TechTrack seeds. */
@@ -25,6 +25,7 @@ export const PORTAL_PLATFORM_NAMES: Record<PortalSource, string[]> = {
   international: ["ATLAS International", "International", "VOYA"],
   hr: ["HRMS", "HR", "HR Portal", "ATLAS HRMS"],
   dashboard: ["ATLAS Dashboard", "Dashboard", "ERP", "ATLAS ERP"],
+  procurement: ["Procurement", "ATLAS Procurement"],
 };
 
 export const PORTAL_LABELS: Record<PortalSource, string> = {
@@ -33,6 +34,7 @@ export const PORTAL_LABELS: Record<PortalSource, string> = {
   international: "ATLAS International",
   hr: "HRMS",
   dashboard: "ATLAS Dashboard",
+  procurement: "Procurement",
 };
 
 export const WORK_ITEMS = "workItems";

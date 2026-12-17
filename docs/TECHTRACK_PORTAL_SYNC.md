@@ -1,7 +1,7 @@
 # TechTrack ⇄ Portal ticket sync (contract v2)
 
 TechTrack (atlas-techflow) and every connected portal (CRM, Career Service,
-International, HRMS, ATLAS Dashboard) keep ONE ticket in step, both ways.
+International, HRMS, ATLAS Dashboard, Procurement) keep ONE ticket in step, both ways.
 
 - A Work Item raised in TechTrack whose **Platform** names a connected portal is
   also created as a support ticket **on that portal** (one ticket per connected
@@ -18,7 +18,7 @@ International, HRMS, ATLAS Dashboard) keep ONE ticket in step, both ways.
 
 Auth for every portal endpoint below: the SAME connector key TechTrack already
 uses for the v1 feed (`Authorization: Bearer <key>`, CRM/Career/International
-`/api/intos/v1`, HRMS/Dashboard `/agent-api`). `{base}` = the address saved in
+`/api/intos/v1`, HRMS/Dashboard/Procurement `/agent-api`). `{base}` = the address saved in
 TechTrack → Portal Activity → Connections.
 
 ## Common status (both sides use only these on the wire)
