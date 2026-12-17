@@ -371,3 +371,22 @@ CREATE TABLE IF NOT EXISTS agent_messages_techtrack (
   PRIMARY KEY (id),
   KEY idx_agent_messages_chat (chat_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- In-app notifications (the bell / right sidebar). One row per person per event,
+-- keyed by e-mail so a requester who signs in later still finds theirs.
+-- kind = ticket_raised …, and workspace / log_key / record_id point at the entry.
+CREATE TABLE IF NOT EXISTS notifications_techtrack (
+  id          BIGINT        NOT NULL AUTO_INCREMENT,
+  user_email  VARCHAR(255)  NOT NULL,
+  kind        VARCHAR(32)   NOT NULL,
+  workspace   VARCHAR(32)   NOT NULL,
+  log_key     VARCHAR(64)   NOT NULL,
+  record_id   VARCHAR(128)  NOT NULL,
+  title       VARCHAR(255)  NOT NULL,
+  body        VARCHAR(1024) NOT NULL,
+  actor       VARCHAR(255)  NULL,
+  created_at  DATETIME(3)   NOT NULL,
+  read_at     DATETIME(3)   NULL,
+  PRIMARY KEY (id),
+  KEY idx_notifications_user (user_email, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

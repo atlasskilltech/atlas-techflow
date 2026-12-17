@@ -25,7 +25,7 @@ import {
 import { ownerFieldOf, ownerFields, type WorkspaceOp } from "@/lib/repo/ops";
 import { hasValue } from "@/lib/log/multi";
 import { employeeAssignees } from "@/lib/log/owners";
-import { TICKET_LOG_KEY, sendTicketMails } from "@/lib/email/ticket-send";
+import { TICKET_LOG_KEY, notifyTicketRaised, sendTicketMails } from "@/lib/email/ticket-send";
 import type { LogRecord, Member } from "@/lib/types";
 import { claimForRecord, deleteForRecord, type ClaimedFile } from "@/lib/attachments/store";
 import { stageFor } from "@/lib/attachments/rules";
@@ -126,6 +126,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           // in the background: a slow mail server must not hold up the save
           for (const r of recs) {
             void sendTicketMails({ workspace: id, event: "raised", record: r, actor: me.name, actorEmail: me.email, roster, files });
+            void notifyTicketRaised({ workspace: id, record: r, actor: me.name, actorEmail: me.email, roster });
           }
         }
         break;

@@ -9,11 +9,12 @@ import type { LogRecord, Member } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
 import { emailsOf, getHrDirectory } from "@/lib/hr/directory";
 import { sendMail } from "./sendgrid";
-import { TECH_BCC, renderTicketEmail, type RecipientRole, type TicketEvent } from "./ticket";
+import { TECH_BCC, renderTicketEmail, ticketTitle, type RecipientRole, type TicketEvent } from "./ticket";
 import { ratingLink } from "@/lib/rating/email";
 import { ratingToken } from "@/lib/rating/token";
 import { fitMailBudget } from "@/lib/attachments/rules";
 import type { ClaimedFile } from "@/lib/attachments/store";
+import { notify } from "@/lib/notifications/store";
 
 /** The log ticket mails are sent for. */
 export const TICKET_LOG_KEY = "workItems";
@@ -43,6 +44,47 @@ export function ticketRecipients(
   return [...out.values()];
 }
 
+/** Everyone a ticket is for: assignees (roster) and requesters (HRMS e-mail). */
+export async function ticketPeople(record: LogRecord, roster: Member[]): Promise<TicketRecipient[]> {
+  const names = splitMulti(record.requestedBy);
+  const dir = names.length ? await getHrDirectory().catch(() => null) : null;
+  const requesters = dir ? emailsOf(dir, names, splitMulti(record.department)) : [];
+  return ticketRecipients(record, roster, requesters);
+}
+
+/**
+ * In-app notification for a new ticket: each assignee and requester, but not
+ * the person who raised it (they know). Never throws.
+ */
+export async function notifyTicketRaised(params: {
+  workspace: string;
+  record: LogRecord;
+  actor: string;
+  actorEmail?: string;
+  roster: Member[];
+}): Promise<void> {
+  try {
+    const self = (params.actorEmail ?? "").trim().toLowerCase();
+    const people = (await ticketPeople(params.record, params.roster)).filter((p) => p.email !== self);
+    const title = ticketTitle(params.record);
+    for (const role of ["assignee", "requester"] as const) {
+      const to = people.filter((p) => p.role === role).map((p) => p.email);
+      if (!to.length) continue;
+      await notify(to, {
+        kind: "ticket_raised",
+        workspace: params.workspace,
+        logKey: TICKET_LOG_KEY,
+        recordId: String(params.record.id),
+        title: role === "assignee" ? "New ticket assigned to you" : "Ticket raised for your request",
+        body: `${params.actor || "Someone"}: ${title}`,
+        actor: params.actor,
+      });
+    }
+  } catch (err) {
+    console.error("[notifications] ticket raised", err);
+  }
+}
+
 export async function sendTicketMails(params: {
   workspace: string;
   event: TicketEvent;
@@ -57,10 +99,7 @@ export async function sendTicketMails(params: {
   try {
     if (!process.env.SENDGRID_API_KEY) return;
     const { record } = params;
-    const names = splitMulti(record.requestedBy);
-    const dir = names.length ? await getHrDirectory().catch(() => null) : null;
-    const requesters = dir ? emailsOf(dir, names, splitMulti(record.department)) : [];
-    const recipients = ticketRecipients(record, params.roster, requesters);
+    const recipients = await ticketPeople(record, params.roster);
     const base = (process.env.APP_URL || "").replace(/\/$/, "");
     const link = base ? `${base}/${params.workspace}/logs/${TICKET_LOG_KEY}` : undefined;
 

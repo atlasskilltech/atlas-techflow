@@ -86,6 +86,9 @@ GOOGLE_CLIENT_SECRET=...
 ADMIN_EMAIL=you@example.com            # first Super Admin, seeded on first sign-in
 SUPER_ADMIN_EMAILS=                    # optional: comma list, always Super Admin when they sign in
 
+# Google Calendar in the right sidebar (optional) — see "Google Calendar" below
+GOOGLE_SERVICE_ACCOUNT_JSON=           # the service account's JSON key, as is or base64
+
 # Invite emails (optional)
 EMAIL_PROVIDER=sendgrid
 SENDGRID_API_KEY=...
@@ -95,6 +98,30 @@ EMAIL_FROM_NAME=ATLAS TechTrack
 # Brand assets (optional)
 NEXT_PUBLIC_BRAND_BASE=https://<bucket>.s3.amazonaws.com/brand
 ```
+
+### Google Calendar
+
+The right sidebar (bell in the header) has a **Calendar** tab that shows each person
+their **own** Google Calendar for the next 7 days, read-only. Nobody has to press
+"Allow": a service account reads the calendar on the signed-in person's behalf.
+
+1. Google Cloud console → create a service account → create a JSON key. Put the whole
+   JSON (or its base64) in `GOOGLE_SERVICE_ACCOUNT_JSON`. Enable the **Google Calendar API**
+   in that project.
+2. Google Admin console (a Workspace super admin) → Security → Access and data control →
+   API controls → **Domain-wide delegation** → Add new: the service account's
+   **Client ID**, scope `https://www.googleapis.com/auth/calendar.readonly`.
+3. Set `GOOGLE_ALLOWED_DOMAIN=atlasuniversity.edu.in` so only university accounts are
+   looked up.
+
+Without the key the tab says the calendar isn't connected. Everything else works.
+
+### Notifications
+
+When a ticket (Work Item) is raised, each assignee and requester gets an in-app
+notification (not the person who raised it). New ones pop up top-right, one at a time,
+for 5 seconds, and stay in the sidebar's **Notifications** tab; a click opens the ticket.
+They are stored in `notifications_techtrack`, keyed by e-mail.
 
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
 

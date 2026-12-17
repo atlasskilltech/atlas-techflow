@@ -301,7 +301,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           onClick={() => setOpen(true)}
           aria-label={`Chat with ${AGENT_NAME}`}
           title={`Chat with ${AGENT_NAME}`}
-          className="fixed bottom-5 right-5 z-40 rounded-full ring-2 ring-primary shadow-lg shadow-black/30 transition-transform hover:scale-105"
+          className="fixed bottom-5 right-[calc(var(--rail,0px)+1.25rem)] z-40 rounded-full ring-2 ring-primary shadow-lg shadow-black/30 transition-transform hover:scale-105"
         >
           <Face size={56} />
           <span className="absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface bg-emerald-400" aria-hidden />
@@ -317,7 +317,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
             e.preventDefault();
             if (e.dataTransfer.files?.length) void addFiles(e.dataTransfer.files);
           }}
-          className="fixed bottom-0 right-0 z-40 flex h-[100dvh] w-full flex-col overflow-hidden border border-border bg-surface shadow-2xl sm:bottom-5 sm:right-5 sm:h-[min(680px,calc(100dvh-2.5rem))] sm:w-[420px] sm:rounded-2xl"
+          className="fixed bottom-0 right-0 z-40 flex h-[100dvh] w-full flex-col overflow-hidden border border-border bg-surface shadow-2xl sm:bottom-5 sm:right-[calc(var(--rail,0px)+1.25rem)] sm:h-[min(680px,calc(100dvh-2.5rem))] sm:w-[420px] sm:rounded-2xl"
         >
           <header className="flex items-center gap-3 border-b border-border bg-navy px-4 py-3 text-white">
             <Face size={40} className="ring-2 ring-primary/70" />

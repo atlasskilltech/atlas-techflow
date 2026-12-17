@@ -15,6 +15,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { HeaderExport } from "@/components/export/header-export";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 import { AgentPanel } from "@/components/agent/agent-panel";
+import { NotificationBell, NotificationPopup, RightRail, useNotifications, useRightRail } from "./right-rail";
 
 /** Desktop sidebar collapsed state, persisted in localStorage. */
 const COLLAPSE_KEY = "techtrack.sidebar-collapsed";
@@ -205,6 +206,8 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
     writeCollapse(!readCollapse());
   }, []);
   const expanded = !collapsed || peek;
+  const [railOpen, setRailOpen] = useRightRail();
+  const notes = useNotifications();
 
   // Ctrl/Cmd + B toggles the sidebar.
   useEffect(() => {
@@ -219,7 +222,8 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   }, [toggleCollapsed]);
 
   return (
-    <div className="min-h-screen bg-background">
+    // --rail: room the docked right sidebar takes (wide screens), so Vincenzo's button moves over
+    <div className={cn("min-h-screen bg-background [--rail:0px]", railOpen && "xl:[--rail:20rem]")}>
       {/* Desktop sidebar: the dark ATLAS-green brand panel */}
       <aside
         onPointerEnter={(e) => {
@@ -265,7 +269,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       )}
 
       {/* Main column */}
-      <div className={cn("transition-[padding] duration-200", collapsed ? "lg:pl-16" : "lg:pl-64")}>
+      <div className={cn("transition-[padding] duration-200", collapsed ? "lg:pl-16" : "lg:pl-64", railOpen && "xl:pr-80")}>
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border/80 bg-surface/75 px-4 backdrop-blur-md sm:px-6">
           <button
             onClick={() => setDrawer(true)}
@@ -288,10 +292,14 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
           </div>
           <HeaderExport config={config} />
           <ThemeToggle />
+          <NotificationBell unread={notes.unread} open={railOpen} onToggle={() => setRailOpen(!railOpen)} />
           <UserMenu />
         </header>
         <main className="w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 animate-in">{children}</main>
       </div>
+      {/* Notifications + Google Calendar, and the one-at-a-time popup */}
+      <RightRail api={notes} open={railOpen} onClose={() => setRailOpen(false)} />
+      <NotificationPopup api={notes} />
       {/* Vincenzo Cassano, the TechTrack agent */}
       <AgentPanel workspace={config.id} />
     </div>

@@ -2,6 +2,7 @@
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
 import { Fragment, useEffect, useState } from "react";
+import { OPEN_RECORD_EVENT, type OpenRecordDetail } from "@/components/layout/right-rail";
 import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
@@ -147,6 +148,35 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [importOpen, setImportOpen] = useState(false);
   const [viewing, setViewing] = useState<LogRecord | undefined>(undefined);
   const [copying, setCopying] = useState<LogRecord | undefined>(undefined);
+  // A notification asks for one entry: ?open=<id> in the URL, or an event when this page is already open.
+  const [openId, setOpenId] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("open"),
+  );
+  useEffect(() => {
+    // drop ?open= from the address, so a refresh doesn't open it again
+    const clean = () => {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("open")) return;
+      url.searchParams.delete("open");
+      window.history.replaceState(window.history.state, "", url);
+    };
+    clean();
+    const onOpen = (e: Event) => {
+      const d = (e as CustomEvent<OpenRecordDetail>).detail;
+      if (d && d.workspace === config.id && d.logKey === logKey) {
+        setOpenId(d.recordId);
+        setTimeout(clean, 600); // after the navigation that added it
+      }
+    };
+    window.addEventListener(OPEN_RECORD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_RECORD_EVENT, onOpen);
+  }, [config.id, logKey]);
+  // once the entries are loaded, open it (adjusting state while rendering, not in an effect)
+  if (openId && allRecords.length) {
+    const rec = records.find((r) => r.id === openId);
+    setOpenId(null);
+    if (rec) setViewing(rec);
+  }
   const openDuplicate = (rec: LogRecord) => {
     setEditing(undefined);
     setCopying(rec);
