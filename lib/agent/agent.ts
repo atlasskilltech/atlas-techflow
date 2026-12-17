@@ -25,7 +25,7 @@ import { ownerFieldOf } from "@/lib/repo/ops";
 import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
 import { AGENT_NAME } from "./persona";
 import { chat, type ChatMessage, type ContentPart, type ToolDef } from "./openai";
-import type { AgentCard } from "./types";
+import type { AgentCard, AgentLink } from "./types";
 import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from "./record";
 import { signAction, type AgentAction } from "./action-token";
 import type { SaveResult } from "./execute";
@@ -45,6 +45,8 @@ export interface AgentReply {
   options?: string[];
   /** Answers matched this turn (field label → value), kept with the reply so later turns don't ask again. */
   facts?: Record<string, string>;
+  /** Entries found this turn, shown under the reply as links that open them. */
+  links?: AgentLink[];
 }
 
 interface Ctx {
@@ -64,6 +66,8 @@ interface Ctx {
   hr?: Awaited<ReturnType<typeof getHrDirectory>> | null;
   /** What the person wrote in this chat (newest last), to read details they gave in passing. */
   said: string;
+  /** Entries found this turn (search results, portal tickets), shown as links. */
+  links: AgentLink[];
 }
 
 const show = (v: LogValue | undefined) => (v === null || v === undefined || v === "" ? "—" : String(v));
@@ -277,6 +281,33 @@ async function myRosterName(ctx: Ctx, cfg: WorkspaceConfig): Promise<string | nu
   return (await memberByEmail(cfg.id, ctx.me.email))?.name ?? null;
 }
 
+/** Every spelling of the person's own name on this team type: their roster name and their account name. */
+async function myNamesIn(ctx: Ctx, cfg: WorkspaceConfig): Promise<Set<string>> {
+  const names = new Set<string>();
+  const roster = await myRosterName(ctx, cfg);
+  for (const n of [roster, ctx.me.name]) if (n && n.trim()) names.add(n.toLowerCase().trim());
+  return names;
+}
+
+/** Words that mean "not done yet" rather than one status value. */
+const OPEN_WORDS = new Set(["open", "pending", "not done", "active", "outstanding", "incomplete"]);
+
+/** The statuses that mean an entry is finished. */
+export function doneStatuses(log: LogDef): Set<string> {
+  return new Set([...(log.statusFlow?.doneOn ?? []), "Done", "Closed", "Resolved", "Cancelled", "Rejected"].map((s) => s.toLowerCase()));
+}
+
+/** The page that opens one entry (the log table opens ?open=<id>). */
+export function entryHref(workspace: string, logKey: string, id: string): string {
+  return `/${workspace}/logs/${logKey}?open=${encodeURIComponent(id)}`;
+}
+
+const MAX_LINKS = 15;
+function addLink(ctx: Ctx, l: AgentLink) {
+  if (ctx.links.length >= MAX_LINKS || ctx.links.some((x) => x.href === l.href)) return;
+  ctx.links.push(l);
+}
+
 type Args = Record<string, unknown>;
 type ToolFn = (ctx: Ctx, args: Args) => Promise<unknown>;
 
@@ -329,9 +360,10 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       workspace: str("Team type id. Defaults to the current page."),
       log_key: str("Log key. Omit to search every log."),
       text: str("Words to look for in any field."),
-      status: str("Status value to match."),
+      status: str("Status value to match (e.g. To do, In progress). \"open\" / \"pending\" mean every status that is not done."),
+      open: { type: "boolean", description: "Only entries that are not done yet (To do, In progress, In review, On hold …)." },
       person: str("A team member's name (matches any person field)."),
-      mine: { type: "boolean", description: "Only entries this person is on." },
+      mine: { type: "boolean", description: "Only entries this person is on (assigned to, requested by or any person field)." },
       from: str("Earliest date, YYYY-MM-DD."),
       to: str("Latest date, YYYY-MM-DD."),
       limit: { type: "number", description: "Max rows (default 20, max 40)." },
@@ -343,29 +375,39 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       if (!state) return { total: 0, rows: [] };
       const logs = a.log_key ? [pickLog(cfg, a.log_key)] : cfg.logs;
       if (typeof logs[0] === "string") return { error: logs[0] };
-      const me = a.mine ? await myRosterName(ctx, cfg) : null;
+      const myNames = a.mine ? await myNamesIn(ctx, cfg) : null;
       const text = String(a.text ?? "").toLowerCase().trim();
       const person = String(a.person ?? "").toLowerCase().trim();
-      const status = String(a.status ?? "").toLowerCase().trim();
+      let status = String(a.status ?? "").toLowerCase().trim();
+      const openOnly = a.open === true || OPEN_WORDS.has(status);
+      if (OPEN_WORDS.has(status)) status = "";
+      const limit = Math.min(MAX_ROWS, Number(a.limit) || 20);
       const rows: unknown[] = [];
       let total = 0;
       for (const log of logs as LogDef[]) {
-        const people = log.fields.filter((f) => f.listKey === "members" || f.hrSource === "people").map((f) => f.key);
+        const people = log.fields.filter((f) => f.listKey === "members" || f.hrSource === "people" || /assign|owner|request/i.test(f.key)).map((f) => f.key);
         const statusKey = log.statusFlow?.field ?? log.fields.find((f) => f.key === "status")?.key;
+        const done = doneStatuses(log);
         const list = [...(state.records[log.key] ?? [])].sort((x, y) => String(y[log.dateKey] ?? "").localeCompare(String(x[log.dateKey] ?? "")));
         for (const r of list) {
-          if (status && String(r[statusKey ?? ""] ?? "").toLowerCase() !== status) continue;
+          const st = String(r[statusKey ?? ""] ?? "").toLowerCase().trim();
+          if (status && st !== status) continue;
+          if (openOnly && (!statusKey || done.has(st))) continue;
           if (person && !people.some((k) => splitMulti(r[k]).some((n) => n.toLowerCase().includes(person)))) continue;
-          if (me && !people.some((k) => splitMulti(r[k]).includes(me))) continue;
+          if (myNames && !people.some((k) => splitMulti(r[k]).some((n) => myNames.has(n.toLowerCase().trim())))) continue;
           const d = String(r[log.dateKey] ?? "").slice(0, 10);
           if (a.from && d && d < String(a.from)) continue;
           if (a.to && d && d > String(a.to)) continue;
           if (text && !Object.values(r).some((v) => String(v ?? "").toLowerCase().includes(text))) continue;
           total++;
-          if (rows.length < Math.min(MAX_ROWS, Number(a.limit) || 20)) rows.push({ log: log.key, ...compact(log, r) });
+          if (rows.length < limit) {
+            const link = entryHref(cfg.id, log.key, r.id);
+            rows.push({ log: log.key, link, ...compact(log, r) });
+            addLink(ctx, { title: titleOf(log, r), href: link, status: statusKey ? show(r[statusKey]) : undefined, meta: `${cfg.name} · ${log.label}` });
+          }
         }
       }
-      return { workspace: cfg.id, total, shown: rows.length, rows };
+      return { workspace: cfg.id, total, shown: rows.length, rows, ...(total > rows.length ? { note: `${total - rows.length} more not shown.` } : {}) };
     },
   },
 
@@ -402,6 +444,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
     def: fn("portal_tickets", "Tickets synced from the ATLAS portals (CRM, HRMS, Career Service …) that this person may see.", {
       text: str("Words in the title / ref / requester."),
       status: str("open, in_progress, on_hold, reopened, resolved, closed …"),
+      open: { type: "boolean", description: "Only tickets not resolved / closed yet." },
       limit: { type: "number", description: "Max rows (default 20, max 40)." },
     }),
     run: async () => ({ error: "unavailable" }), // replaced at runtime (needs the request, see agent route)
@@ -739,6 +782,22 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
   },
 };
 
+/** Portal tickets found: each one a link (its own portal URL, else the Portal Tickets page). */
+export function portalLinks(ctx: Pick<Ctx, "links" | "current">, out: unknown) {
+  const rows = (out && typeof out === "object" && Array.isArray((out as { rows?: unknown }).rows) ? (out as { rows: unknown[] }).rows : []) as Record<string, unknown>[];
+  for (const t of rows) {
+    const url = String(t.url ?? "");
+    const ref = String(t.ref ?? "");
+    const href = /^https:\/\//.test(url) ? url : `/${ctx.current ?? "internal"}/tickets`;
+    addLink(ctx as Ctx, {
+      title: `${ref ? `${ref} · ` : ""}${String(t.subject ?? t.title ?? "Portal ticket").slice(0, 120)}`,
+      href,
+      status: t.status ? String(t.status).replace(/_/g, " ") : undefined,
+      meta: t.portal ? `Portal ticket · ${String(t.portal)}` : "Portal ticket",
+    });
+  }
+}
+
 /** History for the model: only the newest message's pictures go along (the older ones are named). */
 function toModel(history: HistoryItem[]): ChatMessage[] {
   return history.map((m, i) => {
@@ -797,6 +856,8 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
     "- If the person's latest message answers the question you just asked (typed or tapped), that IS the answer: match it and move on. Never repeat a question they have already answered; if unsure, take your best match rather than asking again.",
     "- Updates and deletes (they DO need Confirm): find the entry with search_entries (ask which one only if several match), then propose_update_entry / propose_delete_entry, and say in one line: check the card and press Confirm.",
     "- Answers to questions (counts, lists, status): give the answer directly and briefly — a number or a short list — no preamble.",
+    "- \"My open / pending work items / tickets\": call search_entries with mine:true and open:true (open = every status that is not done: To do, In progress, In review, On hold …), AND portal_tickets with open:true. Never say there are none unless BOTH came back empty. Never filter by status \"open\" — no work item has that status.",
+    "- When you list entries, give each one's title and status in one short line (newest first, at most 10, then \"and N more\"). The app shows a clickable link to every entry found under your reply, so don't paste URLs or ids; you can say \"tap one to open it\".",
     "- Answer only from the tools. Never invent entries, numbers, names or choices.",
     "- If a tool returns an error, say in one plain line what is wrong and ask for the one thing needed.",
     "- Reply in the person's language (Hindi / Hinglish / English).",
@@ -835,6 +896,7 @@ export async function runAgent(input: {
     pending: (input.pendingCards ?? []).map(cardKey),
     save: input.save,
     facts: {},
+    links: [],
     said: input.history
       .filter((m) => m.role === "user")
       .slice(-6)
@@ -844,7 +906,11 @@ export async function runAgent(input: {
   };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
   const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));
-  tools.portal_tickets = (_c, a) => input.portalTickets(a);
+  tools.portal_tickets = async (c, a) => {
+    const out = await input.portalTickets(a);
+    portalLinks(c, out);
+    return out;
+  };
   const defs = Object.values(TOOLS).map((t) => t.def);
 
   const messages: ChatMessage[] = [
@@ -855,7 +921,7 @@ export async function runAgent(input: {
   for (let step = 0; step < MAX_STEPS; step++) {
     const left = TURN_BUDGET_MS - (Date.now() - started);
     if (left < 5_000) {
-      return { reply: "Sorry, that took me too long ⏳. Please send your last message again.", proposals: ctx.proposals, facts: ctx.facts };
+      return { reply: "Sorry, that took me too long ⏳. Please send your last message again.", proposals: ctx.proposals, facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };
     }
     const msg = await chat(messages, defs, Math.min(30_000, left));
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
@@ -863,7 +929,7 @@ export async function runAgent(input: {
       const reply = (typeof msg.content === "string" ? msg.content : "").trim();
       // a card waiting for Confirm needs no other buttons
       const options = !ctx.proposals.length && ctx.options?.length ? ctx.options : undefined;
-      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}), facts: ctx.facts };
+      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}), facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };
     }
     for (const call of msg.tool_calls) {
       let result: unknown;
@@ -878,7 +944,7 @@ export async function runAgent(input: {
       messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, 24_000) });
     }
   }
-  return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts };
+  return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };
 }
 
 /**
@@ -886,7 +952,7 @@ export async function runAgent(input: {
  * IntelligenceOS Agent API's search / count actions. Same scope as the chat.
  */
 export async function runReadTool(me: User, current: string | null, name: "search_entries" | "count_entries", args: Args): Promise<unknown> {
-  const ctx: Ctx = { me, current: null, workspaces: await workspacesFor(me), proposals: [], pending: [], facts: {}, said: "" };
+  const ctx: Ctx = { me, current: null, workspaces: await workspacesFor(me), proposals: [], pending: [], facts: {}, said: "", links: [] };
   ctx.current = ctx.workspaces.some((w) => w.id === current) ? current : (ctx.workspaces[0]?.id ?? null);
   return TOOLS[name].run(ctx, args);
 }

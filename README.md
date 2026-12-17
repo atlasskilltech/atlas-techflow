@@ -127,6 +127,16 @@ Ticket **e-mails** (Work Item Log) are not sent while a ticket is **To do**: not
 raised, not for files added, not when it is moved back to To do. The first mail goes when
 its status moves on (In progress, Done …).
 
+### TARA finding your open work
+
+"What are my open work items?" searches the work-item log with `mine` + `open`: every status
+that is not done (To do, In progress, In review, On hold …) — no entry has the status "open" —
+and "mine" matches the person's roster name OR their account name in any person field
+(Assigned to, Requested by …). Portal tickets are asked with `open` too. Every entry found is
+listed under TARA's reply as a link that opens it (`/<team type>/logs/<log>?open=<id>`; a
+portal ticket opens its own portal URL). Links are kept with the message (`links` column) and
+returned to IntelligenceOS as absolute URLs.
+
 ### TARA raising a ticket
 
 TARA (**T**echnology **A**ssistant for **R**equests & **A**ctions) is the TechTrack agent,
