@@ -148,6 +148,32 @@ initials and first names are matched to the real choices (`lib/agent/fuzzy.ts`).
 ticket starts as To do, no e-mail goes out until its status moves on. Updates and deletes
 still need Confirm. The Add form also starts with **Assigned to** = the person adding the entry.
 
+### TARA on ATLAS IntelligenceOS (Agent API)
+
+TARA is a portal agent of ATLAS IntelligenceOS, like AILA (CRM) or MIRA (HRMS). TechTrack serves
+the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
+
+| Action | Route | Scope | What it does |
+|---|---|---|---|
+| `ask_tara` | `POST /ask` `{ question, teamType? }` | ask | TARA answers / raises a ticket as the named person |
+| `tara_brain` | `GET /brain` | read | Open / overdue / unassigned work per team type, who holds it, this week's flow, open portal tickets, observations |
+| `tara_memory` | `GET /memory` | read | Team types, logs, fields, dropdown values (no personal values) and TARA's rules |
+| `tara_activity` | `GET /activity` | read | Status, today's counts, recent activity (Admins: org view; others: their own) |
+| `search_work_items` / `count_work_items` | `GET /work-items`, `/work-items/count` | read | TARA's own search / count tools |
+
+- **Keys**: a Super Admin creates them on **Manage → IntelligenceOS** (`atl_…`, shown once, only
+  the sha256 kept; scopes `read` and `ask`; optional expiry; revoke at once). Then in
+  IntelligenceOS → Connectors → Connect project pick **ATLAS TechTrack · TARA** and paste it.
+- **Always a person**: every call except `/manifest` and `/health` must carry
+  `X-IntelligenceOS-User` (403 `USER_REQUIRED` otherwise; unknown e-mail → plain 403). The work
+  runs inside `runAs(person)` (`lib/intos/acting.ts`), so `currentUser()` is that person and every
+  route it reaches applies their own role rules — never an admin, never the key's issuer.
+- A ticket asked for through IntelligenceOS is saved straight away; an update / delete becomes a
+  card in the person's TARA chats ("IntelligenceOS: …") to confirm in TechTrack.
+- TARA's activity (`agent_activity_techtrack`, 7 days, no personal values in titles) records
+  every answered question and raised / prepared entry, from the chat and from IntelligenceOS.
+- Rate limit: `INTOS_RATE_PER_MIN` per key (default 120).
+
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
 
 > If `AUTH_SECRET` is missing in production, the server refuses to sign or accept

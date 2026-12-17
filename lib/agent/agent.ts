@@ -68,7 +68,8 @@ interface Ctx {
 
 const show = (v: LogValue | undefined) => (v === null || v === undefined || v === "" ? "—" : String(v));
 
-async function workspacesFor(me: User): Promise<WorkspaceConfig[]> {
+/** The team types this person can open (Admins: every one; others: their own). */
+export async function workspacesFor(me: User): Promise<WorkspaceConfig[]> {
   if (isAdmin(me.role)) return allConfigs();
   const cfg = me.workspace ? await resolveConfig(me.workspace) : null;
   return cfg ? [cfg] : [];
@@ -878,4 +879,14 @@ export async function runAgent(input: {
     }
   }
   return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts };
+}
+
+/**
+ * Run one of TARA's READ tools directly (no model), as `me` — used by the
+ * IntelligenceOS Agent API's search / count actions. Same scope as the chat.
+ */
+export async function runReadTool(me: User, current: string | null, name: "search_entries" | "count_entries", args: Args): Promise<unknown> {
+  const ctx: Ctx = { me, current: null, workspaces: await workspacesFor(me), proposals: [], pending: [], facts: {}, said: "" };
+  ctx.current = ctx.workspaces.some((w) => w.id === current) ? current : (ctx.workspaces[0]?.id ?? null);
+  return TOOLS[name].run(ctx, args);
 }

@@ -9,11 +9,11 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
 import { runAgent } from "@/lib/agent/agent";
 import { AiError } from "@/lib/agent/openai";
-import { GET as ticketsGET } from "@/app/api/tickets/route";
-import type { PortalTicket } from "@/lib/tickets/visibility";
+import { portalTickets } from "@/lib/agent/portal-tickets";
 import { appendMessage, createChat, knownAnswers, loadMessages, ownsChat } from "@/lib/agent/chats";
 import { executeAction } from "@/lib/agent/execute";
 import { cleanImages, type AgentMessage } from "@/lib/agent/types";
+import { recordTurn } from "@/lib/intos/activity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,36 +21,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
-
-/** The Portal Tickets page's own answer (same visibility rule), narrowed for the agent. */
-async function portalTickets(args: Record<string, unknown>): Promise<unknown> {
-  const res = await ticketsGET();
-  const data = (await res.json()) as { tickets?: PortalTicket[]; scope?: string; error?: string };
-  if (!res.ok) return { error: data.error ?? "Portal tickets can't be read right now." };
-  const text = String(args.text ?? "").toLowerCase().trim();
-  const status = String(args.status ?? "").toLowerCase().trim();
-  const list = (data.tickets ?? []).filter(
-    (t) =>
-      (!status || t.status === status) &&
-      (!text || [t.ref, t.title, t.requester, t.category, t.assigneeName, t.source].some((v) => String(v ?? "").toLowerCase().includes(text))),
-  );
-  const limit = Math.min(40, Number(args.limit) || 20);
-  return {
-    scope: data.scope,
-    total: list.length,
-    rows: list.slice(0, limit).map((t) => ({
-      ref: t.ref,
-      portal: t.source,
-      title: t.title,
-      status: t.status,
-      priority: t.priority,
-      requester: t.requester,
-      assignee: t.assigneeName,
-      created: t.createdAt?.slice(0, 10),
-      resolved: t.resolvedAt?.slice(0, 10),
-    })),
-  };
-}
 
 export async function POST(req: NextRequest) {
   const me = await currentUser();
@@ -66,6 +36,7 @@ export async function POST(req: NextRequest) {
   const images = cleanImages(body.images);
   if (!content && !images.length) return json({ error: "Type a message or attach a picture." }, 400);
   const via = body.via === "voice" ? "voice" : "text";
+  const started = Date.now();
   try {
     let chatId = typeof body.chatId === "string" && body.chatId ? body.chatId : "";
     if (chatId && !(await ownsChat(me.id, chatId))) chatId = "";
@@ -84,6 +55,7 @@ export async function POST(req: NextRequest) {
       save: (a) => executeAction(req, me, a),
       known: knownAnswers(history),
     });
+    recordTurn(me, out, { kind: "ask", ms: Date.now() - started }); // TARA's live activity (IntelligenceOS)
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, facts: out.facts, via };
     await appendMessage(chatId, reply);
     return json({ chatId, reply: reply.content, proposals: out.proposals, options: out.options ?? [] });
