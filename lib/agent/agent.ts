@@ -46,6 +46,8 @@ interface Ctx {
   current: string | null;
   workspaces: WorkspaceConfig[];
   proposals: Proposal[];
+  /** Cards earlier in the chat still waiting for Confirm (title + fields), to not prepare them again. */
+  pending: string[];
   /** Tap-to-answer choices for the one question this reply asks (ask_question). */
   options?: string[];
   /** HR directory, read once per question. */
@@ -141,6 +143,30 @@ function cardFields(log: LogDef, values: Record<string, LogValue>) {
   return log.fields
     .filter((f) => Object.hasOwn(values, f.key))
     .map((f) => ({ label: f.label, value: show(values[f.key]) }));
+}
+
+/** What a card shows, as one string: two cards with the same one are the same change. */
+export function cardKey(c: Pick<Proposal, "kind" | "title" | "fields">): string {
+  return JSON.stringify([c.kind, c.title, c.fields.map((f) => [f.label, f.value])]);
+}
+
+/**
+ * Add a card unless this reply already has one for a new entry, or the same card
+ * is already in the chat waiting for Confirm. Returns the tool result to give the model.
+ */
+function pushCard(ctx: Ctx, card: Proposal): { ok: true; note: string } | { error: string } {
+  const key = cardKey(card);
+  if (ctx.proposals.some((p) => cardKey(p) === key)) {
+    return { error: "This card is already shown in this reply. Don't prepare it again: tell the person in one line to press Confirm." };
+  }
+  if (card.kind === "add" && ctx.proposals.some((p) => p.kind === "add")) {
+    return { error: "One new entry per reply: a card is already shown. Tell the person to press Confirm on it." };
+  }
+  if (ctx.pending.includes(key)) {
+    return { error: "This exact card is already above in the chat, waiting for Confirm. Don't make it again: tell the person to press Confirm on that one." };
+  }
+  ctx.proposals.push(card);
+  return { ok: true, note: "A card is shown. Tell the person in one line to check it and press Confirm. It is NOT saved yet." };
 }
 
 /** A Standard User's own name on the roster (they only log their own work). */
@@ -363,10 +389,18 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const mine = await myRosterName(ctx, cfg);
       if (ownerDef && mine && raw[ownerDef.key] == null && raw[ownerDef.label] == null) raw[ownerDef.key] = mine;
 
-      // a required dropdown that takes any value and was left out (e.g. Platform): "Other"
+      // a required dropdown the agent fills itself (e.g. Platform): only its real choices
+      // (spelling forgiven); a guess that is none of them, or nothing at all, is "Other"
       for (const f of log.fields) {
-        if (!f.required || f.type !== "select" || !f.allowOther || f.hrSource || f.key === owner) continue;
-        if (raw[f.key] == null && raw[f.label] == null && f.key !== "workType") raw[f.key] = "Other";
+        if (!f.required || f.type !== "select" || !f.allowOther || f.hrSource || f.key === owner || f.key === "workType") continue;
+        const typed = splitMulti(String(raw[f.key] ?? raw[f.label] ?? ""));
+        delete raw[f.label];
+        const offered = choicesFor(f, choices) ?? [];
+        const picked = typed.map((t) => {
+          const m = offered.length ? fuzzyPick(t, offered) : ({ none: true } as const);
+          return "match" in m ? m.match : "Other";
+        });
+        raw[f.key] = picked.length ? [...new Set(picked)] : "Other";
       }
 
       const n = normalizeValues(log, raw, choices, { isNew: true });
@@ -379,7 +413,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       }
       if (Object.keys(n.errors).length) return { error: "Fix these before proposing", fields: n.errors };
       const action: AgentAction = { kind: "add", workspace: cfg.id, logKey: log.key, values: n.values };
-      ctx.proposals.push({
+      return pushCard(ctx, {
         token: signAction(ctx.me.id, action),
         kind: "add",
         title: `New ${log.singular}: ${titleOf(log, n.values)}`,
@@ -388,7 +422,6 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
         logLabel: log.label,
         fields: cardFields(log, n.values),
       });
-      return { ok: true, note: "A card is shown. Tell the person in one line to check it and press Confirm. It is NOT saved yet." };
     },
   },
 
@@ -430,7 +463,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const changed = Object.fromEntries(Object.entries(n.values).filter(([k, v]) => String(found.record[k] ?? "") !== String(v ?? "")));
       if (!Object.keys(changed).length) return { error: "Nothing would change: the entry already has those values." };
       const action: AgentAction = { kind: "update", workspace: cfg.id, logKey: log.key, id: found.record.id, values: changed };
-      ctx.proposals.push({
+      return pushCard(ctx, {
         token: signAction(ctx.me.id, action),
         kind: "update",
         title: `Update ${log.singular}: ${titleOf(log, found.record)}`,
@@ -441,7 +474,6 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
           .filter((f) => Object.hasOwn(changed, f.key))
           .map((f) => ({ label: f.label, value: `${show(found.record[f.key])} → ${show(changed[f.key])}` })),
       });
-      return { ok: true, note: "A card is shown. It is NOT saved until the person presses Confirm." };
     },
   },
 
@@ -460,7 +492,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const log = cfg.logs.find((l) => l.key === found.logKey);
       if (!log) return { error: "Unknown log." };
       const action: AgentAction = { kind: "delete", workspace: cfg.id, logKey: log.key, id: found.record.id };
-      ctx.proposals.push({
+      return pushCard(ctx, {
         token: signAction(ctx.me.id, action),
         kind: "delete",
         title: `Delete ${log.singular}: ${titleOf(log, found.record)}`,
@@ -469,7 +501,6 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
         logLabel: log.label,
         fields: cardFields(log, found.record as Record<string, LogValue>).slice(0, 8),
       });
-      return { ok: true, note: "A card is shown. It is NOT deleted until the person presses Confirm." };
     },
   },
 };
@@ -547,8 +578,16 @@ export async function runAgent(input: {
   history: HistoryItem[];
   portalTickets: (args: Args) => Promise<unknown>;
   voice?: boolean;
+  /** Cards in this chat still waiting for Confirm. */
+  pendingCards?: Pick<Proposal, "kind" | "title" | "fields">[];
 }): Promise<AgentReply> {
-  const ctx: Ctx = { me: input.me, current: null, workspaces: await workspacesFor(input.me), proposals: [] };
+  const ctx: Ctx = {
+    me: input.me,
+    current: null,
+    workspaces: await workspacesFor(input.me),
+    proposals: [],
+    pending: (input.pendingCards ?? []).map(cardKey),
+  };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
   const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));
   tools.portal_tickets = (_c, a) => input.portalTickets(a);

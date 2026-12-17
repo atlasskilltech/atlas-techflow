@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
       history: [...history, user].map((m) => ({ role: m.role, content: withCardNotes(m), images: m.images })),
       portalTickets,
       voice: via === "voice",
+      pendingCards: history.flatMap((m) => m.cards ?? []).filter((c) => !c.state),
     });
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, via };
     await appendMessage(chatId, reply);

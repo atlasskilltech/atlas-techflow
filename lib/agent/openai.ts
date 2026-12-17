@@ -46,7 +46,16 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[]): Promise<C
   const res = await fetch(`${API}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
-    body: JSON.stringify({ model: aiModel(), messages, tools, tool_choice: "auto", temperature: 0.2 }),
+    body: JSON.stringify({
+      model: aiModel(),
+      messages,
+      tools,
+      tool_choice: "auto",
+      // one tool at a time, so one reply can't prepare the same card several times
+      // (GPT chat models take this; other models are guarded in lib/agent/agent.ts)
+      ...(/^gpt-/i.test(aiModel()) ? { parallel_tool_calls: false } : {}),
+      temperature: 0.2,
+    }),
     signal: AbortSignal.timeout(60_000),
   });
   await failIfBad(res, "chat");

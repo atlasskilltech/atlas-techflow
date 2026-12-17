@@ -57,11 +57,11 @@ const ticket = {
   assignedTo: "Rizwan Hashmi",
 };
 
-async function ask(me: User, calls: { name: string; args: unknown }[]) {
+async function ask(me: User, calls: { name: string; args: unknown }[], pendingCards?: { kind: "add" | "update" | "delete"; title: string; fields: { label: string; value: string }[] }[]) {
   process.env.AI_API_KEY = "k";
   stubOpenAi(calls);
   const { runAgent } = await import("./agent");
-  return runAgent({ me, current: "internal", history: [{ role: "user", content: "raise a ticket" }], portalTickets: async () => ({}) });
+  return runAgent({ me, current: "internal", history: [{ role: "user", content: "raise a ticket" }], portalTickets: async () => ({}), pendingCards });
 }
 
 describe("Vincenzo: the conversation loop", () => {
@@ -118,6 +118,28 @@ describe("Vincenzo: the conversation loop", () => {
     const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
     const out = await ask(member, [{ name: "propose_add_entry", args: { values: { workItem: "x", requestedBy: "Riya", workType: "Bug fix", platform: "CRM" } } }]);
     expect(out.proposals[0].fields).toContainEqual({ label: "Requesting department", value: "Admissions" });
+  });
+
+  it("makes one card per reply, however often the model asks", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const call = { name: "propose_add_entry", args: { values: ticket } };
+    const out = await ask(admin, [call, call, call]);
+    expect(out.proposals).toHaveLength(1);
+  });
+
+  it("doesn't repeat a card that is already waiting for Confirm", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const first = await ask(admin, [{ name: "propose_add_entry", args: { values: ticket } }]);
+    const again = await ask(admin, [{ name: "propose_add_entry", args: { values: ticket } }], first.proposals);
+    expect(again.proposals).toHaveLength(0);
+  });
+
+  it("puts only a real platform on the card, else Other", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const out = await ask(admin, [{ name: "propose_add_entry", args: { values: { ...ticket, platform: "Software Development" } } }]);
+    expect(out.proposals[0].fields).toContainEqual({ label: "Platform", value: "Other" });
+    const crm = await ask(admin, [{ name: "propose_add_entry", args: { values: { ...ticket, platform: "crm" } } }]);
+    expect(crm.proposals[0].fields).toContainEqual({ label: "Platform", value: "CRM" });
   });
 
   it("offers tap-to-answer options for its one question", async () => {
