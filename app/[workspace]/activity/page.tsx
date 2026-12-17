@@ -73,7 +73,7 @@ const CONNECT_HELP: Record<string, { url: string; key: string }> = {
   dashboard: { url: "https://<dashboard domain>/agent-api", key: "ATLAS Dashboard → Agent API keys → create a key with scope tickets.read and 'Require user' OFF" },
   procurement: {
     url: "https://<procurement domain>/agent-api",
-    key: "Procurement → Users & Access → AI Access → create an IntelligenceOS key with Read only access (the server needs AGENT_API_ENABLED=1)",
+    key: "Procurement → Users & Access → AI Access → create an IntelligenceOS key with Read only access",
   },
   github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents, Pull requests and Actions (Actions = releases)" },
   webinsight: {
