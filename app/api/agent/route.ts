@@ -3,7 +3,7 @@
  * Body: { chatId?, content, images?: data URLs, via: "text"|"voice", workspace }.
  * The conversation is read from and saved to the person's own chat
  * (lib/agent/chats.ts); a missing / foreign chatId starts a new chat.
- * Answers { chatId, reply, proposals }. Any signed-in user; scoped to them.
+ * Answers { chatId, reply, proposals, options }. Any signed-in user; scoped to them.
  */
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
     });
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, via };
     await appendMessage(chatId, reply);
-    return json({ chatId, reply: reply.content, proposals: out.proposals });
+    return json({ chatId, reply: reply.content, proposals: out.proposals, options: out.options ?? [] });
   } catch (err) {
     if (err instanceof AiError) return json({ error: err.message }, err.status);
     console.error("[agent:POST]", err);

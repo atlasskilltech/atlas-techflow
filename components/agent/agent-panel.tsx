@@ -45,7 +45,7 @@ function greeting(name: string): AgentMessage {
   const first = name.split(/\s+/)[0] || "there";
   return {
     role: "assistant",
-    content: `Hi ${first} 👋 I'm ${AGENT_NAME}. Ask me about your tickets, work items and team — or just tell me the problem (a screenshot helps 📸) and I'll raise a ticket for you. Tap 🎙️ to talk to me.`,
+    content: `Hi ${first} 👋 I'm ${AGENT_NAME}, your TechTrack agent. Tell me what you need — I'll do it for you in the portal.`,
   };
 }
 
@@ -188,12 +188,13 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ chatId: chatRef.current, content: q, images: pics, via, workspace }),
         });
-        const data = (await res.json().catch(() => ({}))) as { chatId?: string; reply?: string; proposals?: AgentCard[]; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { chatId?: string; reply?: string; proposals?: AgentCard[]; options?: string[]; error?: string };
         if (!res.ok) throw new Error(data.error || "Vincenzo couldn't answer just now.");
         if (data.chatId) pickChat(data.chatId);
         const reply = data.reply || "Done ✅";
         const cards = data.proposals ?? [];
-        setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via }]);
+        const options = (data.options ?? []).filter((o) => typeof o === "string" && o.trim());
+        setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via, ...(options.length ? { options } : {}) }]);
         return { reply, cards };
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Something went wrong.";
@@ -322,7 +323,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
             <Face size={40} className="ring-2 ring-primary/70" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{AGENT_NAME}</p>
-              <p className="truncate text-[11px] text-emerald-200/70">TechTrack assistant · works as you · chats saved</p>
+              <p className="truncate text-[11px] text-emerald-200/70">TechTrack agent · works as you · chats saved</p>
             </div>
             <button
               onClick={() => {
@@ -452,6 +453,19 @@ export function AgentPanel({ workspace }: { workspace: string }) {
                         )}
                       </div>
                     ))}
+                    {m.options?.length && i === msgs.length - 1 && !busy ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.options.map((o) => (
+                          <button
+                            key={o}
+                            onClick={() => send(o)}
+                            className="rounded-full border border-primary/50 px-2.5 py-1 text-xs text-foreground hover:bg-accent"
+                          >
+                            {o}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ))}

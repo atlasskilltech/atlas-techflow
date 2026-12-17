@@ -91,6 +91,23 @@ describe("Vincenzo: the conversation loop", () => {
     expect(out.proposals).toHaveLength(0);
   });
 
+  it("offers tap-to-answer options for its one question", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const out = await ask(admin, [{ name: "ask_question", args: { options: ["CRM", " CRM ", "HRMS", "", "Google Admin"] } }]);
+    expect(out.proposals).toHaveLength(0);
+    expect(out.options).toEqual(["CRM", "HRMS", "Google Admin"]);
+  });
+
+  it("drops the options once a card is ready", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    const out = await ask(admin, [
+      { name: "ask_question", args: { options: ["Yes", "No"] } },
+      { name: "propose_add_entry", args: { workspace: "internal", values: ticket } },
+    ]);
+    expect(out.proposals).toHaveLength(1);
+    expect(out.options).toBeUndefined();
+  });
+
   it("says so plainly when the AI key is missing", async () => {
     const { runAgent } = await import("./agent");
     await expect(

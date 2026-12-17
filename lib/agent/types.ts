@@ -21,6 +21,8 @@ export interface AgentMessage {
   /** Pictures attached to the message (data URLs). */
   images?: string[];
   cards?: AgentCard[];
+  /** Tap-to-answer choices for the question this message asks (latest message only). */
+  options?: string[];
   via?: "text" | "voice";
   at?: string;
 }

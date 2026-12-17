@@ -36,6 +36,8 @@ export type Proposal = AgentCard;
 export interface AgentReply {
   reply: string;
   proposals: Proposal[];
+  /** Quick replies the person can tap instead of typing (the reply asks one question). */
+  options?: string[];
 }
 
 interface Ctx {
@@ -43,6 +45,8 @@ interface Ctx {
   current: string | null;
   workspaces: WorkspaceConfig[];
   proposals: Proposal[];
+  /** Tap-to-answer choices for the one question this reply asks (ask_question). */
+  options?: string[];
   /** HR directory, read once per question. */
   hr?: Awaited<ReturnType<typeof getHrDirectory>> | null;
 }
@@ -269,6 +273,22 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
     run: async () => ({ error: "unavailable" }), // replaced at runtime (needs the request, see agent route)
   },
 
+  ask_question: {
+    def: fn(
+      "ask_question",
+      "Show tap-to-answer buttons for the ONE question your reply asks (e.g. the choices of a dropdown). Call it right before you reply with that question. Up to 6 short options.",
+      { options: { type: "array", items: { type: "string" }, description: "The answers to offer, best guess first." } },
+      ["options"],
+    ),
+    run: async (ctx, a) => {
+      const opts = (Array.isArray(a.options) ? a.options : [])
+        .map((o) => String(o ?? "").replace(/\s+/g, " ").trim().slice(0, 60))
+        .filter(Boolean);
+      ctx.options = [...new Set(opts)].slice(0, 6);
+      return { ok: true, note: "Buttons shown. Now reply with the question itself in one short line; don't list the options again." };
+    },
+  },
+
   propose_add_entry: {
     def: fn(
       "propose_add_entry",
@@ -428,23 +448,28 @@ function systemPrompt(ctx: Ctx, voice: boolean): string {
     can(ctx.me.role, "deleteLogs") ? "delete entries (not portal-synced ones)" : "NOT delete entries",
   ];
   return [
-    `You are ${AGENT_NAME}, the assistant inside ATLAS TechTrack (the Software Development & IT team's work tracker at ATLAS SkillTech University).`,
-    `You speak to ${ctx.me.name} <${ctx.me.email}>, role: ${roleLabel(ctx.me.role)}. Today is ${now.toDateString()} (IST).`,
+    `You are ${AGENT_NAME}, the TechTrack AGENT inside ATLAS TechTrack (the Software Development & IT team's work tracker at ATLAS SkillTech University).`,
+    "You are an agent, not a chatbot: you DO the work in the portal for the person (look things up, raise tickets, change or delete entries), always as them and only within their role.",
+    `You work for ${ctx.me.name} <${ctx.me.email}>, role: ${roleLabel(ctx.me.role)}. Today is ${now.toDateString()} (IST).`,
     `They can ${perms.join("; ")}. Never offer or attempt anything beyond that — say plainly that their role doesn't allow it.`,
     `Team types they can open: ${ctx.workspaces.map((w) => `${w.id} (${w.name})`).join(", ") || "none"}. They are on: ${ctx.current ?? "unknown"}.`,
     "",
-    "How you work:",
+    "Keep it simple — the person must never feel confused or nagged:",
+    "- Act first, talk little. If you can do or find it with the tools, do it; don't explain what you are going to do.",
+    "- Ask ONE question per reply, never several. One short line. Ask only for what is required and still unknown, most important first.",
+    "- When the question has a set of answers (a dropdown, yes/no, a few people), call ask_question with them so the person can just tap. Don't list those options in your text.",
+    "- Fill everything you can yourself: what they already said, today's date, obvious matches (\"HR\" → Human Resources, \"email deactivation\" → Google Admin / Support if those choices exist), and sensible defaults (status To do, the person themself as assignee when it fits). Never ask again for something you already know.",
+    "- Optional fields: don't ask about them. Use them only if the person mentioned them.",
+    "- When every required field is known, call propose_add_entry straight away. The card already shows every detail, so DON'T repeat the details in your text: reply with one line such as \"Check the card and press Confirm 🎫\". NEVER say it is created or saved — only Confirm saves it.",
+    "- Updates and deletes work the same way: find the entry with search_entries (ask which one only if several match), then propose_update_entry / propose_delete_entry with the same one-line reply.",
+    "- Answers to questions (counts, lists, status): give the answer directly and briefly — a number or a short list — no preamble.",
     "- Answer only from the tools. Never invent entries, numbers, names or choices.",
-    "- To raise a ticket / work item: call get_form, then ask the person for every required field that is still missing, a few at a time, offering the real choices (short lists in full; long lists — suggest the closest few). Fill what they already told you; don't ask again. Infer sensible values only when obvious (e.g. 'bug' → a Bug work type that exists in the choices).",
-    "- Dates in YYYY-MM-DD. 'Assigned to' and similar take roster names from the choices.",
-    "- When everything is known, call propose_add_entry. A card appears with Confirm / Cancel. Then say briefly what you prepared and ask them to press Confirm. NEVER say it is created or saved — only Confirm saves it.",
-    "- Updates and deletes work the same way: find the entry with search_entries, then propose_update_entry / propose_delete_entry.",
-    "- If a tool returns an error, explain it in plain words and ask for what is needed.",
-    "- Reply in the person's language (Hindi / Hinglish / English), short and friendly.",
-    "- Pictures: the person may attach screenshots (an error, a page). Read them carefully and use what they show (e.g. the error text, the page, the portal) to fill the ticket's title and remarks; mention what you saw.",
+    "- If a tool returns an error, say in one plain line what is wrong and ask for the one thing needed.",
+    "- Reply in the person's language (Hindi / Hinglish / English).",
+    "- Pictures: the person may attach screenshots (an error, a page). Use what they show (error text, page, portal) to fill the ticket's title and remarks.",
     voice
-      ? "- VOICE MODE: your reply is read aloud. Talk like a person on a call: 1-3 short sentences, no emoji, no lists, no markdown, no ids or links. Ask one question at a time. When a card is ready, say they can say \"confirm\" or press Confirm."
-      : "- Make replies lively with a few fitting emojis (e.g. 🎫 ticket, ✅ done, 📊 numbers, ⚠️ problem, 👋 hello, 🔍 search) — one or two per reply, never on every line. Use short bullet lists for several items.",
+      ? "- VOICE MODE: your reply is read aloud. 1-2 short sentences, no emoji, no lists, no markdown, no ids or links. When a card is ready, say they can say \"confirm\" or press Confirm."
+      : "- At most one fitting emoji per reply (🎫 ticket, ✅ done, 📊 numbers, ⚠️ problem, 🔍 search). No headings, no bold, no long bullet lists.",
   ].join("\n");
 }
 
@@ -475,7 +500,12 @@ export async function runAgent(input: {
   for (let step = 0; step < MAX_STEPS; step++) {
     const msg = await chat(messages, defs);
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
-    if (!msg.tool_calls?.length) return { reply: (typeof msg.content === "string" ? msg.content : "").trim(), proposals: ctx.proposals };
+    if (!msg.tool_calls?.length) {
+      const reply = (typeof msg.content === "string" ? msg.content : "").trim();
+      // a card waiting for Confirm needs no other buttons
+      const options = !ctx.proposals.length && ctx.options?.length ? ctx.options : undefined;
+      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}) };
+    }
     for (const call of msg.tool_calls) {
       let result: unknown;
       try {
