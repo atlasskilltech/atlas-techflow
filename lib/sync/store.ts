@@ -284,6 +284,13 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
     if (item.kind === "commit") continue;
     // A ticket raised FROM a TechTrack Work Item (two-way sync) updates that Work Item —
     // it is not logged a second time as a synced entry.
+    // Procurement tickets are already Work Items through Procurement's own two-way sync
+    // (lib/procurement): that sync keeps the Work Item up to date, so here the ticket only
+    // credits who worked it (above) and is never logged a second time.
+    if (item.kind === "ticket" && item.source === "procurement" && item.techtrackId) {
+      const linked = await getRecord(SYNC_WORKSPACE, item.techtrackId).catch(() => null);
+      if (linked && linked.record.source !== "sync") continue;
+    }
     if (item.kind === "ticket" && item.techtrackId && isPortalSource(item.source)) {
       const linked = await getRecord(SYNC_WORKSPACE, item.techtrackId).catch(() => null);
       if (linked && linked.logKey === PORTAL_LOG && linked.record.source !== "sync") {

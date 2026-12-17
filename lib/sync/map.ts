@@ -16,6 +16,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   international: "ATLAS International",
   hr: "HRMS",
   dashboard: "ATLAS Dashboard",
+  procurement: "Procurement",
   github: "GitHub",
 };
 
@@ -344,6 +345,7 @@ export const REPO_PLATFORMS: Record<string, string> = {
   "uat-admissions": "Admissions portal",
   "uat-learnx": "Academics / LMS platform",
   "uat-webinsight": "Web Insights",
+  procurement: "Procurement",
 };
 
 export function platformForRepo(repo: string): string {

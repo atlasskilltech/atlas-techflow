@@ -58,7 +58,20 @@ export const PORTALS: { id: string; label: string; db: () => SyncSource }[] = [
   { id: "international", label: "ATLAS International", db: internationalSource },
   { id: "hr", label: "HRMS", db: hrSource },
   { id: "dashboard", label: "ATLAS Dashboard", db: dashboardSource },
+  // Procurement has no database reader: it is read only through its Agent API feed.
+  { id: "procurement", label: "Procurement", db: () => noDbSource("procurement", "Procurement") },
 ];
+
+/** A portal with no database fallback: skipped (not failed) until its API connection is saved. */
+function noDbSource(id: string, label: string): SyncSource {
+  return {
+    id,
+    label,
+    mode: "db",
+    configured: () => false,
+    fetch: async () => ({ items: [], cursor: null, more: false }),
+  };
+}
 
 export const SOURCE_IDS = [...PORTALS.map((p) => p.id), "github"];
 
