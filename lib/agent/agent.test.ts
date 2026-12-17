@@ -14,7 +14,7 @@ const choices = {
 };
 const NOW = new Date("2026-12-16T06:30:00Z"); // 12:00 IST
 
-describe("Vincenzo: building an entry like the form", () => {
+describe("TARA: building an entry like the form", () => {
   it("fills today's date and the starting status for a new work item, in IST", () => {
     const n = normalizeValues(
       workItems,
@@ -82,7 +82,7 @@ describe("Vincenzo: building an entry like the form", () => {
   });
 });
 
-describe("Vincenzo: a change is only made with a signed, own, fresh token", () => {
+describe("TARA: a change is only made with a signed, own, fresh token", () => {
   const action = { kind: "delete" as const, workspace: "internal", logKey: "workItems", id: "w1" };
 
   it("round-trips for the same user", () => {

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="TARA">
+<defs><radialGradient id="bg-tara" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#94a3b8"/><stop offset="1" stop-color="#334155"/></radialGradient><clipPath id="c-tara"><circle cx="64" cy="64" r="62"/></clipPath></defs>
+<circle cx="64" cy="64" r="62" fill="url(#bg-tara)"/>
+<g clip-path="url(#c-tara)">
+<path d="M36 96c-4-30 0-66 28-66s32 36 28 66c-4-6-6-18-7-30-6-10-12-14-21-15-9 1-15 5-21 15-1 12-3 24-7 30z" fill="#1c1917"/>
+<path d="M22 128c2-22 18-34 42-34s40 12 42 34z" fill="#1e293b"/>
+<rect x="57" y="82" width="14" height="14" rx="5" fill="#d9a07a"/>
+<path d="M57 92l7 8 7-8" fill="none" stroke="#22d3ee" stroke-opacity=".7" stroke-width="2"/>
+<ellipse cx="64" cy="64" rx="21" ry="24" fill="#d9a07a"/>
+<ellipse cx="43" cy="66" rx="3.5" ry="5" fill="#d9a07a"/><ellipse cx="85" cy="66" rx="3.5" ry="5" fill="#d9a07a"/>
+<path d="M43 58c1-16 10-23 21-23 12 0 21 8 21 23-5-8-12-12-21-12-10 0-16 4-21 12z" fill="#1c1917"/>
+<circle cx="56" cy="64" r="2.6" fill="#1f2937"/><circle cx="72" cy="64" r="2.6" fill="#1f2937"/>
+<rect x="48" y="58" width="15" height="12" rx="4" fill="none" stroke="#0f172a" stroke-width="2"/><rect x="65" y="58" width="15" height="12" rx="4" fill="none" stroke="#0f172a" stroke-width="2"/><path d="M63 63h2" stroke="#0f172a" stroke-width="2"/>
+<path d="M51 54q5-3 9 0M68 54q5-3 9 0" stroke="#1c1917" stroke-width="2" fill="none" stroke-linecap="round"/>
+<path d="M58 76q6 5 12 0" stroke="#7f1d1d" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<circle cx="51" cy="73" r="3" fill="#f87171" opacity=".25"/><circle cx="77" cy="73" r="3" fill="#f87171" opacity=".25"/>
+<rect x="76" y="102" width="28" height="18" rx="2.5" fill="#0f172a" stroke="#22d3ee" stroke-width="1.5"/><rect x="72" y="120" width="36" height="4" rx="2" fill="#64748b"/>
+<path d="M84 107l-3 4 3 4M96 107l3 4-3 4M91 106l-2 10" stroke="#22d3ee" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g></svg>

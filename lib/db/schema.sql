@@ -344,7 +344,7 @@ CREATE TABLE IF NOT EXISTS work_item_comments_techtrack (
   KEY idx_wicomments_record (workspace_id, record_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Vincenzo Cassano (the TechTrack agent): each person's saved conversations,
+-- TARA (the TechTrack agent): each person's saved conversations,
 -- typed or spoken. A chat belongs to one user and only they read it.
 CREATE TABLE IF NOT EXISTS agent_chats_techtrack (
   id          VARCHAR(64)  NOT NULL,
@@ -357,7 +357,7 @@ CREATE TABLE IF NOT EXISTS agent_chats_techtrack (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- One message of a chat. images = JSON list of the pictures attached (data URLs),
--- cards = JSON list of the changes Vincenzo prepared and what became of them,
+-- cards = JSON list of the changes TARA prepared and what became of them,
 -- via = text or voice.
 CREATE TABLE IF NOT EXISTS agent_messages_techtrack (
   id          BIGINT       NOT NULL AUTO_INCREMENT,

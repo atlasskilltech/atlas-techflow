@@ -1,9 +1,10 @@
 /**
- * Vincenzo Cassano — the TechTrack agent. SERVER-ONLY.
+ * TARA — the TechTrack agent. SERVER-ONLY.
  *
  * Answers questions from TechTrack's own data and raises / updates / removes
- * log entries (tickets, work items …) for the signed-in person, asking for
- * whatever the form needs first. Everything is done AS that person:
+ * log entries (tickets, work items …) for the signed-in person. A ticket is raised
+ * the way AILA raises a CRM support ticket: TARA decides the details from what
+ * the person describes and asks only what she can't work out. Everything is done AS that person:
  *   - they only read the team types they can open (Admins: every one; a
  *     Manager / Standard User: their own team's),
  *   - portal tickets go through the same visibility rule as the Portal Tickets page,
@@ -61,6 +62,8 @@ interface Ctx {
   save?: (a: AgentAction) => Promise<SaveResult>;
   /** HR directory, read once per question. */
   hr?: Awaited<ReturnType<typeof getHrDirectory>> | null;
+  /** What the person wrote in this chat (newest last), to read details they gave in passing. */
+  said: string;
 }
 
 const show = (v: LogValue | undefined) => (v === null || v === undefined || v === "" ? "—" : String(v));
@@ -154,13 +157,49 @@ function cardFields(log: LogDef, values: Record<string, LogValue>) {
     .map((f) => ({ label: f.label, value: show(values[f.key]) }));
 }
 
-/** The only fields Vincenzo asks the person for a new ticket: Platform, Requesting department, Requested by. */
+/**
+ * The fields TARA can't make up for a new ticket: Platform, Requesting department,
+ * Requested by. She works them out first (the requester is the person themself
+ * unless they name someone, the department follows from HRMS, the platform from
+ * what they describe) and asks only the one still unknown.
+ */
 export function askedFields(log: LogDef): Set<string> {
   const keys = new Set<string>();
   for (const f of log.fields) {
     if (f.hrSource === "departments" || f.hrSource === "people" || f.key === "platform") keys.add(f.key);
   }
   return keys;
+}
+
+type HrDir = NonNullable<Awaited<ReturnType<typeof getHrDirectory>>>;
+
+/** The signed-in person in HRMS — by any of their e-mails, else their exact name — with their department(s). */
+export function selfInHr(dir: HrDir | null | undefined, me: Pick<User, "email" | "name">): { name: string; departments: string[] } | null {
+  if (!dir) return null;
+  const email = String(me.email ?? "").trim().toLowerCase();
+  const name = String(me.name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const hits = (test: (p: HrDir["people"][string][number]) => boolean) => {
+    const out: { name: string; d: string }[] = [];
+    for (const [d, list] of Object.entries(dir.people)) for (const p of list) if (test(p)) out.push({ name: p.name, d });
+    return out;
+  };
+  let found = email ? hits((p) => String(p.email ?? "").toLowerCase() === email || (p.emails ?? []).some((e) => e.toLowerCase() === email)) : [];
+  if (!found.length && name) found = hits((p) => p.name.toLowerCase() === name);
+  const names = [...new Set(found.map((f) => f.name))];
+  if (names.length !== 1) return null; // two different people: don't guess
+  return { name: names[0], departments: [...new Set(found.map((f) => f.d))] };
+}
+
+/** Platforms named word-for-word in what the person described ("the CRM", "on WATI"). */
+export function platformsIn(text: string, offered: string[]): string[] {
+  const low = ` ${String(text ?? "").toLowerCase().replace(/[^a-z0-9&+.\/ ]+/g, " ").replace(/\s+/g, " ")} `;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const hit = offered.filter((o) => {
+    const name = o.toLowerCase().replace(/\s*\(.*?\)\s*/g, " ").trim();
+    return name.length >= 2 && !/^other$/i.test(name) && new RegExp(`[ /]${esc(name)}[ /.]`).test(low);
+  });
+  // "Admissions portal" also contains "portal" words; keep the longest names that matched
+  return hit.filter((h) => !hit.some((o) => o !== h && o.toLowerCase().includes(h.toLowerCase())));
 }
 
 const pick = (offered: string[], ...wants: RegExp[]) => {
@@ -466,9 +505,14 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
   create_ticket: {
     def: fn(
       "create_ticket",
-      "CREATE a new ticket / work item in the team type the person is on, saved straight away (no Confirm). Only Platform, Requesting department and Requested by must come from the person; pass what they typed (spelling is forgiven) plus a short title and remarks from what they described. Everything else (date, status To do, Assigned to = them, work type …) is filled in by the app. If the result lists a field to ask, ask only that.",
+      "CREATE a new ticket / work item in the team type the person is on, saved straight away (no Confirm). YOU decide the details from what they described: a clear title (workItem), structured remarks, workType, and platform when the system is named. Requested by defaults to the person themself (with their HRMS department) unless they said it is for someone else; then pass that name. Spelling is forgiven. Date, status To do and Assigned to = them are set by the app. If the result asks for one field (askAgain), ask only that.",
       {
-        values: { type: "object", description: "Field key → value: platform, department, requestedBy, workItem (title), remarks, and workType if it is obvious. Several values: an array.", additionalProperties: true },
+        values: {
+          type: "object",
+          description:
+            "Field key → value: workItem (short clear title, e.g. \"CRM: lead export fails for B.Des leads\"), remarks (Issue / Expected / Details, from what they said or showed), workType (Bug fix, Feature, Enhancement, Support …), platform; department + requestedBy only when it is for someone else. Several values: an array.",
+          additionalProperties: true,
+        },
       },
       ["values"],
     ),
@@ -494,6 +538,24 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       // department first (spelling forgiven), so "Requested by" is looked for in the right one
       const deptField = log.fields.find((f) => f.hrSource === "departments");
       const peopleField = log.fields.find((f) => f.hrSource === "people");
+      const blank = (k: string | undefined) => !k || !splitMulti(String(Array.isArray(raw[k]) ? (raw[k] as unknown[]).join("; ") : (raw[k] ?? ""))).length;
+      // No requester named: it is the person raising it (as AILA raises a support ticket as the
+      // person who asked), with their HRMS department.
+      if (peopleField && blank(peopleField.key) && (!deptField || blank(deptField.key))) {
+        const self = selfInHr(await hrDir(ctx), ctx.me);
+        if (self) {
+          raw[peopleField.key] = self.name;
+          if (deptField && self.departments.length === 1) raw[deptField.key] = self.departments;
+          ctx.facts[peopleField.label] = self.name;
+        }
+      }
+      // No platform given: the one(s) named in what they described.
+      const platformField = log.fields.find((f) => f.key === "platform");
+      if (platformField && blank(platformField.key)) {
+        const offered = choicesFor(platformField, await choicesOf(ctx, cfg, log)) ?? [];
+        const found = platformsIn([ctx.said, raw.workItem, raw.remarks].map((x) => String(x ?? "")).join(" "), offered);
+        if (found.length) raw[platformField.key] = platformField.multiple ? found : found[0];
+      }
       let depts: string[] = [];
       if (deptField) {
         const typed = splitMulti(String(raw[deptField.key] ?? ""));
@@ -717,12 +779,14 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
     "- Ask ONE question per reply, never several. One short line. Ask only for what is required and still unknown, most important first.",
     "- When the question has a set of answers (a dropdown, yes/no, a few people), call ask_question with them so the person can just tap. Don't list those options in your text.",
     `Raising a ticket / work item (always in the team type they are on now: ${ctx.workspaces.find((w) => w.id === ctx.current)?.name ?? ctx.current ?? "their team"}, its ticket / work-item log — never another team type):`,
-    "- ONLY these three are asked, one per reply, in this order, and only if still unknown: Platform → Requesting department → Requested by. Never ask anything else — not the title, not the work type, not the problem, not a confirmation.",
-    "- After EVERY answer, call match_answer with exactly what they typed (field platform / department / requested_by; for requested_by also the department). match → take it and go straight to the next question (never ask the same thing again). askWhich / closest → call ask_question with those and ask \"Which one?\" in one line. A requester found in another department: use the department match_answer gives.",
-    "- When asking Platform, call ask_question with the platforms from get_form (best guess from what they said first). When asking Requested by, don't list the whole department; just ask for the name.",
+    "- Work like AILA raising a support ticket: from what they describe, YOU decide the details and raise it. Don't interview them. If all they said is \"raise a ticket\", ask once, in one line, what the issue or request is.",
+    "- You decide: the title (Work item: short and specific, the system first, e.g. \"CRM: lead export fails for B.Des leads\"), Remarks (Issue / Expected / Details, in their words and from any screenshot), Work type (a bug → Bug fix, something new → Feature, a change → Enhancement, a question or access → Support), and the Platform when they name the system (CRM, WATI, Canva …). Requested by is the person themself (the app finds them and their department in HRMS) unless they say it is for someone else — then pass that person.",
+    "- Call create_ticket as soon as you have the issue. Never ask for the title, the work type, the requester (unless it is for someone else and they didn't say who) or a confirmation.",
+    "- create_ticket answers askAgain only for what it really can't work out (usually the Platform). Ask just that one, in one line, with ask_question buttons (for Platform: the platforms from get_form, best guess first).",
+    "- After an answer to that question, call match_answer with exactly what they typed (field platform / department / requested_by; for requested_by also the department). match → call create_ticket again with it straight away. askWhich / closest → ask_question with those and ask \"Which one?\" in one line.",
     "- Spelling mistakes, short forms and first names are fine (\"humn resorce\", \"HR\", \"karan\").",
-    "- Everything else is filled in for them, never asked: title (Work item) and Remarks from whatever they described (even a few words like \"ui fix\"; nothing → the app makes one), Work type if it is obvious (else the app picks one), date, status To do, Assigned to = the person themself. They can edit it all later.",
-    "- As soon as the three are known (or the person named the requester and the app can find the department), call create_ticket. It is SAVED straight away — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them).",
+    "- The app sets the date, status To do and Assigned to = the person themself. They can edit it all later.",
+    "- The ticket is SAVED straight away — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them).",
     "- If create_ticket answers askAgain, ask only that one field (with ask_question).",
     ...(Object.keys(known).length
       ? [
@@ -770,6 +834,12 @@ export async function runAgent(input: {
     pending: (input.pendingCards ?? []).map(cardKey),
     save: input.save,
     facts: {},
+    said: input.history
+      .filter((m) => m.role === "user")
+      .slice(-6)
+      .map((m) => String(m.content ?? ""))
+      .join("\n")
+      .slice(0, 4000),
   };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
   const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));

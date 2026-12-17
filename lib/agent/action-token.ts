@@ -1,5 +1,5 @@
 /**
- * A change Vincenzo proposes is NOT made until the person presses Confirm. The
+ * A change TARA proposes is NOT made until the person presses Confirm. The
  * proposal travels to the browser as a signed token (HMAC with the session
  * secret), bound to the user who asked and valid for 30 minutes, so the
  * confirm route can't be fed a change the agent never proposed, or someone
@@ -46,6 +46,6 @@ export function verifyAction(token: string, userId: string, now = Date.now()): {
     return { error: "This request is not valid." };
   }
   if (p.uid !== userId) return { error: "This request was made for someone else." };
-  if (!p.exp || now > p.exp) return { error: "This request has expired. Ask Vincenzo again." };
+  if (!p.exp || now > p.exp) return { error: "This request has expired. Ask TARA again." };
   return { action: p.action };
 }

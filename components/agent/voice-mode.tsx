@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Vincenzo's voice screen: Vincenzo himself, talking (talking-avatar.tsx). Tap him (or "Start
- * talking") and speak; Vincenzo answers aloud and listens again, like a call.
+ * TARA's voice screen: TARA herself, talking (talking-avatar.tsx). Tap her (or "Start
+ * talking") and speak; TARA answers aloud and listens again, like a call.
  * Everything said is saved in the same chat as typed messages.
  *
  *   Listening — the browser's speech recognition where there is one, else the
  *               microphone is recorded and turned into text on the server.
- *   Speaking  — Vincenzo's own voice from the server (OpenAI TTS), else the
- *               browser's voice. Tapping while he talks stops him and listens.
+ *   Speaking  — TARA's own voice from the server (OpenAI TTS), else the
+ *               browser's voice. Tapping while she talks stops her and listens.
  *   Cards     — a prepared ticket shows here too; say "confirm" / "haan" or
  *               "cancel" / "nahi", or press the buttons. Nothing is saved without it.
  */
@@ -92,7 +92,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
 
   const pending = [...api.messages].reverse().flatMap((m) => m.cards ?? []).find((c) => !c.state);
 
-  /** How loud Vincenzo is right now (drives his mouth and the rings). */
+  /** How loud TARA is right now (drives her mouth and the rings). */
   const level = useCallback(() => {
     const a = analyserRef.current;
     if (!a) return 0.35 + Math.random() * 0.25;
@@ -189,7 +189,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
 
   const listenRef = useRef<() => void>(() => {});
 
-  /** One thing the person said: a yes / no to a waiting card, or a message to Vincenzo. */
+  /** One thing the person said: a yes / no to a waiting card, or a message to TARA. */
   const handleUtterance = useCallback(
     async (text: string) => {
       const said = text.trim();
@@ -323,7 +323,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
     listenRef.current = listen;
   }, [listen]);
 
-  /** The big button / tapping Vincenzo. */
+  /** The big button / tapping TARA. */
   const toggle = () => {
     if (state === "speaking") {
       stopSpeaking(); // barge in
@@ -384,7 +384,7 @@ export function VoiceMode({ api, userName, onClose, onKeyboard }: { api: VoiceAp
 
   const first = userName.split(/\s+/)[0] || "";
   const statusLine =
-    state === "listening" ? "Listening… tap when you're done" : state === "thinking" ? "Thinking…" : state === "speaking" ? "Speaking… tap to interrupt" : "Tap Vincenzo to start talking";
+    state === "listening" ? "Listening… tap when you're done" : state === "thinking" ? "Thinking…" : state === "speaking" ? "Speaking… tap to interrupt" : "Tap TARA to start talking";
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[radial-gradient(1200px_800px_at_50%_35%,#0f2b33_0%,#081420_55%,#050b14_100%)] text-white">

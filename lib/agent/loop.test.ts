@@ -25,7 +25,13 @@ vi.mock("@/lib/db/workspace", () => ({
 }));
 vi.mock("@/lib/db/user-options", () => ({ listUserOptions: async () => ({}) }));
 vi.mock("@/lib/hr/directory", () => ({
-  getHrDirectory: async () => ({ departments: ["Admissions"], people: { Admissions: [{ name: "Riya Shah", designation: null }] } }),
+  getHrDirectory: async () => ({
+    departments: ["Admissions", "Software Development"],
+    people: {
+      Admissions: [{ name: "Riya Shah", designation: null }],
+      "Software Development": [{ name: "Faizan Shaikh", designation: null, email: "FAIZAN@x.edu" }],
+    },
+  }),
 }));
 
 /** OpenAI answers: first a tool call, then a final message. */
@@ -64,7 +70,7 @@ async function ask(me: User, calls: { name: string; args: unknown }[], pendingCa
   return runAgent({ me, current: "internal", history: [{ role: "user", content: "raise a ticket" }], portalTickets: async () => ({}), pendingCards });
 }
 
-describe("Vincenzo: the conversation loop", () => {
+describe("TARA: the conversation loop", () => {
   it("prepares a ticket card for an Admin without saving it", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
     const out = await ask(admin, [{ name: "create_ticket", args: { workspace: "internal", values: ticket } }]);
@@ -249,7 +255,7 @@ describe("Vincenzo: the conversation loop", () => {
   });
 });
 
-describe("Vincenzo: never asks an answered question again", () => {
+describe("TARA: never asks an answered question again", () => {
   const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
 
   it("keeps each matched answer with the reply", async () => {
@@ -301,5 +307,66 @@ describe("Vincenzo: never asks an answered question again", () => {
         { role: "assistant", content: "Platform?", facts: { Platform: "HRMS" } },
       ]),
     ).toEqual({ Platform: "HRMS" });
+  });
+});
+
+describe("TARA: raises a ticket like AILA, deciding the details herself", () => {
+  const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+
+  async function raise(values: Record<string, unknown>, said: string) {
+    process.env.AI_API_KEY = "k";
+    stubOpenAi([{ name: "create_ticket", args: { values } }]);
+    const saved: { values: Record<string, unknown> }[] = [];
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({
+      me: member,
+      current: "internal",
+      history: [{ role: "user", content: said }],
+      portalTickets: async () => ({}),
+      save: async (a) => {
+        saved.push(a as { values: Record<string, unknown> });
+        return { ok: true, id: "w9", workspace: "internal", logKey: "workItems", logLabel: "Work Item Log" };
+      },
+    });
+    return { out, saved };
+  }
+
+  it("raises it from one sentence: requester = the person (HRMS), platform from what they said", async () => {
+    const { saved } = await raise(
+      { workItem: "CRM: lead export fails", remarks: "Issue: export button errors", workType: "Bug fix" },
+      "the lead export on the crm is failing, please fix",
+    );
+    expect(saved).toHaveLength(1);
+    expect(saved[0].values).toMatchObject({
+      platform: "CRM",
+      requestedBy: "Faizan Shaikh",
+      department: "Software Development",
+      workItem: "CRM: lead export fails",
+      workType: "Bug fix",
+      status: "To do",
+    });
+  });
+
+  it("asks only for the platform when nothing names it", async () => {
+    const { out, saved } = await raise({ workItem: "Fix the report", workType: "Bug fix" }, "the report is wrong");
+    expect(saved).toHaveLength(0);
+    expect(out.proposals).toHaveLength(0);
+  });
+
+  it("keeps a requester the person named", async () => {
+    const { saved } = await raise({ workItem: "x", platform: "CRM", requestedBy: "riya" }, "for riya");
+    expect(saved[0].values).toMatchObject({ requestedBy: "Riya Shah", department: "Admissions" });
+  });
+
+  it("finds a platform named word for word, and not inside another word", async () => {
+    const { platformsIn, selfInHr } = await import("./agent");
+    const offered = ["CRM", "WATI", "Admissions portal", "Canva", "Other"];
+    expect(platformsIn("WhatsApp template on wati is stuck", offered)).toEqual(["WATI"]);
+    expect(platformsIn("issue in the admissions portal", offered)).toEqual(["Admissions portal"]);
+    expect(platformsIn("the canvas looks off", offered)).toEqual([]);
+    expect(platformsIn("other things", offered)).toEqual([]);
+    expect(selfInHr(null, member)).toBeNull();
+    const two = { departments: ["A", "B"], people: { A: [{ name: "X", designation: null, email: "x@y.z" }], B: [{ name: "Y", designation: null, email: "x@y.z" }] } };
+    expect(selfInHr(two, { email: "x@y.z", name: "Z" })).toBeNull();
   });
 });

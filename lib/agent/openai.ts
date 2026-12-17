@@ -1,10 +1,10 @@
 /**
  * OpenAI over fetch (no SDK). SERVER-ONLY.
  *   chat()       — Chat Completions with tool calls; a user message may carry pictures.
- *   speak()      — text → speech (mp3) for Vincenzo's voice.
+ *   speak()      — text → speech (mp3) for TARA's voice.
  *   transcribe() — recorded speech → text (browsers without speech recognition).
  * Key: AI_API_KEY (OPENAI_API_KEY also read). Models: AI_MODEL (gpt-4o-mini),
- * AI_TTS_MODEL (gpt-4o-mini-tts), AI_TTS_VOICE (onyx), AI_STT_MODEL (whisper-1).
+ * AI_TTS_MODEL (gpt-4o-mini-tts), AI_TTS_VOICE (nova — a woman's voice, like TARA), AI_STT_MODEL (whisper-1).
  */
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
 
@@ -92,7 +92,7 @@ export async function speak(text: string): Promise<ArrayBuffer> {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
     body: JSON.stringify({
       model: (process.env.AI_TTS_MODEL || "gpt-4o-mini-tts").trim(),
-      voice: (process.env.AI_TTS_VOICE || "onyx").trim(),
+      voice: (process.env.AI_TTS_VOICE || "nova").trim(),
       input: text.slice(0, 4000),
       instructions: "Warm, calm, confident and friendly. Speak naturally; with an Indian English or Hindi accent to match the text.",
       response_format: "mp3",
