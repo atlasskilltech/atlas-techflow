@@ -100,3 +100,14 @@ export function fuzzyPick(typed: string, choices: string[]): FuzzyResult {
   if (ranked.length === 1 || ranked[0].s - ranked[1].s >= 0.08) return { match: ranked[0].c };
   return { candidates: ranked.slice(0, 5).map((x) => x.c) };
 }
+
+/** The `n` choices closest to what was typed, best first (for "did you mean …" buttons). */
+export function fuzzyRank(typed: string, choices: string[], n = 6): string[] {
+  if (!squash(typed)) return [];
+  return choices
+    .map((c) => ({ c, s: Math.max(score(typed, c), squash(c).includes(squash(typed)) ? 0.9 : 0) }))
+    .filter((x) => x.s >= 0.4)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, n)
+    .map((x) => x.c);
+}

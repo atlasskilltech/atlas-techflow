@@ -142,6 +142,37 @@ describe("Vincenzo: the conversation loop", () => {
     expect(crm.proposals[0].fields).toContainEqual({ label: "Platform", value: "CRM" });
   });
 
+  it("matches a typed answer to the real department / person, spelling forgiven", async () => {
+    const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+    process.env.AI_API_KEY = "k";
+    const calls = [
+      { name: "match_answer", args: { field: "department", text: "admision" } },
+      { name: "match_answer", args: { field: "requested_by", text: "riya", department: "Admissions" } },
+      { name: "match_answer", args: { field: "work_type", text: "bug fx" } },
+      { name: "match_answer", args: { field: "requested_by", text: "zzzz" } },
+    ];
+    const bodies: { messages: { role: string; content: string }[] }[] = [];
+    let i = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        const call = calls[i++];
+        const message = call
+          ? { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
+          : { role: "assistant", content: "ok" };
+        return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
+      }),
+    );
+    const { runAgent } = await import("./agent");
+    await runAgent({ me: member, current: "internal", history: [{ role: "user", content: "x" }], portalTickets: async () => ({}) });
+    const results = bodies.slice(1).map((b) => JSON.parse(b.messages[b.messages.length - 1].content));
+    expect(results[0]).toEqual({ match: "Admissions" });
+    expect(results[1]).toMatchObject({ match: "Riya Shah", department: "Admissions" });
+    expect(results[2]).toEqual({ match: "Bug fix" });
+    expect(results[3]).toMatchObject({ notFound: true });
+  });
+
   it("offers tap-to-answer options for its one question", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
     const out = await ask(admin, [{ name: "ask_question", args: { options: ["CRM", " CRM ", "HRMS", "", "Google Admin"] } }]);

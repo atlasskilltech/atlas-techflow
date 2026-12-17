@@ -27,9 +27,11 @@ import { chat, type ChatMessage, type ContentPart, type ToolDef } from "./openai
 import type { AgentCard } from "./types";
 import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from "./record";
 import { signAction, type AgentAction } from "./action-token";
-import { fuzzyPick } from "./fuzzy";
+import { fuzzyPick, fuzzyRank } from "./fuzzy";
 
 const MAX_STEPS = 8;
+/** A whole turn must answer well inside the web server's / proxy's time limit. */
+const TURN_BUDGET_MS = 45_000;
 const MAX_ROWS = 40;
 
 export type Proposal = AgentCard;
@@ -304,6 +306,71 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
     run: async () => ({ error: "unavailable" }), // replaced at runtime (needs the request, see agent route)
   },
 
+  match_answer: {
+    def: fn(
+      "match_answer",
+      "Match what the person typed (spelling mistakes, short forms, first names are fine) to the real choice of a ticket field. Call it after EVERY answer to Requesting department, Requested by or Work type, before anything else.",
+      {
+        field: str("department | requested_by | work_type (or another dropdown's key)."),
+        text: str("Exactly what the person typed."),
+        department: str("For requested_by: the requesting department, if known."),
+      },
+      ["field", "text"],
+    ),
+    run: async (ctx, a) => {
+      const cfg = pickWorkspace(ctx, ctx.current);
+      if (typeof cfg === "string") return { error: cfg };
+      const log = pickLog(cfg, undefined);
+      if (typeof log === "string") return { error: log };
+      const want = String(a.field ?? "").toLowerCase().replace(/[^a-z]/g, "");
+      const text = String(a.text ?? "").trim();
+      if (!text) return { error: "Nothing to match." };
+      const answer = (choices: string[], extra: Record<string, unknown> = {}) => {
+        const f = fuzzyPick(text, choices);
+        if ("match" in f) return { match: f.match, ...extra };
+        if ("candidates" in f) return { askWhich: f.candidates, note: "Ask which one with ask_question." };
+        const closest = fuzzyRank(text, choices);
+        return closest.length
+          ? { notFound: true, closest, note: "Nothing matches exactly: offer these with ask_question." }
+          : { notFound: true, note: "Nothing like it. Ask them to type it again." };
+      };
+      const dir = await hrDir(ctx);
+      if (want.startsWith("depart")) {
+        if (!dir) return { error: "HRMS can't be read right now." };
+        return answer(dir.departments);
+      }
+      if (want.startsWith("request") || want === "requester" || want === "person") {
+        if (!dir) return { error: "HRMS can't be read right now." };
+        let dept: string | null = null;
+        if (a.department) {
+          const d = fuzzyPick(String(a.department), dir.departments);
+          if ("match" in d) dept = d.match;
+        }
+        if (dept) {
+          const inDept = (dir.people[dept] ?? []).map((p) => p.name);
+          const r = answer(inDept, { department: dept });
+          if (!("notFound" in r)) return r;
+        }
+        // not in that department (or none given): look everywhere, and say where they are
+        const everyone = Object.entries(dir.people).flatMap(([d, ps]) => ps.map((p) => ({ d, name: p.name })));
+        const names = [...new Set(everyone.map((p) => p.name))];
+        const f = fuzzyPick(text, names);
+        if ("match" in f) {
+          const depts = [...new Set(everyone.filter((p) => p.name === f.match).map((p) => p.d))];
+          return { match: f.match, department: depts.length === 1 ? depts[0] : depts, note: dept && !depts.includes(dept) ? `Not in ${dept}; HRMS has them in ${depts.join(", ")}. Use that department.` : undefined };
+        }
+        if ("candidates" in f) return { askWhich: f.candidates, note: "Ask which one with ask_question." };
+        const closest = fuzzyRank(text, dept ? (dir.people[dept] ?? []).map((p) => p.name) : names);
+        return closest.length ? { notFound: true, closest, note: "Offer these with ask_question." } : { notFound: true, note: "No such person in HRMS. Ask them to type the full name." };
+      }
+      const field = log.fields.find((f) => f.key.toLowerCase() === want || f.label.toLowerCase().replace(/[^a-z]/g, "") === want || (want === "worktype" && f.key === "workType"));
+      if (!field) return { error: `No field "${a.field}" in ${log.label}.` };
+      const offered = choicesFor(field, await choicesOf(ctx, cfg, log)) ?? [];
+      if (!offered.length) return { match: text };
+      return answer(offered);
+    },
+  },
+
   ask_question: {
     def: fn(
       "ask_question",
@@ -547,7 +614,8 @@ function systemPrompt(ctx: Ctx, voice: boolean): string {
     "- When the question has a set of answers (a dropdown, yes/no, a few people), call ask_question with them so the person can just tap. Don't list those options in your text.",
     `Raising a ticket / work item (always in the team type they are on now: ${ctx.workspaces.find((w) => w.id === ctx.current)?.name ?? ctx.current ?? "their team"}, its ticket / work-item log — never another team type):`,
     "- ONLY these three are asked, one per reply, in this order, and only if still unknown: Requesting department → Requested by → Work type. Ask nothing else.",
-    "- Offer buttons with ask_question: departments that fit what they said, people of that department (list_people) that fit, the work types from get_form.",
+    "- After EVERY answer to one of the three, call match_answer with exactly what they typed (for Requested by, also the department). match → take it and go straight to the next question (never ask the same thing again). askWhich / closest → call ask_question with those names and ask \"Which one?\" in one line. A requester found in another department: use the department match_answer gives.",
+    "- When asking Work type, call ask_question with the work types (from get_form). When asking Requested by, don't list the whole department; just ask for the name.",
     "- Everything else you set yourself, never ask: the title (Work item) from what they described, Platform and Remarks from their words and pictures (pick the closest real choice), date, status and Assigned to are filled in by the app (status always To do; Assigned to = the person themself unless they named someone). If they haven't said what the problem is at all, ask that first.",
     "- Spelling mistakes, short forms and first names are fine (\"humn resorce\", \"HR\", \"swati\"): pass what they typed and the app matches it to the real choice. If the result says it could be several, ask which one with buttons.",
     "- If they named the requester but not the department, the app finds the department from HRMS: just call propose_add_entry.",
@@ -597,8 +665,13 @@ export async function runAgent(input: {
     { role: "system", content: systemPrompt(ctx, !!input.voice) },
     ...toModel(input.history.slice(-20)),
   ];
+  const started = Date.now();
   for (let step = 0; step < MAX_STEPS; step++) {
-    const msg = await chat(messages, defs);
+    const left = TURN_BUDGET_MS - (Date.now() - started);
+    if (left < 5_000) {
+      return { reply: "Sorry, that took me too long ⏳. Please send your last message again.", proposals: ctx.proposals };
+    }
+    const msg = await chat(messages, defs, Math.min(30_000, left));
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
     if (!msg.tool_calls?.length) {
       const reply = (typeof msg.content === "string" ? msg.content : "").trim();

@@ -189,7 +189,14 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           body: JSON.stringify({ chatId: chatRef.current, content: q, images: pics, via, workspace }),
         });
         const data = (await res.json().catch(() => ({}))) as { chatId?: string; reply?: string; proposals?: AgentCard[]; options?: string[]; error?: string };
-        if (!res.ok) throw new Error(data.error || "Vincenzo couldn't answer just now.");
+        if (!res.ok) {
+          throw new Error(
+            data.error ||
+              (res.status === 502 || res.status === 503 || res.status === 504
+                ? "Vincenzo took too long to answer. Please send that again."
+                : "Vincenzo couldn't answer just now. Please send that again."),
+          );
+        }
         if (data.chatId) pickChat(data.chatId);
         const reply = data.reply || "Done ✅";
         const cards = data.proposals ?? [];

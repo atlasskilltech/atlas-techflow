@@ -42,7 +42,7 @@ export class AiError extends Error {
   }
 }
 
-export async function chat(messages: ChatMessage[], tools: ToolDef[]): Promise<ChatMessage> {
+export async function chat(messages: ChatMessage[], tools: ToolDef[], timeoutMs = 30_000): Promise<ChatMessage> {
   const res = await fetch(`${API}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
@@ -56,7 +56,12 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[]): Promise<C
       ...(/^gpt-/i.test(aiModel()) ? { parallel_tool_calls: false } : {}),
       temperature: 0.2,
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(Math.max(5_000, timeoutMs)),
+  }).catch((err: unknown) => {
+    // a slow or unreachable AI service must not end in a bare 500 / proxy timeout
+    const slow = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    console.error("[agent:openai:chat]", err);
+    throw new AiError(slow ? "The AI service is slow right now. Please send that again." : "The AI service could not be reached. Try again.", 504);
   });
   await failIfBad(res, "chat");
   const data = (await res.json()) as { choices?: { message?: ChatMessage }[] };

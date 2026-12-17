@@ -16,6 +16,8 @@ import { cleanImages, type AgentMessage } from "@/lib/agent/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// the agent's own turn budget is 45 s (lib/agent/agent.ts)
+export const maxDuration = 60;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 

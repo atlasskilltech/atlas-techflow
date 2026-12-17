@@ -20,6 +20,11 @@ describe("fuzzyPick: forgiving choice matching", () => {
     expect(fuzzyPick("parth", people)).toEqual({ match: "Parth Sanghvi" });
   });
 
+  it("takes the start of a long name", () => {
+    expect(fuzzyPick("marketing", ["Marketing & Communication", "Admissions"])).toEqual({ match: "Marketing & Communication" });
+    expect(fuzzyPick("karan", ["Karan Kharat", "Parth Sanghvi"])).toEqual({ match: "Karan Kharat" });
+  });
+
   it("asks when it could be several, and says none for nonsense", () => {
     expect(fuzzyPick("swati", people)).toEqual({ candidates: ["Swati Khanna", "Swati Sharma"] });
     expect(fuzzyPick("zzqx", depts)).toEqual({ none: true });
