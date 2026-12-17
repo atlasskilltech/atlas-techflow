@@ -67,7 +67,7 @@ async function ask(me: User, calls: { name: string; args: unknown }[], pendingCa
 describe("Vincenzo: the conversation loop", () => {
   it("prepares a ticket card for an Admin without saving it", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
-    const out = await ask(admin, [{ name: "propose_add_entry", args: { workspace: "internal", values: ticket } }]);
+    const out = await ask(admin, [{ name: "create_ticket", args: { workspace: "internal", values: ticket } }]);
     expect(out.reply).toBe("Please press Confirm.");
     expect(out.proposals).toHaveLength(1);
     expect(out.proposals[0]).toMatchObject({ kind: "add", workspace: "internal", logLabel: "Work Item Log" });
@@ -77,7 +77,7 @@ describe("Vincenzo: the conversation loop", () => {
   it("puts a Standard User on their own ticket, and won't let them change someone else's", async () => {
     const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
     const out = await ask(member, [
-      { name: "propose_add_entry", args: { values: ticket } },
+      { name: "create_ticket", args: { values: ticket } },
       { name: "propose_update_entry", args: { id: "w1", values: { status: "Done" } } },
       { name: "propose_delete_entry", args: { id: "w1" } },
     ]);
@@ -85,9 +85,9 @@ describe("Vincenzo: the conversation loop", () => {
     expect(out.proposals[0].fields).toContainEqual({ label: "Assigned to", value: "Faizan Shaikh; Rizwan Hashmi" });
   });
 
-  it("does not prepare anything while a required field is missing", async () => {
+  it("does not create anything while one of the three asked fields is missing", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
-    const out = await ask(admin, [{ name: "propose_add_entry", args: { values: { workItem: "x" } } }]);
+    const out = await ask(admin, [{ name: "create_ticket", args: { values: { workItem: "x" } } }]);
     expect(out.proposals).toHaveLength(0);
   });
 
@@ -95,8 +95,8 @@ describe("Vincenzo: the conversation loop", () => {
     const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
     const out = await ask(member, [
       {
-        name: "propose_add_entry",
-        args: { workspace: "it", values: { workItem: "Lead filter broken", department: "admision", requestedBy: "riya", workType: "bug fx", status: "Done", dateCreated: "2020-01-01" } },
+        name: "create_ticket",
+        args: { workspace: "it", values: { workItem: "Lead filter broken", platform: "crm", department: "admision", requestedBy: "riya", workType: "bug fx", status: "Done", dateCreated: "2020-01-01" } },
       },
     ]);
     expect(out.proposals).toHaveLength(1);
@@ -108,7 +108,7 @@ describe("Vincenzo: the conversation loop", () => {
       "Requested by": "Riya Shah",
       "Work type": "Bug fix",
       "Assigned to": "Faizan Shaikh",
-      Platform: "Other",
+      Platform: "CRM",
       Status: "To do",
     });
     expect(f["Date created"]).not.toBe("2020-01-01");
@@ -116,30 +116,81 @@ describe("Vincenzo: the conversation loop", () => {
 
   it("finds the department from the requester", async () => {
     const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
-    const out = await ask(member, [{ name: "propose_add_entry", args: { values: { workItem: "x", requestedBy: "Riya", workType: "Bug fix", platform: "CRM" } } }]);
+    const out = await ask(member, [{ name: "create_ticket", args: { values: { workItem: "x", requestedBy: "Riya", workType: "Bug fix", platform: "CRM" } } }]);
     expect(out.proposals[0].fields).toContainEqual({ label: "Requesting department", value: "Admissions" });
   });
 
   it("makes one card per reply, however often the model asks", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
-    const call = { name: "propose_add_entry", args: { values: ticket } };
+    const call = { name: "create_ticket", args: { values: ticket } };
     const out = await ask(admin, [call, call, call]);
     expect(out.proposals).toHaveLength(1);
   });
 
   it("doesn't repeat a card that is already waiting for Confirm", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
-    const first = await ask(admin, [{ name: "propose_add_entry", args: { values: ticket } }]);
-    const again = await ask(admin, [{ name: "propose_add_entry", args: { values: ticket } }], first.proposals);
+    const first = await ask(admin, [{ name: "create_ticket", args: { values: ticket } }]);
+    const again = await ask(admin, [{ name: "create_ticket", args: { values: ticket } }], first.proposals);
     expect(again.proposals).toHaveLength(0);
   });
 
-  it("puts only a real platform on the card, else Other", async () => {
+  it("matches the platform the person typed", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
-    const out = await ask(admin, [{ name: "propose_add_entry", args: { values: { ...ticket, platform: "Software Development" } } }]);
-    expect(out.proposals[0].fields).toContainEqual({ label: "Platform", value: "Other" });
-    const crm = await ask(admin, [{ name: "propose_add_entry", args: { values: { ...ticket, platform: "crm" } } }]);
+    const crm = await ask(admin, [{ name: "create_ticket", args: { values: { ...ticket, platform: "crm" } } }]);
     expect(crm.proposals[0].fields).toContainEqual({ label: "Platform", value: "CRM" });
+  });
+
+  it("saves the ticket straight away with only Platform, Department and Requested by, defaults for the rest", async () => {
+    const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+    process.env.AI_API_KEY = "k";
+    stubOpenAi([{ name: "create_ticket", args: { values: { platform: "CRM", department: "Admissions", requestedBy: "Riya", workType: "UI fix" } } }]);
+    const saved: unknown[] = [];
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({
+      me: member,
+      current: "internal",
+      history: [{ role: "user", content: "x" }],
+      portalTickets: async () => ({}),
+      save: async (a) => {
+        saved.push(a);
+        return { ok: true, id: "w9", workspace: "internal", logKey: "workItems", logLabel: "Work Item Log" };
+      },
+    });
+    expect(saved).toHaveLength(1);
+    expect(out.proposals[0]).toMatchObject({ state: "done", logKey: "workItems" });
+    const values = (saved[0] as { values: Record<string, unknown> }).values;
+    expect(values).toMatchObject({
+      platform: "CRM",
+      department: "Admissions",
+      requestedBy: "Riya Shah",
+      assignedTo: "Faizan Shaikh",
+      status: "To do",
+      workType: "Bug fix",
+      workItem: "CRM request from Riya Shah",
+    });
+  });
+
+  it("asks only for a missing Platform / Department / Requested by", async () => {
+    const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+    process.env.AI_API_KEY = "k";
+    const bodies: { messages: { content: string }[] }[] = [];
+    let i = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        const message =
+          i++ === 0
+            ? { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "create_ticket", arguments: JSON.stringify({ values: { department: "Admissions", requestedBy: "Riya Shah" } }) } }] }
+            : { role: "assistant", content: "Which platform?" };
+        return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
+      }),
+    );
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({ me: admin, current: "internal", history: [{ role: "user", content: "x" }], portalTickets: async () => ({}), save: async () => ({ ok: false, error: "no", status: 500 }) });
+    expect(out.proposals).toHaveLength(0);
+    const result = JSON.parse(bodies[1].messages[bodies[1].messages.length - 1].content);
+    expect(result.askAgain).toBe("Platform");
   });
 
   it("matches a typed answer to the real department / person, spelling forgiven", async () => {
@@ -184,7 +235,7 @@ describe("Vincenzo: the conversation loop", () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
     const out = await ask(admin, [
       { name: "ask_question", args: { options: ["Yes", "No"] } },
-      { name: "propose_add_entry", args: { workspace: "internal", values: ticket } },
+      { name: "create_ticket", args: { workspace: "internal", values: ticket } },
     ]);
     expect(out.proposals).toHaveLength(1);
     expect(out.options).toBeUndefined();

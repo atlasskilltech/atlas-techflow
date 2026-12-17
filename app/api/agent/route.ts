@@ -12,6 +12,7 @@ import { AiError } from "@/lib/agent/openai";
 import { GET as ticketsGET } from "@/app/api/tickets/route";
 import type { PortalTicket } from "@/lib/tickets/visibility";
 import { appendMessage, createChat, loadMessages, ownsChat } from "@/lib/agent/chats";
+import { executeAction } from "@/lib/agent/execute";
 import { cleanImages, type AgentMessage } from "@/lib/agent/types";
 
 export const runtime = "nodejs";
@@ -79,6 +80,8 @@ export async function POST(req: NextRequest) {
       portalTickets,
       voice: via === "voice",
       pendingCards: history.flatMap((m) => m.cards ?? []).filter((c) => !c.state),
+      // a new ticket is saved straight away, through the same route (and role rules) as the forms
+      save: (a) => executeAction(req, me, a),
     });
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, via };
     await appendMessage(chatId, reply);

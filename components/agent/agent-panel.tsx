@@ -201,6 +201,8 @@ export function AgentPanel({ workspace }: { workspace: string }) {
         const reply = data.reply || "Done ✅";
         const cards = data.proposals ?? [];
         const options = (data.options ?? []).filter((o) => typeof o === "string" && o.trim());
+        // a ticket Vincenzo created straight away: show it in the open log
+        if (cards.some((c) => c.state === "done" && c.workspace === workspace)) void store.reload();
         setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via, ...(options.length ? { options } : {}) }]);
         return { reply, cards };
       } catch (err) {
@@ -211,7 +213,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
         setBusy(false);
       }
     },
-    [pickChat, workspace],
+    [pickChat, store, workspace],
   );
 
   const send = (content: string) => {

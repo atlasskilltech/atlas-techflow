@@ -130,11 +130,15 @@ its status moves on (In progress, Done …).
 ### Vincenzo raising a ticket
 
 Vincenzo always raises it in the team type the person is on, in that type's ticket /
-work-item log. It asks only **Requesting department → Requested by → Work type**, one at a
-time with tap-to-answer buttons, and fills the rest: title, platform and remarks from what
-was described, today's date, status **To do**, **Assigned to** = the person themself.
-Spelling mistakes, initials and first names are matched to the real choices
-(`lib/agent/fuzzy.ts`); when several fit, it asks which one. The Add form also starts with
+work-item log, and **creates it straight away** (no Confirm): "Ticket has been created
+successfully — you can now edit it as per your requirement." It asks only
+**Platform → Requesting department → Requested by**, one at a time with tap-to-answer
+buttons, and fills the rest: title and remarks from what was described (or
+"<Platform> request from <requester>"), work type when obvious (else a default), today's
+date, status **To do**, **Assigned to** = the person themself. Spelling mistakes, initials
+and first names are matched to the real choices (`lib/agent/fuzzy.ts`); when several fit,
+it asks which one. Since the ticket starts as To do, no e-mail goes out until its status
+moves on. Updates and deletes still need Confirm. The Add form also starts with
 **Assigned to** = the person adding the entry.
 
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).

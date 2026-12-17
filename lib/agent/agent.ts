@@ -21,12 +21,13 @@ import { getHrDirectory } from "@/lib/hr/directory";
 import { splitMulti } from "@/lib/log/multi";
 import { employeeAssignees } from "@/lib/log/owners";
 import { ownerFieldOf } from "@/lib/repo/ops";
-import type { LogDef, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
+import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
 import { AGENT_NAME } from "./persona";
 import { chat, type ChatMessage, type ContentPart, type ToolDef } from "./openai";
 import type { AgentCard } from "./types";
 import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from "./record";
 import { signAction, type AgentAction } from "./action-token";
+import type { SaveResult } from "./execute";
 import { fuzzyPick, fuzzyRank } from "./fuzzy";
 
 const MAX_STEPS = 8;
@@ -52,6 +53,8 @@ interface Ctx {
   pending: string[];
   /** Tap-to-answer choices for the one question this reply asks (ask_question). */
   options?: string[];
+  /** Saves a new entry straight away (the request's own session). */
+  save?: (a: AgentAction) => Promise<SaveResult>;
   /** HR directory, read once per question. */
   hr?: Awaited<ReturnType<typeof getHrDirectory>> | null;
 }
@@ -145,6 +148,60 @@ function cardFields(log: LogDef, values: Record<string, LogValue>) {
   return log.fields
     .filter((f) => Object.hasOwn(values, f.key))
     .map((f) => ({ label: f.label, value: show(values[f.key]) }));
+}
+
+/** The only fields Vincenzo asks the person for a new ticket: Platform, Requesting department, Requested by. */
+export function askedFields(log: LogDef): Set<string> {
+  const keys = new Set<string>();
+  for (const f of log.fields) {
+    if (f.hrSource === "departments" || f.hrSource === "people" || f.key === "platform") keys.add(f.key);
+  }
+  return keys;
+}
+
+const pick = (offered: string[], ...wants: RegExp[]) => {
+  for (const w of wants) {
+    const hit = offered.find((o) => w.test(o));
+    if (hit) return hit;
+  }
+  return null;
+};
+
+/** A sensible value for a field the person wasn't asked about. Null: leave it empty. */
+export function defaultFor(
+  f: LogField,
+  log: LogDef,
+  offered: string[],
+  known: Record<string, unknown>,
+  me: string,
+): LogValue | string | null {
+  const today = istClock();
+  const pad = (x: number) => String(x).padStart(2, "0");
+  const ymd = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  switch (f.type) {
+    case "date":
+      return ymd;
+    case "datetime":
+      return `${ymd}T${pad(today.getHours())}:${pad(today.getMinutes())}`;
+    case "yesno":
+      return "No";
+    case "number":
+    case "rating":
+      return f.required || f.requiredOnAdd ? (f.min ?? 0) : null;
+    case "select": {
+      if (!offered.length) return f.allowOther ? "Other" : null;
+      if (/type/i.test(`${f.key} ${f.label}`)) return pick(offered, /^support$/i, /enhancement/i, /other/i) ?? offered[0];
+      if (/priority|severity/i.test(`${f.key} ${f.label}`)) return pick(offered, /medium|normal|p3/i) ?? offered[Math.floor(offered.length / 2)];
+      return pick(offered, /^other$/i) ?? (f.allowOther ? "Other" : offered[0]);
+    }
+    default: {
+      // text: the title, from what is known
+      const val = (k: string) => splitMulti(String(known[k] ?? "")).join(", ");
+      const platform = val("platform");
+      const by = val("requestedBy") || val("requester") || me;
+      return `${platform || log.singular[0].toUpperCase() + log.singular.slice(1)} request from ${by}`.slice(0, 200);
+    }
+  }
 }
 
 /** What a card shows, as one string: two cards with the same one are the same change. */
@@ -387,39 +444,40 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
     },
   },
 
-  propose_add_entry: {
+  create_ticket: {
     def: fn(
-      "propose_add_entry",
-      "Prepare a NEW entry (raise a ticket / work item) in the team type the person is on. It is NOT saved: the person gets a card and must press Confirm. Date, status (To do) and Assigned to (the person) are filled in by the app; pass the title, what you inferred (e.g. platform) and the answers you asked for. Spelling mistakes are matched to the real choices; an error naming several choices means: ask which one.",
+      "create_ticket",
+      "CREATE a new ticket / work item in the team type the person is on, saved straight away (no Confirm). Only Platform, Requesting department and Requested by must come from the person; pass what they typed (spelling is forgiven) plus a short title and remarks from what they described. Everything else (date, status To do, Assigned to = them, work type …) is filled in by the app. If the result lists a field to ask, ask only that.",
       {
-        log_key: str("Log key. Defaults to the ticket / work-item log."),
-        values: { type: "object", description: "Field key → value. Several values: an array.", additionalProperties: true },
+        values: { type: "object", description: "Field key → value: platform, department, requestedBy, workItem (title), remarks, and workType if it is obvious. Several values: an array.", additionalProperties: true },
       },
       ["values"],
     ),
     run: async (ctx, a) => {
-      // always the team type of the page the person is on
+      // always the team type of the page the person is on, in its ticket / work-item log
       const cfg = pickWorkspace(ctx, ctx.current);
       if (typeof cfg === "string") return { error: cfg };
-      const log = pickLog(cfg, a.log_key);
+      const log = pickLog(cfg, undefined);
       if (typeof log === "string") return { error: log };
+      if (ctx.proposals.some((p) => p.kind === "add")) {
+        return { error: "A ticket was already created in this reply. Don't create another; just tell the person it is done." };
+      }
       const manager = can(ctx.me.role, "editLogs");
       const raw = { ...((a.values ?? {}) as Record<string, unknown>) };
-      const drop = (key: string) => {
-        const f = log.fields.find((x) => x.key === key);
-        delete raw[key];
-        if (f) delete raw[f.label];
-      };
-      // the app sets these: today's date / time and the starting status
-      drop(log.dateKey);
-      if (log.statusFlow) drop(log.statusFlow.field);
+      for (const f of log.fields) {
+        if (Object.hasOwn(raw, f.label) && !Object.hasOwn(raw, f.key)) raw[f.key] = raw[f.label];
+        delete raw[f.label];
+      }
+      // the app sets these: today's date / time and the starting status (To do)
+      delete raw[log.dateKey];
+      if (log.statusFlow) delete raw[log.statusFlow.field];
 
       // department first (spelling forgiven), so "Requested by" is looked for in the right one
       const deptField = log.fields.find((f) => f.hrSource === "departments");
       const peopleField = log.fields.find((f) => f.hrSource === "people");
       let depts: string[] = [];
       if (deptField) {
-        const typed = splitMulti(String(raw[deptField.key] ?? raw[deptField.label] ?? ""));
+        const typed = splitMulti(String(raw[deptField.key] ?? ""));
         const all = (await hrDir(ctx))?.departments ?? [];
         const unsure: string[] = [];
         for (const t of typed) {
@@ -428,17 +486,17 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
           else if ("candidates" in f) unsure.push(`"${t}" could be: ${f.candidates.join(" / ")}`);
           else depts.push(t);
         }
-        if (unsure.length) return { error: "Ask which department", fields: { [deptField.label]: unsure.join("; ") } };
+        if (unsure.length) return { askAgain: deptField.label, why: unsure.join("; "), note: "Ask which one with ask_question." };
         depts = [...new Set(depts)];
-        delete raw[deptField.label];
         if (depts.length) raw[deptField.key] = depts;
+        else delete raw[deptField.key];
         // only the requester is known: their department follows from HRMS
-        const who = peopleField ? splitMulti(String(raw[peopleField.key] ?? raw[peopleField.label] ?? "")) : [];
+        const who = peopleField ? splitMulti(String(raw[peopleField.key] ?? "")) : [];
         if (!depts.length && who.length) {
           const dir = await hrDir(ctx);
+          const everyone = Object.entries(dir?.people ?? {}).flatMap(([d, ps]) => ps.map((p) => ({ d, name: p.name })));
           const found = new Set<string>();
           for (const name of who) {
-            const everyone = Object.entries(dir?.people ?? {}).flatMap(([d, ps]) => ps.map((p) => ({ d, name: p.name })));
             const f = fuzzyPick(name, [...new Set(everyone.map((p) => p.name))]);
             if ("match" in f) for (const p of everyone) if (p.name === f.match) found.add(p.d);
           }
@@ -454,33 +512,50 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const owner = ownerFieldOf(cfg, log.key);
       const ownerDef = owner ? log.fields.find((f) => f.key === owner) : undefined;
       const mine = await myRosterName(ctx, cfg);
-      if (ownerDef && mine && raw[ownerDef.key] == null && raw[ownerDef.label] == null) raw[ownerDef.key] = mine;
+      if (ownerDef && mine && raw[ownerDef.key] == null) raw[ownerDef.key] = mine;
+      if (!manager && !mine) return { error: "This person is not on the team roster yet, so they can't add entries. An admin has to add them." };
 
-      // a required dropdown the agent fills itself (e.g. Platform): only its real choices
-      // (spelling forgiven); a guess that is none of them, or nothing at all, is "Other"
+      // only these come from the person; everything else gets a default when it is missing or not valid
+      const asked = askedFields(log);
+      // a dropdown nobody was asked about keeps only real choices (no new "Other" values invented)
       for (const f of log.fields) {
-        if (!f.required || f.type !== "select" || !f.allowOther || f.hrSource || f.key === owner || f.key === "workType") continue;
-        const typed = splitMulti(String(raw[f.key] ?? raw[f.label] ?? ""));
-        delete raw[f.label];
+        if (asked.has(f.key) || f.key === owner || f.type !== "select" || raw[f.key] == null) continue;
         const offered = choicesFor(f, choices) ?? [];
-        const picked = typed.map((t) => {
-          const m = offered.length ? fuzzyPick(t, offered) : ({ none: true } as const);
-          return "match" in m ? m.match : "Other";
-        });
-        raw[f.key] = picked.length ? [...new Set(picked)] : "Other";
+        if (!offered.length) continue;
+        const real = splitMulti(String(Array.isArray(raw[f.key]) ? (raw[f.key] as unknown[]).join("; ") : raw[f.key]))
+          .map((t) => fuzzyPick(t, offered))
+          .flatMap((m) => ("match" in m ? [m.match] : []));
+        if (real.length) raw[f.key] = [...new Set(real)];
+        else delete raw[f.key];
       }
-
-      const n = normalizeValues(log, raw, choices, { isNew: true });
-      if (!manager) {
-        if (!mine) return { error: "This person is not on the team roster yet, so they can't add entries. An admin has to add them." };
-        if (owner && ownerDef) {
-          n.values[owner] = employeeAssignees(n.values[owner], mine, (await listRoster(cfg.id)).map((m) => m.name), !!ownerDef.multiple);
-          delete n.errors[ownerDef.label];
+      let n = normalizeValues(log, raw, choices, { isNew: true });
+      const fixed = { ...raw };
+      let changed = false;
+      for (const f of log.fields) {
+        if (f.auto || asked.has(f.key)) continue;
+        const required = !!(f.required || f.requiredOnAdd);
+        const bad = !!n.errors[f.label];
+        const missing = n.values[f.key] === null || n.values[f.key] === undefined;
+        if (bad || (required && missing)) {
+          const d = defaultFor(f, log, choicesFor(f, choices) ?? [], { ...raw, ...n.values }, ctx.me.name);
+          if (d === null) delete fixed[f.key];
+          else fixed[f.key] = d;
+          changed = true;
         }
       }
-      if (Object.keys(n.errors).length) return { error: "Fix these before proposing", fields: n.errors };
+      if (changed) n = normalizeValues(log, fixed, choices, { isNew: true });
+      if (!manager && owner && ownerDef && mine) {
+        n.values[owner] = employeeAssignees(n.values[owner], mine, (await listRoster(cfg.id)).map((m) => m.name), !!ownerDef.multiple);
+        delete n.errors[ownerDef.label];
+      }
+      const askNext = log.fields.find((f) => asked.has(f.key) && n.errors[f.label]);
+      if (askNext) {
+        return { askAgain: askNext.label, why: n.errors[askNext.label], note: "Ask only this, in one line, with ask_question buttons." };
+      }
+      if (Object.keys(n.errors).length) return { error: "Could not create it", fields: n.errors };
+
       const action: AgentAction = { kind: "add", workspace: cfg.id, logKey: log.key, values: n.values };
-      return pushCard(ctx, {
+      const card: Proposal = {
         token: signAction(ctx.me.id, action),
         kind: "add",
         title: `New ${log.singular}: ${titleOf(log, n.values)}`,
@@ -488,7 +563,16 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
         workspaceName: cfg.name,
         logLabel: log.label,
         fields: cardFields(log, n.values),
-      });
+      };
+      if (!ctx.save) return pushCard(ctx, card);
+      const saved = await ctx.save(action);
+      if (!saved.ok) return { error: saved.error };
+      ctx.proposals.push({ ...card, state: "done", logKey: saved.logKey });
+      return {
+        ok: true,
+        created: true,
+        note: "Saved. Reply in one line: the ticket has been created successfully ✅ and they can now edit it as per their requirement (Open log on the card). Don't list the details.",
+      };
     },
   },
 
@@ -613,15 +697,14 @@ function systemPrompt(ctx: Ctx, voice: boolean): string {
     "- Ask ONE question per reply, never several. One short line. Ask only for what is required and still unknown, most important first.",
     "- When the question has a set of answers (a dropdown, yes/no, a few people), call ask_question with them so the person can just tap. Don't list those options in your text.",
     `Raising a ticket / work item (always in the team type they are on now: ${ctx.workspaces.find((w) => w.id === ctx.current)?.name ?? ctx.current ?? "their team"}, its ticket / work-item log — never another team type):`,
-    "- ONLY these three are asked, one per reply, in this order, and only if still unknown: Requesting department → Requested by → Work type. Ask nothing else.",
-    "- After EVERY answer to one of the three, call match_answer with exactly what they typed (for Requested by, also the department). match → take it and go straight to the next question (never ask the same thing again). askWhich / closest → call ask_question with those names and ask \"Which one?\" in one line. A requester found in another department: use the department match_answer gives.",
-    "- When asking Work type, call ask_question with the work types (from get_form). When asking Requested by, don't list the whole department; just ask for the name.",
-    "- Everything else you set yourself, never ask: the title (Work item) from what they described, Platform and Remarks from their words and pictures (pick the closest real choice), date, status and Assigned to are filled in by the app (status always To do; Assigned to = the person themself unless they named someone). If they haven't said what the problem is at all, ask that first.",
-    "- Spelling mistakes, short forms and first names are fine (\"humn resorce\", \"HR\", \"swati\"): pass what they typed and the app matches it to the real choice. If the result says it could be several, ask which one with buttons.",
-    "- If they named the requester but not the department, the app finds the department from HRMS: just call propose_add_entry.",
-    "- When the three are known, call propose_add_entry straight away. The card already shows every detail, so DON'T repeat the details in your text: reply with one line such as \"Check the card and press Confirm 🎫\". NEVER say it is created or saved — only Confirm saves it.",
-    "- Never ask about optional fields.",
-    "- Updates and deletes work the same way: find the entry with search_entries (ask which one only if several match), then propose_update_entry / propose_delete_entry with the same one-line reply.",
+    "- ONLY these three are asked, one per reply, in this order, and only if still unknown: Platform → Requesting department → Requested by. Never ask anything else — not the title, not the work type, not the problem, not a confirmation.",
+    "- After EVERY answer, call match_answer with exactly what they typed (field platform / department / requested_by; for requested_by also the department). match → take it and go straight to the next question (never ask the same thing again). askWhich / closest → call ask_question with those and ask \"Which one?\" in one line. A requester found in another department: use the department match_answer gives.",
+    "- When asking Platform, call ask_question with the platforms from get_form (best guess from what they said first). When asking Requested by, don't list the whole department; just ask for the name.",
+    "- Spelling mistakes, short forms and first names are fine (\"humn resorce\", \"HR\", \"karan\").",
+    "- Everything else is filled in for them, never asked: title (Work item) and Remarks from whatever they described (even a few words like \"ui fix\"; nothing → the app makes one), Work type if it is obvious (else the app picks one), date, status To do, Assigned to = the person themself. They can edit it all later.",
+    "- As soon as the three are known (or the person named the requester and the app can find the department), call create_ticket. It is SAVED straight away — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them).",
+    "- If create_ticket answers askAgain, ask only that one field (with ask_question).",
+    "- Updates and deletes (they DO need Confirm): find the entry with search_entries (ask which one only if several match), then propose_update_entry / propose_delete_entry, and say in one line: check the card and press Confirm.",
     "- Answers to questions (counts, lists, status): give the answer directly and briefly — a number or a short list — no preamble.",
     "- Answer only from the tools. Never invent entries, numbers, names or choices.",
     "- If a tool returns an error, say in one plain line what is wrong and ask for the one thing needed.",
@@ -648,6 +731,8 @@ export async function runAgent(input: {
   voice?: boolean;
   /** Cards in this chat still waiting for Confirm. */
   pendingCards?: Pick<Proposal, "kind" | "title" | "fields">[];
+  /** Saves a new ticket straight away. Without it a new ticket is a Confirm card. */
+  save?: (a: AgentAction) => Promise<SaveResult>;
 }): Promise<AgentReply> {
   const ctx: Ctx = {
     me: input.me,
@@ -655,6 +740,7 @@ export async function runAgent(input: {
     workspaces: await workspacesFor(input.me),
     proposals: [],
     pending: (input.pendingCards ?? []).map(cardKey),
+    save: input.save,
   };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
   const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));
