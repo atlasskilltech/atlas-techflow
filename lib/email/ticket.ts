@@ -4,6 +4,7 @@
  * ticket is raised and when its status changes. Tech gets a BCC copy.
  * renderTicketEmail is pure (unit tested); sending is in ticket-send.ts.
  */
+import { timeForDate } from "@/lib/log/created";
 import type { LogRecord, LogValue } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
@@ -92,7 +93,7 @@ export function ticketRows(record: LogRecord, now: Date): [string, string][] {
     ["Department", list(record.department)],
     ["Platform", list(record.platform)],
     ["Work type", list(record.workType)],
-    ["Raised on", fmtDay(record.dateCreated) || fmtTime(now, true)],
+    ["Raised on", (() => { const t = timeForDate(record.dateCreated, record.createdTime); return t ? fmtTime(t) : fmtDay(record.dateCreated); })() || fmtTime(now, true)],
     ["Committed date", fmtDay(record.committedDate)],
     ["Started at", fmtTime(record.startedAt)],
     ["Resolved at", fmtTime(record.doneAt)],

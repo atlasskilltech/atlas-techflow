@@ -61,6 +61,6 @@ describe("resolved / completed are one date", () => {
     const out = stampStatus(log.statusFlow!, undefined, { status: "Done", doneAt: "2026-12-10T18:30" }, new Date("2026-12-14T10:00:00"));
     expect(out.completedDate).toBe("2026-12-10");
     const auto = log.fields.filter((f) => f.auto).map((f) => f.key);
-    expect(auto).toEqual(["startedAt", "doneAt", "completedDate"]);
+    expect(auto).toEqual(["startedAt", "doneAt", "createdTime", "completedDate"]);
   });
 });

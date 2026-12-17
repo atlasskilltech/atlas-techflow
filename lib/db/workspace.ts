@@ -17,6 +17,7 @@ import type {
   WorkspaceState,
 } from "@/lib/types";
 import { ensureSchema, getPool } from "./mysql";
+import { stampCreatedTime } from "@/lib/log/created";
 
 function parseJson<T>(value: unknown, fallback: T): T {
   if (typeof value !== "string" || value.length === 0) return fallback;
@@ -162,6 +163,8 @@ function recordRow(workspaceId: string, logKey: string, rec: LogRecord): Row {
 
 export async function insertRecords(workspaceId: string, logKey: string, recs: LogRecord[]): Promise<void> {
   if (recs.length === 0) return;
+  const now = new Date();
+  for (const r of recs) stampCreatedTime(logKey, r, now);
   await ensureSchema();
   await getPool().query(
     "INSERT INTO records_techtrack (record_id, workspace_id, log_key, source, data) VALUES ?",

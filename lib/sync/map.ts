@@ -303,6 +303,7 @@ export const SYNC_OWNED_FIELDS = [
   "reopened",
   "remarks",
   "dateCreated",
+  "createdTime",
   "workItem",
   "workType",
   "status",
@@ -399,6 +400,8 @@ export function recordFor(
   const record: LogRecord = {
     ...common,
     dateCreated: istDate(item.createdAt),
+    // when the ticket was raised on the portal, not when TechTrack read it
+    createdTime: istDateTime(item.createdAt),
     workItem: `${item.ref} — ${item.title}`.slice(0, 300),
     workType: WORK_TYPES[typeKey(item)] ?? "Support",
     status: workStatusFor(item.status),

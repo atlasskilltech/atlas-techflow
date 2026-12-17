@@ -193,7 +193,7 @@ const logs: LogDef[] = [
     dateKey: "dateCreated",
     hasSource: true,
     fields: [
-      { key: "dateCreated", label: "Date created", type: "date" },
+      { key: "dateCreated", label: "Date created", type: "date", timeKey: "createdTime" },
       { key: "workItem", label: "Work item (ID & title)", type: "text", required: true },
       { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true, multiple: true },
       {
@@ -241,6 +241,15 @@ const logs: LogDef[] = [
         appOnly: true,
         auto: true,
         help: "Auto-filled on Done.",
+      },
+      {
+        key: "createdTime",
+        label: "Created at",
+        type: "datetime",
+        appOnly: true,
+        auto: true,
+        hideInTable: true,
+        help: "Auto-filled when the work item is added (portal items: when the portal ticket was raised). Shown with Date created.",
       },
       { key: "storyPoints", label: "Story points", type: "number", min: 0 },
       { key: "committedDate", label: "Committed date", type: "date" },

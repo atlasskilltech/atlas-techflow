@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import { backfillTimeFor } from "@/lib/log/created";
 
 function num(value: string | undefined, fallback: number): number {
   const n = Number(value);
@@ -72,6 +73,7 @@ export function ensureSchema(): Promise<void> {
         await p.query(stmt);
       }
       await migrate(p);
+      await backfillCreatedTime(p).catch((err) => console.error("[schema] created-time backfill", err));
     })().catch((err) => {
       // Reset so a later request can retry after a transient DB outage.
       schemaReady = null;
@@ -90,6 +92,33 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "roster_techtrack", column: "sort_order", ddl: "INT NULL AFTER email" },
   { table: "roster_techtrack", column: "team_label", ddl: "VARCHAR(255) NULL AFTER sort_order" },
 ];
+
+/**
+ * Work Items added before "Created at" existed: give each manually added row the time it was
+ * inserted (the same moment the add stamps now), when that falls on its own "Date created".
+ * Idempotent — a row that has a time is not selected again.
+ */
+async function backfillCreatedTime(p: Pool): Promise<void> {
+  const [rows] = await p.query<RowDataPacket[]>(
+    `SELECT record_id, data, UNIX_TIMESTAMP(created_at) AS ts FROM records_techtrack
+      WHERE log_key = 'workItems' AND source <> 'sync' AND (data IS NULL OR data NOT LIKE '%"createdTime"%')`,
+  );
+  let n = 0;
+  for (const r of rows) {
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(String(r.data ?? "{}"));
+    } catch {
+      continue;
+    }
+    const t = backfillTimeFor(data, new Date(Number(r.ts) * 1000));
+    if (!t) continue;
+    data.createdTime = t;
+    await p.query("UPDATE records_techtrack SET data = ? WHERE record_id = ?", [JSON.stringify(data), r.record_id]);
+    n++;
+  }
+  if (n) console.log(`[schema] created-time backfilled on ${n} work item(s)`);
+}
 
 /** Additive column migrations for tables created by an older schema.sql. */
 async function migrate(p: Pool): Promise<void> {

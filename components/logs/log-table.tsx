@@ -13,6 +13,7 @@ import { PortalDetails } from "./portal-links";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
+import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge, SourceBadge } from "@/components/ui/badge";
@@ -61,10 +62,14 @@ function StatusPill({ status, done }: { status: string; done: string[] }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{status}</span>;
 }
 
-function cellText(field: LogDef["fields"][number], v: LogValue | undefined): string {
+function cellText(field: LogDef["fields"][number], v: LogValue | undefined, rec?: LogRecord): string {
   if (v === null || v === undefined || v === "") return "";
   if (field.type === "datetime") return fmtDateTime(v);
-  if (field.type === "date") return fmtDate(v);
+  if (field.type === "date") {
+    // a date shown with its time (Date created → Created at), when the time is on that same day
+    const t = field.timeKey && rec ? timeForDate(v, rec[field.timeKey]) : null;
+    return t ? fmtDateTime(t) : fmtDate(v);
+  }
   return String(v);
 }
 
@@ -74,8 +79,12 @@ function FlagBadge({ v }: { v: LogValue }) {
   return <span className="text-muted">—</span>;
 }
 
-function sortValue(field: LogDef["fields"][number] | undefined, v: LogValue | undefined): number | string {
+function sortValue(field: LogDef["fields"][number] | undefined, v: LogValue | undefined, rec?: LogRecord): number | string {
   if (v === null || v === undefined || v === "") return field?.type === "number" || field?.type === "rating" ? -Infinity : "";
+  if (field?.type === "date" && field.timeKey && rec) {
+    const t = timeForDate(v, rec[field.timeKey]);
+    if (t) return toDate(t)?.getTime() ?? -Infinity;
+  }
   if (field && (field.type === "date" || field.type === "datetime")) return toDate(v)?.getTime() ?? -Infinity;
   if (field && (field.type === "number" || field.type === "rating")) return typeof v === "number" ? v : Number(v);
   return String(v).toLowerCase();
@@ -282,8 +291,8 @@ export function LogTable({ logKey }: { logKey: string }) {
 
   const sortField = log.fields.find((f) => f.key === sortKey);
   const sorted = [...filtered].sort((a, b) => {
-    const av = sortValue(sortField, a[sortKey]);
-    const bv = sortValue(sortField, b[sortKey]);
+    const av = sortValue(sortField, a[sortKey], a);
+    const bv = sortValue(sortField, b[sortKey], b);
     if (av < bv) return sortDir === "asc" ? -1 : 1;
     if (av > bv) return sortDir === "asc" ? 1 : -1;
     return 0;
@@ -531,13 +540,13 @@ export function LogTable({ logKey }: { logKey: string }) {
                         <Fragment key={f.key}>
                           <td
                             className="max-w-[220px] truncate px-3 py-2 text-foreground"
-                            title={f.multiline ? cellText(f, rec[f.key]) : undefined}
+                            title={f.multiline ? cellText(f, rec[f.key], rec) : undefined}
                           >
                             {f.key === log.statusFlow?.field && rec[f.key] ? (
                               <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
                             ) : f.key === titleKey && fileCounts[rec.id] ? (
                               <span className="inline-flex max-w-full items-center gap-1.5">
-                                <span className="truncate">{cellText(f, rec[f.key])}</span>
+                                <span className="truncate">{cellText(f, rec[f.key], rec)}</span>
                                 <button
                                   type="button"
                                   onClick={() => setViewing(rec)}
@@ -550,7 +559,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                                 </button>
                               </span>
                             ) : (
-                              cellText(f, rec[f.key])
+                              cellText(f, rec[f.key], rec)
                             )}
                           </td>
                           {i === 0 && sourceAfterStatus && (
@@ -719,7 +728,7 @@ function LogDetail({
   onEdit?: () => void;
   onDuplicate?: () => void;
 }) {
-  const title = log.fields.map((f) => cellText(f, rec[f.key])).find((t) => t && t.length > 3) ?? log.singular;
+  const title = log.fields.map((f) => cellText(f, rec[f.key], rec)).find((t) => t && t.length > 3) ?? log.singular;
   return (
     <Modal
       open
@@ -760,7 +769,7 @@ function LogDetail({
           </div>
         )}
         {log.fields.map((f) => {
-          const text = cellText(f, rec[f.key]);
+          const text = cellText(f, rec[f.key], rec);
           return (
             <div key={f.key} className={f.multiline ? "sm:col-span-2" : undefined}>
               <dt className="text-xs text-muted">{f.label}</dt>

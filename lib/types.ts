@@ -94,6 +94,8 @@ export interface LogField {
   auto?: boolean;
   /** Kept and exported, but not shown as a column in the log table. */
   hideInTable?: boolean;
+  /** A date field shown with the time held in this key, when that time falls on the same day. */
+  timeKey?: string;
 }
 
 /**
