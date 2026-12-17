@@ -91,6 +91,35 @@ describe("Vincenzo: the conversation loop", () => {
     expect(out.proposals).toHaveLength(0);
   });
 
+  it("fills the rest itself, forgives spelling, and stays in the team type the person is on", async () => {
+    const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+    const out = await ask(member, [
+      {
+        name: "propose_add_entry",
+        args: { workspace: "it", values: { workItem: "Lead filter broken", department: "admision", requestedBy: "riya", workType: "bug fx", status: "Done", dateCreated: "2020-01-01" } },
+      },
+    ]);
+    expect(out.proposals).toHaveLength(1);
+    const card = out.proposals[0];
+    expect(card.workspace).toBe("internal");
+    const f = Object.fromEntries(card.fields.map((x) => [x.label, x.value]));
+    expect(f).toMatchObject({
+      "Requesting department": "Admissions",
+      "Requested by": "Riya Shah",
+      "Work type": "Bug fix",
+      "Assigned to": "Faizan Shaikh",
+      Platform: "Other",
+      Status: "To do",
+    });
+    expect(f["Date created"]).not.toBe("2020-01-01");
+  });
+
+  it("finds the department from the requester", async () => {
+    const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+    const out = await ask(member, [{ name: "propose_add_entry", args: { values: { workItem: "x", requestedBy: "Riya", workType: "Bug fix", platform: "CRM" } } }]);
+    expect(out.proposals[0].fields).toContainEqual({ label: "Requesting department", value: "Admissions" });
+  });
+
   it("offers tap-to-answer options for its one question", async () => {
     const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
     const out = await ask(admin, [{ name: "ask_question", args: { options: ["CRM", " CRM ", "HRMS", "", "Google Admin"] } }]);

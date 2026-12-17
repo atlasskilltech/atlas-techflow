@@ -3,6 +3,8 @@
  * Assigned to → the roster e-mail; Requested by → the official e-mail from
  * HRMS (looked up in the chosen department). Each person gets their own mail;
  * Tech is BCC'd once per event (or gets it directly if nobody has an e-mail).
+ * Nothing is mailed while the ticket is To do (raised, files added or moved
+ * back to To do); the first mail goes when its status moves on.
  * Never throws — a mail failure must not fail the save.
  */
 import type { LogRecord, Member } from "@/lib/types";
@@ -23,6 +25,12 @@ export interface TicketRecipient {
   name: string;
   email: string;
   role: RecipientRole;
+}
+
+/** No ticket mail while a ticket is still To do: it is mailed once someone moves it on. Pure. */
+export function mailsAllowed(record: LogRecord): boolean {
+  const status = String(record.status ?? "").trim().toLowerCase();
+  return status !== "" && status !== "to do" && status !== "todo";
 }
 
 /** Who to mail: the assignees (roster) and the requesters (HRMS), once each. Pure. */
@@ -99,6 +107,7 @@ export async function sendTicketMails(params: {
   try {
     if (!process.env.SENDGRID_API_KEY) return;
     const { record } = params;
+    if (!mailsAllowed(record)) return;
     const recipients = await ticketPeople(record, params.roster);
     const base = (process.env.APP_URL || "").replace(/\/$/, "");
     const link = base ? `${base}/${params.workspace}/logs/${TICKET_LOG_KEY}` : undefined;

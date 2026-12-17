@@ -52,3 +52,21 @@ describe("ticket mail with files", () => {
     expect(JSON.stringify(bodies[1])).toContain("a.png");
   });
 });
+
+describe("no ticket mail while To do", () => {
+  it("sends nothing for a To do ticket, and mails once it moves on", async () => {
+    vi.stubEnv("SENDGRID_API_KEY", "k");
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return new Response("", { status: 202 });
+    });
+    const todo = { ...record, status: "To do" } as LogRecord;
+    await sendTicketMails({ workspace: "internal", event: "raised", record: todo, actor: "F", roster });
+    await sendTicketMails({ workspace: "internal", event: "files", record: todo, actor: "F", roster, files: [file("a.png", 5)] });
+    await sendTicketMails({ workspace: "internal", event: "status", record: todo, previousStatus: "In progress", actor: "F", roster });
+    expect(bodies).toHaveLength(0);
+    await sendTicketMails({ workspace: "internal", event: "status", record: { ...record, status: "In progress" } as LogRecord, previousStatus: "To do", actor: "F", roster });
+    expect(bodies).toHaveLength(1);
+  });
+});

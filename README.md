@@ -123,6 +123,20 @@ notification (not the person who raised it). New ones pop up top-right, one at a
 for 5 seconds, and stay in the sidebar's **Notifications** tab; a click opens the ticket.
 They are stored in `notifications_techtrack`, keyed by e-mail.
 
+Ticket **e-mails** (Work Item Log) are not sent while a ticket is **To do**: not when it is
+raised, not for files added, not when it is moved back to To do. The first mail goes when
+its status moves on (In progress, Done …).
+
+### Vincenzo raising a ticket
+
+Vincenzo always raises it in the team type the person is on, in that type's ticket /
+work-item log. It asks only **Requesting department → Requested by → Work type**, one at a
+time with tap-to-answer buttons, and fills the rest: title, platform and remarks from what
+was described, today's date, status **To do**, **Assigned to** = the person themself.
+Spelling mistakes, initials and first names are matched to the real choices
+(`lib/agent/fuzzy.ts`); when several fit, it asks which one. The Add form also starts with
+**Assigned to** = the person adding the entry.
+
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
 
 > If `AUTH_SECRET` is missing in production, the server refuses to sign or accept

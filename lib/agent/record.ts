@@ -5,8 +5,10 @@
  * is saved; this only checks the shape so the person sees a clean card first.
  *
  *   - only fields of that log are kept; "auto" fields (status times) are the app's
- *   - a dropdown value must be one of its choices (matched case-insensitively);
- *     a field that allows "Other" keeps a new value
+ *   - a dropdown value must be one of its choices, matched forgivingly (case,
+ *     spelling mistakes, short forms: lib/agent/fuzzy.ts); when it could be
+ *     several, the error names them so the person can pick; a field that
+ *     allows "Other" keeps a value that matches nothing
  *   - several values join with "; " like the form
  *   - dates become YYYY-MM-DD, date-times YYYY-MM-DDTHH:mm
  *   - a new entry gets today's date and the starting status, and its status
@@ -15,6 +17,7 @@
 import type { LogDef, LogField, LogRecord, LogValue } from "@/lib/types";
 import { joinMulti, splitMulti } from "@/lib/log/multi";
 import { stampStatus } from "@/lib/log/status";
+import { fuzzyPick } from "./fuzzy";
 
 /** A Date whose LOCAL getters read IST wall-clock time, whatever the server's timezone. */
 export function istClock(now: Date = new Date()): Date {
@@ -100,14 +103,22 @@ export function normalizeValues(
       const picked = field.multiple ? splitMulti(text) : [text.trim()];
       const out: string[] = [];
       const bad: string[] = [];
+      const unsure: string[] = [];
       for (const p of picked) {
         const hit = byLower.get(p.toLowerCase());
-        if (hit) out.push(hit);
+        if (hit) {
+          out.push(hit);
+          continue;
+        }
+        const f = offered.length ? fuzzyPick(p, offered) : ({ none: true } as const);
+        if ("match" in f) out.push(f.match);
+        else if ("candidates" in f) unsure.push(`"${p}" could be: ${f.candidates.join(" / ")}`);
         else if (field.allowOther || offered.length === 0) out.push(p);
         else bad.push(p);
       }
-      if (bad.length) errors[field.label] = `"${bad.join(", ")}" is not one of the choices`;
-      else values[field.key] = field.multiple ? joinMulti(out) : out[0];
+      if (unsure.length) errors[field.label] = `${unsure.join("; ")}. Ask which one.`;
+      else if (bad.length) errors[field.label] = `"${bad.join(", ")}" is not one of the choices`;
+      else values[field.key] = field.multiple ? joinMulti([...new Set(out)]) : out[0];
       continue;
     }
     values[field.key] = text.trim().slice(0, 5000);

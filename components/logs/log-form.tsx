@@ -78,9 +78,9 @@ function initialFormFrom(
     const dateField = log.fields.find((f) => f.key === log.dateKey);
     if (dateField?.type === "date" && !out[dateField.key]) out[dateField.key] = toDateInput(new Date());
     if (log.statusFlow && !out[log.statusFlow.field]) out[log.statusFlow.field] = log.statusFlow.initial;
-    // "Released by" etc. start with the person adding the entry, when they're on the team
+    // "Released by", "Assigned to" etc. start with the person adding the entry, when they're on the team
     for (const f of log.fields) {
-      if (f.defaultToMe && !out[f.key] && me && roster.some((m) => m.name === me)) out[f.key] = me;
+      if ((f.defaultToMe || f.key === ownerKey) && !out[f.key] && me && roster.some((m) => m.name === me)) out[f.key] = me;
     }
   }
   return out;
