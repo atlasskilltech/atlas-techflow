@@ -248,3 +248,58 @@ describe("Vincenzo: the conversation loop", () => {
     ).rejects.toThrow(/AI_API_KEY/);
   });
 });
+
+describe("Vincenzo: never asks an answered question again", () => {
+  const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+
+  it("keeps each matched answer with the reply", async () => {
+    process.env.AI_API_KEY = "k";
+    stubOpenAi([
+      { name: "match_answer", args: { field: "department", text: "admision" } },
+      { name: "match_answer", args: { field: "platform", text: "crm" } },
+    ]);
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({ me: member, current: "internal", history: [{ role: "user", content: "admision" }], portalTickets: async () => ({}) });
+    expect(out.facts).toMatchObject({ "Requesting department": "Admissions", Platform: "CRM" });
+  });
+
+  it("tells the model what was already answered earlier in the chat", async () => {
+    process.env.AI_API_KEY = "k";
+    const bodies: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init: { body: string }) => {
+        bodies.push(init.body);
+        return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Who requested it?" } }] }), { status: 200 });
+      }),
+    );
+    const { runAgent } = await import("./agent");
+    await runAgent({
+      me: member,
+      current: "internal",
+      history: [{ role: "user", content: "riya" }],
+      portalTickets: async () => ({}),
+      known: { Platform: "CRM", "Requesting department": "Admissions" },
+    });
+    expect(bodies[0]).toContain("ALREADY ANSWERED");
+    expect(bodies[0]).toContain("Platform = CRM; Requesting department = Admissions");
+  });
+
+  it("forgets the answers once that ticket is created", async () => {
+    const { knownAnswers } = await import("./chats");
+    const card = { token: "t", kind: "add" as const, title: "New", workspace: "internal", workspaceName: "", logLabel: "", fields: [], state: "done" as const };
+    expect(
+      knownAnswers([
+        { role: "assistant", content: "Which department?", facts: { Platform: "CRM" } },
+        { role: "assistant", content: "Who?", facts: { "Requesting department": "Admissions" } },
+      ]),
+    ).toEqual({ Platform: "CRM", "Requesting department": "Admissions" });
+    expect(
+      knownAnswers([
+        { role: "assistant", content: "Which department?", facts: { Platform: "CRM" } },
+        { role: "assistant", content: "✅ created", cards: [card] },
+        { role: "assistant", content: "Platform?", facts: { Platform: "HRMS" } },
+      ]),
+    ).toEqual({ Platform: "HRMS" });
+  });
+});

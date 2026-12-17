@@ -21,6 +21,8 @@ export interface AgentMessage {
   /** Pictures attached to the message (data URLs). */
   images?: string[];
   cards?: AgentCard[];
+  /** Answers Vincenzo matched in this turn (field label → value), so later turns never ask them again. */
+  facts?: Record<string, string>;
   /** Tap-to-answer choices for the question this message asks (latest message only). */
   options?: string[];
   via?: "text" | "voice";

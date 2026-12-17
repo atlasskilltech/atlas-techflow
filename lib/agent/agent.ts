@@ -42,6 +42,8 @@ export interface AgentReply {
   proposals: Proposal[];
   /** Quick replies the person can tap instead of typing (the reply asks one question). */
   options?: string[];
+  /** Answers matched this turn (field label → value), kept with the reply so later turns don't ask again. */
+  facts?: Record<string, string>;
 }
 
 interface Ctx {
@@ -53,6 +55,8 @@ interface Ctx {
   pending: string[];
   /** Tap-to-answer choices for the one question this reply asks (ask_question). */
   options?: string[];
+  /** Answers matched in this turn (field label → value). */
+  facts: Record<string, string>;
   /** Saves a new entry straight away (the request's own session). */
   save?: (a: AgentAction) => Promise<SaveResult>;
   /** HR directory, read once per question. */
@@ -382,9 +386,18 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const want = String(a.field ?? "").toLowerCase().replace(/[^a-z]/g, "");
       const text = String(a.text ?? "").trim();
       if (!text) return { error: "Nothing to match." };
-      const answer = (choices: string[], extra: Record<string, unknown> = {}) => {
+      const remember = (label: string, value: unknown) => {
+        if (typeof value === "string" && value) ctx.facts[label] = value;
+      };
+      const labelOf = (key: string, fallback: string) => log.fields.find((f) => f.key === key)?.label ?? fallback;
+      const deptLabel = log.fields.find((f) => f.hrSource === "departments")?.label ?? "Requesting department";
+      const personLabel = log.fields.find((f) => f.hrSource === "people")?.label ?? "Requested by";
+      const answer = (choices: string[], extra: Record<string, unknown> = {}, label?: string) => {
         const f = fuzzyPick(text, choices);
-        if ("match" in f) return { match: f.match, ...extra };
+        if ("match" in f) {
+          if (label) remember(label, f.match);
+          return { match: f.match, ...extra };
+        }
         if ("candidates" in f) return { askWhich: f.candidates, note: "Ask which one with ask_question." };
         const closest = fuzzyRank(text, choices);
         return closest.length
@@ -394,7 +407,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const dir = await hrDir(ctx);
       if (want.startsWith("depart")) {
         if (!dir) return { error: "HRMS can't be read right now." };
-        return answer(dir.departments);
+        return answer(dir.departments, {}, deptLabel);
       }
       if (want.startsWith("request") || want === "requester" || want === "person") {
         if (!dir) return { error: "HRMS can't be read right now." };
@@ -405,7 +418,8 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
         }
         if (dept) {
           const inDept = (dir.people[dept] ?? []).map((p) => p.name);
-          const r = answer(inDept, { department: dept });
+          const r = answer(inDept, { department: dept }, personLabel);
+          if ("match" in r) remember(deptLabel, dept);
           if (!("notFound" in r)) return r;
         }
         // not in that department (or none given): look everywhere, and say where they are
@@ -414,6 +428,8 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
         const f = fuzzyPick(text, names);
         if ("match" in f) {
           const depts = [...new Set(everyone.filter((p) => p.name === f.match).map((p) => p.d))];
+          remember(personLabel, f.match);
+          if (depts.length === 1) remember(deptLabel, depts[0]);
           return { match: f.match, department: depts.length === 1 ? depts[0] : depts, note: dept && !depts.includes(dept) ? `Not in ${dept}; HRMS has them in ${depts.join(", ")}. Use that department.` : undefined };
         }
         if ("candidates" in f) return { askWhich: f.candidates, note: "Ask which one with ask_question." };
@@ -423,8 +439,11 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const field = log.fields.find((f) => f.key.toLowerCase() === want || f.label.toLowerCase().replace(/[^a-z]/g, "") === want || (want === "worktype" && f.key === "workType"));
       if (!field) return { error: `No field "${a.field}" in ${log.label}.` };
       const offered = choicesFor(field, await choicesOf(ctx, cfg, log)) ?? [];
-      if (!offered.length) return { match: text };
-      return answer(offered);
+      if (!offered.length) {
+        remember(field.label, text);
+        return { match: text };
+      }
+      return answer(offered, {}, labelOf(field.key, field.label));
     },
   },
 
@@ -568,6 +587,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       const saved = await ctx.save(action);
       if (!saved.ok) return { error: saved.error };
       ctx.proposals.push({ ...card, state: "done", logKey: saved.logKey });
+      ctx.facts = {}; // that ticket is done: the next one starts from nothing
       return {
         ok: true,
         created: true,
@@ -678,7 +698,7 @@ function str(description: string) {
   return { type: "string", description };
 }
 
-function systemPrompt(ctx: Ctx, voice: boolean): string {
+function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = {}): string {
   const now = istClock();
   const perms = [
     "read the data of the team types listed below",
@@ -704,6 +724,12 @@ function systemPrompt(ctx: Ctx, voice: boolean): string {
     "- Everything else is filled in for them, never asked: title (Work item) and Remarks from whatever they described (even a few words like \"ui fix\"; nothing → the app makes one), Work type if it is obvious (else the app picks one), date, status To do, Assigned to = the person themself. They can edit it all later.",
     "- As soon as the three are known (or the person named the requester and the app can find the department), call create_ticket. It is SAVED straight away — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them).",
     "- If create_ticket answers askAgain, ask only that one field (with ask_question).",
+    ...(Object.keys(known).length
+      ? [
+          `- ALREADY ANSWERED in this chat (matched; NEVER ask these again, pass them to create_ticket as they are): ${Object.entries(known).map(([k, v]) => `${k} = ${v}`).join("; ")}.`,
+        ]
+      : []),
+    "- If the person's latest message answers the question you just asked (typed or tapped), that IS the answer: match it and move on. Never repeat a question they have already answered; if unsure, take your best match rather than asking again.",
     "- Updates and deletes (they DO need Confirm): find the entry with search_entries (ask which one only if several match), then propose_update_entry / propose_delete_entry, and say in one line: check the card and press Confirm.",
     "- Answers to questions (counts, lists, status): give the answer directly and briefly — a number or a short list — no preamble.",
     "- Answer only from the tools. Never invent entries, numbers, names or choices.",
@@ -733,6 +759,8 @@ export async function runAgent(input: {
   pendingCards?: Pick<Proposal, "kind" | "title" | "fields">[];
   /** Saves a new ticket straight away. Without it a new ticket is a Confirm card. */
   save?: (a: AgentAction) => Promise<SaveResult>;
+  /** Answers already matched earlier in this chat (since the last ticket was created). */
+  known?: Record<string, string>;
 }): Promise<AgentReply> {
   const ctx: Ctx = {
     me: input.me,
@@ -741,6 +769,7 @@ export async function runAgent(input: {
     proposals: [],
     pending: (input.pendingCards ?? []).map(cardKey),
     save: input.save,
+    facts: {},
   };
   ctx.current = ctx.workspaces.some((w) => w.id === input.current) ? input.current : (ctx.workspaces[0]?.id ?? null);
   const tools: Record<string, ToolFn> = Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.run]));
@@ -748,14 +777,14 @@ export async function runAgent(input: {
   const defs = Object.values(TOOLS).map((t) => t.def);
 
   const messages: ChatMessage[] = [
-    { role: "system", content: systemPrompt(ctx, !!input.voice) },
+    { role: "system", content: systemPrompt(ctx, !!input.voice, input.known ?? {}) },
     ...toModel(input.history.slice(-20)),
   ];
   const started = Date.now();
   for (let step = 0; step < MAX_STEPS; step++) {
     const left = TURN_BUDGET_MS - (Date.now() - started);
     if (left < 5_000) {
-      return { reply: "Sorry, that took me too long ⏳. Please send your last message again.", proposals: ctx.proposals };
+      return { reply: "Sorry, that took me too long ⏳. Please send your last message again.", proposals: ctx.proposals, facts: ctx.facts };
     }
     const msg = await chat(messages, defs, Math.min(30_000, left));
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
@@ -763,7 +792,7 @@ export async function runAgent(input: {
       const reply = (typeof msg.content === "string" ? msg.content : "").trim();
       // a card waiting for Confirm needs no other buttons
       const options = !ctx.proposals.length && ctx.options?.length ? ctx.options : undefined;
-      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}) };
+      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}), facts: ctx.facts };
     }
     for (const call of msg.tool_calls) {
       let result: unknown;
@@ -778,5 +807,5 @@ export async function runAgent(input: {
       messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, 24_000) });
     }
   }
-  return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals };
+  return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts };
 }

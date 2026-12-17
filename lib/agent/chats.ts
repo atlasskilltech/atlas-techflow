@@ -57,8 +57,9 @@ export async function listChats(userId: string, limit = 40): Promise<AgentChatSu
 /** The last MAX_LOAD messages, oldest first (empty when the chat is not theirs). */
 export async function loadMessages(userId: string, chatId: string): Promise<AgentMessage[]> {
   if (!(await ownsChat(userId, chatId))) return [];
+  await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    `SELECT * FROM (SELECT id, role, content, images, cards, via, created_at FROM agent_messages_techtrack
+    `SELECT * FROM (SELECT id, role, content, images, cards, notes, via, created_at FROM agent_messages_techtrack
        WHERE chat_id = ? ORDER BY id DESC LIMIT ?) t ORDER BY id ASC`,
     [chatId, MAX_LOAD],
   );
@@ -68,6 +69,7 @@ export async function loadMessages(userId: string, chatId: string): Promise<Agen
     content: String(r.content ?? ""),
     images: parseJson<string[]>(r.images, []),
     cards: parseJson<AgentCard[]>(r.cards, []),
+    facts: parseJson<Record<string, string>>(r.notes, {}),
     via: r.via === "voice" ? "voice" : "text",
     at: new Date(r.created_at).toISOString(),
   }));
@@ -77,13 +79,14 @@ export async function appendMessage(chatId: string, m: AgentMessage): Promise<vo
   await ensureSchema();
   const now = new Date();
   await getPool().query(
-    "INSERT INTO agent_messages_techtrack (chat_id, role, content, images, cards, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO agent_messages_techtrack (chat_id, role, content, images, cards, notes, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     [
       chatId,
       m.role,
       String(m.content ?? ""),
       m.images?.length ? JSON.stringify(m.images) : null,
       m.cards?.length ? JSON.stringify(m.cards) : null,
+      m.facts && Object.keys(m.facts).length ? JSON.stringify(m.facts) : null,
       m.via === "voice" ? "voice" : "text",
       now,
     ],
@@ -126,4 +129,19 @@ export async function findCard(userId: string, chatId: string, token: string): P
     [chatId, `%${token.slice(-40)}%`],
   );
   return parseJson<AgentCard[]>(rows[0]?.cards, []).find((c) => c.token === token) ?? null;
+}
+
+/**
+ * Answers Vincenzo matched earlier in this chat, since the last ticket was created — without
+ * this each turn saw only the raw words ("hr") and asked the same question again.
+ */
+export function knownAnswers(history: AgentMessage[]): Record<string, string> {
+  let known: Record<string, string> = {};
+  for (const m of history) {
+    if (m.role !== "assistant") continue;
+    // a ticket saved in this message: what came before belonged to it
+    if ((m.cards ?? []).some((c) => c.kind === "add" && c.state === "done")) known = {};
+    Object.assign(known, m.facts ?? {});
+  }
+  return known;
 }
