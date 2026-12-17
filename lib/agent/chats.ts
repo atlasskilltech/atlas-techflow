@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
-import type { AgentCard, AgentChatSummary, AgentMessage } from "./types";
+import { cleanLinks, type AgentCard, type AgentChatSummary, type AgentMessage } from "./types";
 
 const MAX_LOAD = 100;
 
@@ -59,7 +59,7 @@ export async function loadMessages(userId: string, chatId: string): Promise<Agen
   if (!(await ownsChat(userId, chatId))) return [];
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    `SELECT * FROM (SELECT id, role, content, images, cards, notes, via, created_at FROM agent_messages_techtrack
+    `SELECT * FROM (SELECT id, role, content, images, cards, notes, links, via, created_at FROM agent_messages_techtrack
        WHERE chat_id = ? ORDER BY id DESC LIMIT ?) t ORDER BY id ASC`,
     [chatId, MAX_LOAD],
   );
@@ -70,6 +70,7 @@ export async function loadMessages(userId: string, chatId: string): Promise<Agen
     images: parseJson<string[]>(r.images, []),
     cards: parseJson<AgentCard[]>(r.cards, []),
     facts: parseJson<Record<string, string>>(r.notes, {}),
+    links: cleanLinks(parseJson<unknown>(r.links, [])),
     via: r.via === "voice" ? "voice" : "text",
     at: new Date(r.created_at).toISOString(),
   }));
@@ -79,7 +80,7 @@ export async function appendMessage(chatId: string, m: AgentMessage): Promise<vo
   await ensureSchema();
   const now = new Date();
   await getPool().query(
-    "INSERT INTO agent_messages_techtrack (chat_id, role, content, images, cards, notes, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO agent_messages_techtrack (chat_id, role, content, images, cards, notes, links, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       chatId,
       m.role,
@@ -87,6 +88,7 @@ export async function appendMessage(chatId: string, m: AgentMessage): Promise<vo
       m.images?.length ? JSON.stringify(m.images) : null,
       m.cards?.length ? JSON.stringify(m.cards) : null,
       m.facts && Object.keys(m.facts).length ? JSON.stringify(m.facts) : null,
+      m.links?.length ? JSON.stringify(cleanLinks(m.links)) : null,
       m.via === "voice" ? "voice" : "text",
       now,
     ],

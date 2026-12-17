@@ -364,6 +364,7 @@ CREATE TABLE IF NOT EXISTS agent_messages_techtrack (
   images      MEDIUMTEXT   NULL,
   cards       MEDIUMTEXT   NULL,
   notes       MEDIUMTEXT   NULL,
+  links       MEDIUMTEXT   NULL,
   via         VARCHAR(8)   NOT NULL DEFAULT 'text',
   created_at  DATETIME(3)  NOT NULL,
   PRIMARY KEY (id),

@@ -7,6 +7,9 @@
 import { GET as ticketsGET } from "@/app/api/tickets/route";
 import type { PortalTicket } from "@/lib/tickets/visibility";
 
+/** Portal statuses that mean the ticket is finished. */
+const CLOSED = new Set(["resolved", "closed", "invalid", "cancelled", "rejected"]);
+
 /** Every portal ticket the current person may see, or null when they can't be read. */
 export async function visiblePortalTickets(): Promise<PortalTicket[] | null> {
   const res = await ticketsGET();
@@ -21,10 +24,13 @@ export async function portalTickets(args: Record<string, unknown>): Promise<unkn
   const data = (await res.json()) as { tickets?: PortalTicket[]; scope?: string; error?: string };
   if (!res.ok) return { error: data.error ?? "Portal tickets can't be read right now." };
   const text = String(args.text ?? "").toLowerCase().trim();
-  const status = String(args.status ?? "").toLowerCase().trim();
+  let status = String(args.status ?? "").toLowerCase().trim().replace(/\s+/g, "_");
+  const openOnly = args.open === true || ["pending", "not_done", "active", "outstanding"].includes(status);
+  if (openOnly && status !== "open") status = "";
   const list = (data.tickets ?? []).filter(
     (t) =>
       (!status || t.status === status) &&
+      (!openOnly || !CLOSED.has(t.status)) &&
       (!text || [t.ref, t.title, t.requester, t.category, t.assigneeName, t.source].some((v) => String(v ?? "").toLowerCase().includes(text))),
   );
   const limit = Math.min(40, Number(args.limit) || 20);
@@ -34,6 +40,7 @@ export async function portalTickets(args: Record<string, unknown>): Promise<unkn
     rows: list.slice(0, limit).map((t) => ({
       ref: t.ref,
       portal: t.source,
+      url: t.url,
       title: t.title,
       status: t.status,
       priority: t.priority,

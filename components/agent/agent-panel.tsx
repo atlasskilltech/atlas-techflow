@@ -14,14 +14,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, History, ImagePlus, Loader2, Mic, Plus, Send, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, History, ImagePlus, Loader2, Mic, Plus, Send, Trash2, X } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AGENT_AVATAR, AGENT_MEANING, AGENT_NAME } from "@/lib/agent/persona";
-import { MAX_IMAGES, type AgentCard, type AgentChatSummary, type AgentMessage } from "@/lib/agent/types";
+import { MAX_IMAGES, type AgentCard, type AgentLink, type AgentChatSummary, type AgentMessage } from "@/lib/agent/types";
 import { VoiceMode, type VoiceApi } from "./voice-mode";
 
 const OPEN_KEY = "techtrack.agent-open";
@@ -188,7 +188,7 @@ export function AgentPanel({ workspace }: { workspace: string }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ chatId: chatRef.current, content: q, images: pics, via, workspace }),
         });
-        const data = (await res.json().catch(() => ({}))) as { chatId?: string; reply?: string; proposals?: AgentCard[]; options?: string[]; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { chatId?: string; reply?: string; proposals?: AgentCard[]; options?: string[]; links?: AgentLink[]; error?: string };
         if (!res.ok) {
           throw new Error(
             data.error ||
@@ -203,7 +203,8 @@ export function AgentPanel({ workspace }: { workspace: string }) {
         const options = (data.options ?? []).filter((o) => typeof o === "string" && o.trim());
         // a ticket TARA created straight away: show it in the open log
         if (cards.some((c) => c.state === "done" && c.workspace === workspace)) void store.reload();
-        setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via, ...(options.length ? { options } : {}) }]);
+        const links = (data.links ?? []).filter((l) => l && typeof l.href === "string");
+        setMsgs((m) => [...m, { role: "assistant", content: reply, cards, via, ...(options.length ? { options } : {}), ...(links.length ? { links } : {}) }]);
         return { reply, cards };
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Something went wrong.";
@@ -416,6 +417,35 @@ export function AgentPanel({ workspace }: { workspace: string }) {
                         {m.via === "voice" ? <span className="ml-1.5 text-[10px] opacity-60">🎙️</span> : null}
                       </div>
                     )}
+                    {m.links?.length ? (
+                      <ul className="w-full divide-y divide-border overflow-hidden rounded-xl border border-border bg-background text-xs">
+                        {m.links.map((l) => {
+                          const inner = (
+                            <>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium text-primary underline-offset-2 group-hover:underline">{l.title}</span>
+                                {l.meta ? <span className="block truncate text-muted">{l.meta}</span> : null}
+                              </span>
+                              {l.status ? <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-foreground">{l.status}</span> : null}
+                              <ExternalLink className="h-3 w-3 shrink-0 text-muted" />
+                            </>
+                          );
+                          return (
+                            <li key={l.href}>
+                              {l.href.startsWith("/") ? (
+                                <Link href={l.href} className="group flex items-center gap-2 px-3 py-2 hover:bg-accent">
+                                  {inner}
+                                </Link>
+                              ) : (
+                                <a href={l.href} target="_blank" rel="noopener noreferrer" className="group flex items-center gap-2 px-3 py-2 hover:bg-accent">
+                                  {inner}
+                                </a>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
                     {m.cards?.map((c) => (
                       <div key={c.token} className="w-full rounded-xl border border-border bg-background p-3 text-xs">
                         <p className="font-semibold text-foreground">{c.title}</p>

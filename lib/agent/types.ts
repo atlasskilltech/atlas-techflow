@@ -14,6 +14,35 @@ export interface AgentCard {
   logKey?: string;
 }
 
+/** An entry TARA found, shown under her reply as a link that opens it. */
+export interface AgentLink {
+  title: string;
+  /** In-app path (/internal/logs/workItems?open=<id>) or a portal's own https URL. */
+  href: string;
+  status?: string;
+  meta?: string;
+}
+
+/** Links kept with a message: in-app paths and https URLs only, bounded. */
+export function cleanLinks(v: unknown): AgentLink[] {
+  if (!Array.isArray(v)) return [];
+  const out: AgentLink[] = [];
+  for (const l of v) {
+    if (!l || typeof l !== "object") continue;
+    const x = l as Record<string, unknown>;
+    const href = String(x.href ?? "");
+    if (!(/^\/[A-Za-z0-9]/.test(href) || /^https:\/\//.test(href))) continue;
+    out.push({
+      title: String(x.title ?? "").slice(0, 160) || href,
+      href: href.slice(0, 600),
+      ...(x.status ? { status: String(x.status).slice(0, 40) } : {}),
+      ...(x.meta ? { meta: String(x.meta).slice(0, 80) } : {}),
+    });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
 export interface AgentMessage {
   id?: number;
   role: "user" | "assistant";
@@ -25,6 +54,8 @@ export interface AgentMessage {
   facts?: Record<string, string>;
   /** Tap-to-answer choices for the question this message asks (latest message only). */
   options?: string[];
+  /** Entries this reply found, as links that open them. */
+  links?: AgentLink[];
   via?: "text" | "voice";
   at?: string;
 }

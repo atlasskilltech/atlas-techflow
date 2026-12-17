@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
       try {
         chatId = await createChat(me.id, `IntelligenceOS: ${question}`);
         await appendMessage(chatId, { role: "user", content: question, via: "text" } as AgentMessage);
-        await appendMessage(chatId, { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, facts: out.facts, via: "text" } as AgentMessage);
+        await appendMessage(chatId, { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, facts: out.facts, links: out.links, via: "text" } as AgentMessage);
       } catch (err) {
         console.error("[agent-api:ask] chat not saved", err);
       }
@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
           fields: p.fields,
         })),
         ...(out.options?.length ? { options: out.options } : {}),
+        // entries found, as absolute links (a portal's own URL stays as it is)
+        ...(out.links?.length ? { links: out.links.map((l) => ({ ...l, url: l.href.startsWith("/") ? `${base}${l.href}` : l.href })) } : {}),
         ...(waiting.length
           ? { needsConfirmation: true, note: "Open TechTrack and press Confirm on the card in TARA's chat (saved as an IntelligenceOS chat).", link: base }
           : {}),
