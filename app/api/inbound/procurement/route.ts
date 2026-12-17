@@ -3,8 +3,9 @@
  * assigned, and again on every status / assignee / comment change. Server-to-server, no
  * session: the body must be signed with PROCUREMENT_SYNC_SECRET (lib/procurement/sign.ts).
  * Answers { ok, workItemId } so Procurement can link the ticket to the Work Item.
+ * { type: "ping" } (Procurement's connection Test) answers { ok, pong, platform } and changes nothing.
  */
-import { applyInbound, InboundError, procurementSyncEnabled, syncSecret } from "@/lib/procurement/sync";
+import { applyInbound, InboundError, platformName, procurementSyncEnabled, syncSecret } from "@/lib/procurement/sync";
 import { verify } from "@/lib/procurement/sign";
 
 export const runtime = "nodejs";
@@ -24,6 +25,11 @@ export async function POST(req: Request) {
     payload = JSON.parse(raw);
   } catch {
     return json({ ok: false, error: "Invalid JSON" }, 400);
+  }
+  // Procurement's Settings → Connections "Test": a signed ping. Reaching here proves the address
+  // and the shared secret are right; nothing is created.
+  if (payload && typeof payload === "object" && (payload as { type?: unknown }).type === "ping") {
+    return json({ ok: true, pong: true, platform: platformName() });
   }
   try {
     return json(await applyInbound(payload));
