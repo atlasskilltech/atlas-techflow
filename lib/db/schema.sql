@@ -390,3 +390,15 @@ CREATE TABLE IF NOT EXISTS notifications_techtrack (
   PRIMARY KEY (id),
   KEY idx_notifications_user (user_email, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- TechTrack ⇄ portal ticket sync (lib/portalsync, docs/TECHTRACK_PORTAL_SYNC.md):
+-- the secret each portal signs its change webhooks with, and the address it
+-- was told to post them to. One row per portal source.
+CREATE TABLE IF NOT EXISTS portal_callbacks_techtrack (
+  source        VARCHAR(32)   NOT NULL,
+  secret_enc    TEXT          NOT NULL,
+  callback_url  VARCHAR(600)  NOT NULL,
+  registered_at DATETIME(3)   NULL,
+  last_error    VARCHAR(500)  NULL,
+  PRIMARY KEY (source)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

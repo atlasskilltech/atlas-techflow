@@ -6,10 +6,11 @@
 import { upsertPortalTickets } from "@/lib/tickets/store";
 import type { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
-import { initWorkspace, listRoster, patchConfig } from "@/lib/db/workspace";
+import { getRecord, initWorkspace, listRoster, patchConfig, writeRecord } from "@/lib/db/workspace";
+import { isPortalSource, linksOf, patchFromTicket, WORK_ITEMS as PORTAL_LOG, type TicketOut } from "@/lib/portalsync/map";
 import { resolveConfig } from "@/lib/db/team-types";
 import { emptyState } from "@/lib/seed/seed";
-import type { ConfigState, LogRecord } from "@/lib/types";
+import type { ConfigState, LogRecord, StatusFlow } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import {
   SOURCE_LABELS,
@@ -250,6 +251,8 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
 
   const activityRows: unknown[][] = [];
   let directory: HrDirectory | null | undefined;
+  let roster: Awaited<ReturnType<typeof listRoster>> | undefined;
+  let flow: StatusFlow | null | undefined;
   for (const item of list) {
     const credits = creditsFor(item, team, aliases);
     const key = itemKeyFor(item);
@@ -279,11 +282,30 @@ export async function writeItems(items: SyncItem[], team: TeamPerson[], aliases:
     }
 
     if (item.kind === "commit") continue;
+    // A ticket raised FROM a TechTrack Work Item (two-way sync) updates that Work Item —
+    // it is not logged a second time as a synced entry.
+    if (item.kind === "ticket" && item.techtrackId && isPortalSource(item.source)) {
+      const linked = await getRecord(SYNC_WORKSPACE, item.techtrackId).catch(() => null);
+      if (linked && linked.logKey === PORTAL_LOG && linked.record.source !== "sync") {
+        roster ??= await listRoster(SYNC_WORKSPACE);
+        flow ??= (await resolveConfig(SYNC_WORKSPACE))?.logs.find((l) => l.key === PORTAL_LOG)?.statusFlow ?? null;
+        const upd = patchFromTicket(linked.record, item.source, ticketOutOf(item), roster, flow ?? undefined);
+        if (upd) await writeRecord(SYNC_WORKSPACE, { ...linked.record, ...upd.patch } as LogRecord);
+        continue;
+      }
+    }
     const recId = recordIdFor(item);
     const primary = primaryCredit(credits);
     const developers = credits.filter((c) => c.roles.has("author")).map((c) => c.member.name);
     const built = primary ? recordFor(item, primary.member.name, developers) : null;
     const prev = stored.get(recId);
+    // edited in TechTrack and not on the portal yet: the portal's older copy must not undo it
+    if (prev && isPortalSource(item.source)) {
+      const link = linksOf({ ...(prev as Record<string, never>), id: recId, source: "sync" } as LogRecord)[item.source];
+      const mine = Date.parse(String(prev.syncChangedAt ?? ""));
+      const theirs = item.updatedAt ? item.updatedAt.getTime() : 0;
+      if (link && link.sync !== "synced" && Number.isFinite(mine) && mine > theirs) continue;
+    }
     if (!built) {
       if (prev) await pool.query("DELETE FROM records_techtrack WHERE workspace_id = ? AND record_id = ?", [SYNC_WORKSPACE, recId]);
       continue;
@@ -467,4 +489,28 @@ export async function withSyncLock<T>(fn: () => Promise<T>): Promise<{ ran: bool
   } finally {
     conn.release();
   }
+}
+
+/** A feed ticket in the shape the two-way sync reads (lib/portalsync/map.ts). */
+export function ticketOutOf(item: SyncItem): TicketOut {
+  const a = item.people.find((p) => p.role === "assignee");
+  return {
+    id: item.externalId,
+    ref: item.ref,
+    url: item.url,
+    techtrackId: item.techtrackId ?? null,
+    title: item.title,
+    status: item.status,
+    priority: item.priority,
+    type: item.itemType,
+    category: item.category,
+    requester: { name: item.requester ?? null, email: item.requesterEmail ?? null, department: item.requesterDept ?? null },
+    assignee: a ? { name: a.name ?? null, email: a.email ?? null } : null,
+    createdAt: item.createdAt?.toISOString() ?? null,
+    updatedAt: item.updatedAt?.toISOString() ?? null,
+    resolvedAt: item.resolvedAt?.toISOString() ?? null,
+    dueAt: item.dueAt?.toISOString() ?? null,
+    reopenCount: item.reopenCount ?? 0,
+    csat: item.csat ?? null,
+  };
 }

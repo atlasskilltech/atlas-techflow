@@ -10,5 +10,8 @@ export async function register() {
     // Procurement Support Tickets ⇄ Work Items: re-send failed pushes every 15 min.
     const { startProcurementRetry } = await import("./lib/procurement/sync");
     startProcurementRetry();
+    // Work Items ⇄ portal support tickets: re-send failed pushes, send old ones (every 5 min).
+    const { startPortalSyncLoop } = await import("./lib/portalsync/sync");
+    startPortalSyncLoop();
   }
 }

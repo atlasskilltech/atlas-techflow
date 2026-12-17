@@ -42,6 +42,8 @@ interface TicketDTO {
   requesterEmail?: unknown;
   url?: unknown;
   people?: unknown;
+  techtrackId?: unknown;
+  origin?: unknown;
 }
 
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
@@ -81,6 +83,7 @@ export function fromDto(source: string, t: TicketDTO): SyncItem | null {
     requesterEmail: s(t.requesterEmail) || null,
     url: /^https?:\/\//i.test(url) ? url : null,
     people,
+    techtrackId: s(t.techtrackId) || null,
   };
 }
 

@@ -31,6 +31,8 @@ import { claimForRecord, deleteForRecord, type ClaimedFile } from "@/lib/attachm
 import { stageFor } from "@/lib/attachments/rules";
 import { pushInBackground, shouldPush } from "@/lib/procurement/sync";
 import { deleteForRecord as deleteCommentsForRecord } from "@/lib/procurement/comments";
+import { checkAccounts, isPortalBorn, pushInBackground as pushToPortals, shouldPushPortal, PORTAL_WORKSPACE } from "@/lib/portalsync/sync";
+import { linksOf, WORK_ITEMS as PORTAL_LOG } from "@/lib/portalsync/map";
 
 // mysql2 needs the Node.js runtime, and this data must never be cached.
 export const runtime = "nodejs";
@@ -112,9 +114,28 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         // Procurement work items: stamp the change time (newest change wins in the two-way sync).
         const stamp = new Date().toISOString();
         for (const r of recs) if (shouldPush(op.logKey, r)) r.syncChangedAt = stamp;
+        // Work Items for a connected portal are raised there too, in the creator's name:
+        // their account must exist on that portal, or nothing is saved.
+        const toPortal = id === PORTAL_WORKSPACE && op.logKey === PORTAL_LOG;
+        if (toPortal) {
+          for (const r of recs) {
+            if (!r.createdByEmail) {
+              r.createdBy = me.name;
+              r.createdByEmail = me.email.toLowerCase();
+            }
+          }
+          if (op.op === "record.add") {
+            const missing = await checkAccounts(op.record.platform, me.email);
+            if (missing.length) return json({ error: missing.map((m) => m.message).join(" "), missing }, 400);
+          }
+          for (const r of recs) if (await shouldPushPortal(id, op.logKey, r)) r.syncChangedAt = stamp;
+        }
         await insertRecords(id, op.logKey, recs);
         if (op.op === "record.add") {
           for (const r of recs) if (shouldPush(op.logKey, r)) pushInBackground(id, String(r.id));
+        }
+        if (toPortal) {
+          for (const r of recs) if (await shouldPushPortal(id, op.logKey, r)) pushToPortals(id, String(r.id), { name: me.name, email: me.email });
         }
         // files uploaded with the form (a reference screenshot, a document) join the new entry
         const files: ClaimedFile[] =
@@ -152,10 +173,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           next[field] = found.record[field];
         }
         const toProcurement = shouldPush(found.logKey, next);
-        if (toProcurement) next.syncChangedAt = new Date().toISOString();
+        const toPortal = await shouldPushPortal(id, found.logKey, next);
+        if (toProcurement || toPortal) next.syncChangedAt = new Date().toISOString();
+        // a portal-born ticket edited here: keep its link; the feed must not undo this change
+        if (toPortal && isPortalBorn(found.record)) {
+          const own = linksOf(next);
+          next.portalLinks = JSON.stringify(Object.fromEntries(Object.entries(own).map(([k, v]) => [k, { ...v, sync: "pending" }])));
+        }
         await writeRecord(id, next);
         // a Procurement work item: send the change to its Support Ticket (in the background)
         if (toProcurement) pushInBackground(id, String(found.record.id));
+        // a portal ticket: send the change to the portal straight away
+        if (toPortal) pushToPortals(id, String(found.record.id), { name: me.name, email: me.email });
         const flow = config.logs.find((l) => l.key === found.logKey)?.statusFlow;
         const before = flow ? String(found.record[flow.field] ?? "") : "";
         const after = flow ? String(next[flow.field] ?? "") : "";
@@ -163,7 +192,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         const files = op.attachmentIds?.length
           ? await claimForRecord({ workspace: id, recordId: String(found.record.id), ids: op.attachmentIds, userId: me.id, stage: stageFor(false, after, before) })
           : [];
-        if (found.logKey === TICKET_LOG_KEY && flow) {
+        // e-mails go from where the ticket was created: a portal-born one mails from its portal
+        if (found.logKey === TICKET_LOG_KEY && flow && !isPortalBorn(found.record)) {
           const statusChanged = !!after && after !== before;
           if (statusChanged || files.length) {
             void listRoster(id).then((roster) =>
@@ -188,6 +218,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         const target = await getRecord(id, op.id);
         if (target?.record.source === "sync") {
           return json({ error: "This entry is synced from a portal ticket — it updates itself and can't be deleted here." }, 409);
+        }
+        const linked = target ? Object.entries(linksOf(target.record)).find(([, l]) => l?.id) : undefined;
+        if (linked) {
+          return json({ error: `This entry is linked to a ${linked[0].toUpperCase()} ticket (${linked[1]?.ref || linked[1]?.id}) — close it instead of deleting it.` }, 409);
         }
         await deleteRecord(id, op.id);
         await deleteForRecord(id, op.id).catch((err) => console.error(`[attachments:delete-with-record:${id}]`, err));

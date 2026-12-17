@@ -750,7 +750,8 @@ function ConnectionRow({
         return;
       }
       if (!res.ok) return toast.error(data.error ?? "Could not save.");
-      toast.success(action === "connection.delete" ? `${label} disconnected.` : `${label} saved. It syncs within 2 minutes.`);
+      if (data.warning) toast.error(String(data.warning));
+      else toast.success(action === "connection.delete" ? `${label} disconnected.` : `${label} saved. It syncs within 2 minutes.`);
       setKey("");
       await onChanged();
     } finally {

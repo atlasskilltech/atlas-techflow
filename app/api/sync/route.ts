@@ -4,6 +4,8 @@ import { CONNECTION_IDS, SOURCE_IDS, isRunning, resolveSources, runSync, syncEna
 import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { addAlias, deleteAlias, listAliases, listTeam, loadStates, resetStates } from "@/lib/sync/store";
 import { cleanBaseUrl, deleteConnection, loadConnections, saveConnection, viewOf } from "@/lib/sync/connections";
+import { registerCallback } from "@/lib/portalsync/sync";
+import { isPortalSource } from "@/lib/portalsync/map";
 import { fetchFeed } from "@/lib/sync/sources/portal-api";
 import { canReadActions, listOwnerRepos } from "@/lib/sync/sources/github";
 import { fetchWebInsightAssets, WEBINSIGHT } from "@/lib/sync/uptime-store";
@@ -107,6 +109,11 @@ export async function POST(req: NextRequest) {
           return json({ error: "GitHub organisation name looks wrong." }, 400);
         }
         await saveConnection(source, { baseUrl, secret: body.key, enabled: body.enabled !== false }, me.email);
+        // two-way ticket sync: tell the portal where to post its ticket changes
+        if (isPortalSource(source) && body.enabled !== false) {
+          const reg = await registerCallback(source, { origin: req.nextUrl.origin, force: true }).catch((e) => ({ ok: false, error: String(e) }));
+          if (!reg.ok) return json({ ok: true, warning: `Saved. Two-way ticket sync is not on yet: ${reg.error}` });
+        }
         return json({ ok: true });
       }
 
@@ -152,7 +159,12 @@ export async function POST(req: NextRequest) {
         }
         try {
           const r = await fetchFeed(source, baseUrl, key, null, syncSince(), 1);
-          return json({ ok: true, message: `Connected. ${r.items.length ? "Tickets are readable." : "No tickets yet, but the connection works."}` });
+          let twoWay = "";
+          if (isPortalSource(source) && saved?.secret) {
+            const reg = await registerCallback(source, { origin: req.nextUrl.origin, force: true }).catch((e) => ({ ok: false, error: String(e) }));
+            twoWay = reg.ok ? " Two-way ticket sync is on." : ` Two-way ticket sync is not on yet: ${reg.error}`;
+          }
+          return json({ ok: true, message: `Connected. ${r.items.length ? "Tickets are readable." : "No tickets yet, but the connection works."}${twoWay}` });
         } catch (err) {
           return json({ ok: false, message: err instanceof Error ? err.message : String(err) });
         }

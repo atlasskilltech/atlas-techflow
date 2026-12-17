@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { cn, fmtDateTime } from "@/lib/utils";
 import type { LogRecord } from "@/lib/types";
+import { PORTAL_LABELS, isPortalSource, linksOf } from "@/lib/portalsync/map";
+import { PortalLinks } from "./portal-links";
 
 const MAX = 5000;
 
@@ -15,7 +17,8 @@ interface Comment {
   authorName: string | null;
   authorEmail: string | null;
   body: string;
-  origin: "techtrack" | "procurement";
+  origin: "techtrack" | "procurement" | "portal";
+  via?: string | null;
   syncedAt: string | null;
   createdAt: string;
 }
@@ -32,6 +35,7 @@ export function CommentThread({ workspace, record, me }: { workspace: string; re
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const linked = !!record.procurementRef || !!record.procurementId;
+  const portals = Object.keys(linksOf(record)).filter(isPortalSource).map((s) => PORTAL_LABELS[s]);
 
   const [reloads, setReloads] = useState(0);
   const load = () => setReloads((n) => n + 1);
@@ -69,7 +73,9 @@ export function CommentThread({ workspace, record, me }: { workspace: string; re
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setComments(data.comments ?? []);
       setText("");
-      toast.success(linked ? "Comment added — sent to the Procurement ticket" : "Comment added");
+      toast.success(
+        linked ? "Comment added — sent to the Procurement ticket" : portals.length ? `Comment added — sent to ${portals.join(", ")}` : "Comment added",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -85,6 +91,7 @@ export function CommentThread({ workspace, record, me }: { workspace: string; re
           <MessageSquare className="h-3.5 w-3.5" /> Comments {comments ? `(${comments.length})` : ""}
         </div>
         {linked ? <ProcurementLink record={record} /> : null}
+        {portals.length ? <PortalLinks record={record} /> : null}
       </div>
 
       {comments === null ? (
@@ -109,6 +116,9 @@ export function CommentThread({ workspace, record, me }: { workspace: string; re
                     <span className="font-semibold text-foreground">{c.authorName || "Someone"}</span>
                     <span>{fmtDateTime(c.createdAt)}</span>
                     {c.origin === "procurement" ? <span className="text-indigo-500">via Procurement</span> : null}
+                    {c.origin === "portal" ? (
+                      <span className="text-indigo-500">via {c.via && isPortalSource(c.via) ? PORTAL_LABELS[c.via] : "portal"}</span>
+                    ) : null}
                     {linked && c.origin === "techtrack" && !c.syncedAt ? (
                       <span className="text-amber-600" title="Not delivered to Procurement yet — retried automatically">
                         · sending…

@@ -15,7 +15,9 @@ export interface WorkItemComment {
   authorName: string | null;
   authorEmail: string | null;
   body: string;
-  origin: "techtrack" | "procurement";
+  origin: "techtrack" | "procurement" | "portal";
+  /** For a comment from a portal: which one ("crm", "hr", …). */
+  via: string | null;
   syncedAt: string | null;
   createdAt: string;
 }
@@ -33,7 +35,8 @@ function fromRow(r: RowDataPacket): WorkItemComment {
     authorName: r.author_name ?? null,
     authorEmail: r.author_email ?? null,
     body: String(r.body ?? ""),
-    origin: r.origin === "procurement" ? "procurement" : "techtrack",
+    origin: r.origin === "procurement" ? "procurement" : r.origin === "portal" ? "portal" : "techtrack",
+    via: r.origin === "portal" ? String(r.external_key ?? "").split("|")[0] || null : null,
     syncedAt: toIso(r.synced_at),
     createdAt: toIso(r.created_at) ?? new Date().toISOString(),
   };
@@ -64,7 +67,7 @@ export async function addComment(p: {
   authorName: string | null;
   authorEmail: string | null;
   body: string;
-  origin?: "techtrack" | "procurement";
+  origin?: "techtrack" | "procurement" | "portal";
   externalKey?: string | null;
   createdAt?: Date;
   synced?: boolean;

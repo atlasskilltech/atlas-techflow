@@ -1,13 +1,15 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { linksOf } from "@/lib/portalsync/map";
 import { OPEN_RECORD_EVENT, type OpenRecordDetail } from "@/components/layout/right-rail";
 import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { AttachmentList } from "./attachments";
+import { PortalDetails } from "./portal-links";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
 import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
@@ -177,6 +179,45 @@ export function LogTable({ logKey }: { logKey: string }) {
     setOpenId(null);
     if (rec) setViewing(rec);
   }
+  // Work Items linked to a portal ticket: only one side edits at a time (lock held on the portal).
+  const portalLog = config.id === "internal" && logKey === "workItems";
+  const lockedId = useRef<string | null>(null);
+  const portalLock = async (recordId: string, release = false) => {
+    const res = await fetch("/api/portal-sync/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace: config.id, recordId, release }),
+      keepalive: release,
+    }).catch(() => null);
+    if (!res || res.ok) return { ok: true as const };
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: false as const, error: data.error || "Someone is editing this ticket on its portal right now." };
+  };
+  const openEdit = async (rec: LogRecord) => {
+    if (portalLog && Object.values(linksOf(rec)).some((l) => l?.id)) {
+      const r = await portalLock(rec.id);
+      if (!r.ok) {
+        toast.error(r.error);
+        return false;
+      }
+      lockedId.current = rec.id;
+    }
+    setEditing(rec);
+    setFormOpen(true);
+    return true;
+  };
+  const editingId = formOpen ? editing?.id : undefined;
+  useEffect(() => {
+    if (!editingId || lockedId.current !== editingId) return;
+    const t = setInterval(() => void portalLock(editingId), 60_000);
+    return () => {
+      clearInterval(t);
+      lockedId.current = null;
+      void portalLock(editingId, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId]);
+
   const openDuplicate = (rec: LogRecord) => {
     setEditing(undefined);
     setCopying(rec);
@@ -273,8 +314,21 @@ export function LogTable({ logKey }: { logKey: string }) {
     }
   };
 
-  const onSubmit = (values: Record<string, LogValue>, attachmentIds: string[]) => {
+  const onSubmit = async (values: Record<string, LogValue>, attachmentIds: string[]) => {
     const files = attachmentIds.length ? ` with ${attachmentIds.length} ${attachmentIds.length === 1 ? "file" : "files"}` : "";
+    // A new Work Item for a connected portal is raised there in my name: my account must exist there.
+    if (!editing && portalLog && values.platform) {
+      const res = await fetch("/api/portal-sync/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ platform: values.platform }),
+      }).catch(() => null);
+      const data = res ? ((await res.json().catch(() => ({}))) as { ok?: boolean; missing?: { message: string }[] }) : {};
+      if (data.ok === false && data.missing?.length) {
+        toast.error(data.missing.map((m) => m.message).join(" "));
+        return;
+      }
+    }
     if (editing) {
       updateRecord(logKey, editing.id, values, attachmentIds);
       toast.success(`Changes saved${files}.`);
@@ -451,10 +505,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                               variant="ghost"
                               size="icon"
                               aria-label="Edit"
-                              onClick={() => {
-                                setEditing(rec);
-                                setFormOpen(true);
-                              }}
+                              onClick={() => void openEdit(rec)}
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
@@ -604,9 +655,10 @@ export function LogTable({ logKey }: { logKey: string }) {
           onEdit={
             canEditRow(viewing)
               ? () => {
-                  setEditing(viewing);
-                  setViewing(undefined);
-                  setFormOpen(true);
+                  const rec = viewing;
+                  void openEdit(rec).then((ok) => {
+                    if (ok) setViewing(undefined);
+                  });
                 }
               : undefined
           }
@@ -743,6 +795,7 @@ function LogDetail({
         })}
       </dl>
       <AttachmentList workspace={workspace} recordId={rec.id} />
+      <PortalDetails record={rec} />
     </Modal>
   );
 }

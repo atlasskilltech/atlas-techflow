@@ -55,6 +55,8 @@ export interface SyncItem {
   requesterEmail?: string | null;
   url?: string | null;
   people: SyncPerson[];
+  /** The TechTrack Work Item this ticket was raised from (two-way sync), if any. */
+  techtrackId?: string | null;
   /** Last change in the source — drives the incremental cursor. */
   updatedAt: Date | null;
 }

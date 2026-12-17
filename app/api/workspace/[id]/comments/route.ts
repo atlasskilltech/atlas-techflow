@@ -11,6 +11,7 @@ import { resolveConfig } from "@/lib/db/team-types";
 import { getRecord } from "@/lib/db/workspace";
 import { MAX_COMMENT, addComment, countsByRecord, listComments } from "@/lib/procurement/comments";
 import { pushInBackground, shouldPush } from "@/lib/procurement/sync";
+import { pushInBackground as pushToPortals, shouldPushPortal } from "@/lib/portalsync/sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!found) return json({ error: "Entry not found" }, 404);
     const commentId = await addComment({ workspace: id, recordId, authorName: me.name, authorEmail: me.email, body });
     if (shouldPush(found.logKey, found.record)) pushInBackground(id, recordId);
+    if (await shouldPushPortal(id, found.logKey, found.record)) pushToPortals(id, recordId, { name: me.name, email: me.email });
     return json({ ok: true, id: commentId, comments: await listComments(id, recordId) }, 201);
   } catch (err) {
     console.error(`[comments:POST:${id}]`, err);
