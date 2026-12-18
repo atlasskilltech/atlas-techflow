@@ -72,6 +72,8 @@ export interface MissionSeed {
 
 /** TARA's standing missions, seeded once by their fixed key. */
 export const SEEDS: MissionSeed[] = [
+  { key: DAILY_KEY, name: `${AGENT_NAME} daily analysis`, kind: "analysis", schedule: "daily", atMinute: 7 * 60, prompt: DAILY_PROMPT },
+  { key: WATCHER_KEY, name: `${AGENT_NAME} hourly watcher`, kind: "watcher", schedule: "hourly", atMinute: 5, prompt: null },
   { key: EVAL_KEY, name: `${AGENT_NAME} nightly eval`, kind: "eval", schedule: "daily", atMinute: 2 * 60 + 30, prompt: null },
 ];
 
@@ -91,7 +93,9 @@ export function alertKey(alerts: string[]): string {
  * Alerts only when there is something AND it is not the same set as last time. Pure.
  */
 export function watcherDecision(observations: string[], lastKey: string | null): { alert: boolean; alerts: string[]; key: string | null } {
-  const alerts = observations.filter((o) => /past the committed date|nobody assigned|backlog is growing|one person holds|SLA|uptime|down|breach|stuck/i.test(o));
+  const alerts = observations.filter((o) =>
+    /past the committed date|nobody assigned|backlog is growing|one person holds|scorecard is|below target|have a review|SLA|uptime|down right now|breach|stuck/i.test(o),
+  );
   if (!alerts.length) return { alert: false, alerts: [], key: null };
   const key = alertKey(alerts);
   return { alert: key !== lastKey, alerts, key };
