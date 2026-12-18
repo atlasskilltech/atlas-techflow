@@ -12,6 +12,11 @@ export interface AgentCard {
   state?: "done" | "cancelled" | "error";
   note?: string;
   logKey?: string;
+  /** "person" (asked for in this chat — the default) or "agent" (TARA prepared it by herself). */
+  origin?: "agent" | "person";
+  /** Who confirmed / cancelled it, and as what (requester, owner, backup, super_admin). */
+  approvedBy?: string;
+  approvedAs?: "owner" | "backup" | "super_admin" | "requester";
 }
 
 /** An entry TARA found, shown under her reply as a link that opens it. */

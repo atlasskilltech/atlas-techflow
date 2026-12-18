@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS users_techtrack (
   picture       VARCHAR(1024) NULL,
   workspace     VARCHAR(32)  NULL,
   team_id       VARCHAR(128) NULL,
+  active        TINYINT(1)   NOT NULL DEFAULT 1,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -436,4 +437,14 @@ CREATE TABLE IF NOT EXISTS agent_activity_techtrack (
   PRIMARY KEY (id),
   KEY idx_agent_activity_time (started_at),
   KEY idx_agent_activity_user (user_id, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- TARA's settings (one row per key, JSON value). agent_owner = { owner, backup } —
+-- who approves the work TARA does by herself (ATLAS Agent Owner Standard v1).
+CREATE TABLE IF NOT EXISTS agent_settings_techtrack (
+  setting_key  VARCHAR(64)   NOT NULL,
+  value        MEDIUMTEXT    NOT NULL,
+  updated_by   VARCHAR(255)  NULL,
+  updated_at   DATETIME(3)   NOT NULL,
+  PRIMARY KEY (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

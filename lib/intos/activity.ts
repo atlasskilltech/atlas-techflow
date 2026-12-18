@@ -14,7 +14,7 @@ import { roleLabel } from "@/lib/auth/roles";
 import { AGENT_NAME } from "@/lib/agent/persona";
 import { ACTION_TTL_MS } from "@/lib/agent/action-token";
 
-export type ActivityKind = "ask" | "intos" | "proposal" | "action" | "brain" | "memory";
+export type ActivityKind = "ask" | "intos" | "proposal" | "action" | "brain" | "memory" | "settings";
 export type ActivityState = "started" | "done" | "failed" | "waiting";
 
 export interface Activity {

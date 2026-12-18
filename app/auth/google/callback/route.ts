@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { STATE_COOKIE, appBaseUrl, exchangeCode } from "@/lib/auth/google";
 import { ensureAdmin, findByEmail, updateUser } from "@/lib/db/users";
+import { isActiveUser } from "@/lib/auth/active";
 import { setSessionCookie } from "@/lib/auth/session";
 import { defaultTypeId } from "@/lib/db/team-types";
 import { isAdmin } from "@/lib/auth/roles";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /auth/google/callback — Google redirects here after the user picks an
- * account. Signs in ONLY users that already exist in users_techtrack.
+ * account. Signs in ONLY users that already exist in users_techtrack and are active.
  */
 export async function GET(req: NextRequest) {
   const base = appBaseUrl(req);
@@ -35,6 +36,7 @@ export async function GET(req: NextRequest) {
     const profile = await exchangeCode(req, code);
     const user = await findByEmail(profile.email);
     if (!user) return fail("not_registered");
+    if (!isActiveUser(user)) return fail("deactivated");
 
     // SUPER_ADMIN_EMAILS (and the bootstrap ADMIN_EMAIL) are always Super Admin. A team they
     // manage stays theirs; a Standard User leaves their team (Super Admins aren't team members).

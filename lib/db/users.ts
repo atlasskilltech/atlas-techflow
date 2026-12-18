@@ -23,6 +23,8 @@ function rowToUser(r: RowDataPacket): User {
     picture: r.picture ?? null,
     workspace: r.workspace ? String(r.workspace) : null,
     teamId: r.team_id ?? null,
+    // a row from before the column existed reads as active
+    active: r.active == null ? true : Number(r.active) === 1,
   };
 }
 
@@ -56,7 +58,7 @@ export function ensureAdmin(): Promise<void> {
 export async function findByEmail(email: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE email = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id, active FROM users_techtrack WHERE email = ? LIMIT 1",
     [email.trim().toLowerCase()],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -65,7 +67,7 @@ export async function findByEmail(email: string): Promise<User | null> {
 export async function findById(id: string): Promise<User | null> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE id = ? LIMIT 1",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id, active FROM users_techtrack WHERE id = ? LIMIT 1",
     [id],
   );
   return rows.length ? rowToUser(rows[0]) : null;
@@ -74,7 +76,7 @@ export async function findById(id: string): Promise<User | null> {
 export async function listAll(): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack ORDER BY role, name",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id, active FROM users_techtrack ORDER BY role, name",
   );
   return rows.map(rowToUser);
 }
@@ -82,7 +84,7 @@ export async function listAll(): Promise<User[]> {
 export async function listByTeam(teamId: string): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE role = 'Member' AND team_id = ? ORDER BY name",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id, active FROM users_techtrack WHERE role = 'Member' AND team_id = ? ORDER BY name",
     [teamId],
   );
   return rows.map(rowToUser);
@@ -91,7 +93,7 @@ export async function listByTeam(teamId: string): Promise<User[]> {
 export async function listByManager(managerId: string): Promise<User[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
-    "SELECT id, email, name, role, manager_id, picture, workspace, team_id FROM users_techtrack WHERE manager_id = ? ORDER BY name",
+    "SELECT id, email, name, role, manager_id, picture, workspace, team_id, active FROM users_techtrack WHERE manager_id = ? ORDER BY name",
     [managerId],
   );
   return rows.map(rowToUser);
@@ -141,6 +143,8 @@ export interface UpdateUserInput {
   teamId?: string | null;
   role?: Role;
   managerId?: string | null;
+  /** false = deactivated: cannot sign in, and IntelligenceOS cannot act as them. */
+  active?: boolean;
 }
 
 export async function updateUser(id: string, patch: UpdateUserInput): Promise<void> {
@@ -166,6 +170,10 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<vo
   if (patch.picture !== undefined) {
     sets.push("picture = ?");
     vals.push(patch.picture);
+  }
+  if (patch.active !== undefined) {
+    sets.push("active = ?");
+    vals.push(patch.active ? "1" : "0");
   }
   if (patch.role !== undefined) {
     sets.push("role = ?");
@@ -219,6 +227,15 @@ export async function countSuperAdmins(): Promise<number> {
 async function ensureSuperAdmin(): Promise<void> {
   if ((await countSuperAdmins()) > 0) return;
   await getPool().query("UPDATE users_techtrack SET role = 'Super Admin' WHERE role = 'Admin'");
+}
+
+/** Active Super Admins (deactivating the last one is refused). */
+export async function countActiveSuperAdmins(): Promise<number> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS n FROM users_techtrack WHERE role = 'Super Admin' AND active = 1",
+  );
+  return Number(rows[0]?.n ?? 0);
 }
 
 export async function emailExists(email: string): Promise<boolean> {

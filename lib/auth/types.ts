@@ -17,6 +17,8 @@ export interface User {
   workspace?: string | null;
   /** Employee: the team they belong to. */
   teamId?: string | null;
+  /** false = deactivated by an admin (cannot sign in or be acted as). Missing = active. */
+  active?: boolean;
 }
 
 /** A team: one workspace, at most one Manager (who leads only this team). */
