@@ -1,9 +1,12 @@
 /* eslint-disable @next/next/no-img-element */
 import { cn } from "@/lib/utils";
 
-import { BRAND_ALT as ALT, LOGO_DARK, LOGO_ICON, LOGO_LIGHT } from "@/lib/brand";
+import { BRAND_ALT as ALT, PORTAL_LOGO } from "@/lib/brand";
 
-export { BRAND_BASE, LOGO_DARK, LOGO_ICON, LOGO_LIGHT } from "@/lib/brand";
+// the portal's own copies (/brand/…), not the CDN: they show even before the S3 upload
+const { light: LOGO_LIGHT, dark: LOGO_DARK, icon: LOGO_ICON } = PORTAL_LOGO;
+
+export { BRAND_BASE } from "@/lib/brand";
 
 /** Icon-only mark. */
 export function Logo({ className }: { className?: string }) {

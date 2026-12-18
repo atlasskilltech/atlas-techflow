@@ -41,7 +41,8 @@ import {
 import { breakup, groupCounts, groupFieldOf, insights, rowFieldOf, sinceShort } from "@/lib/log/summary";
 import { parseStatusLog } from "@/lib/log/status";
 import { colorFor, priorityColor, statusColor, TONES, TOTAL_ACCENT, type TagColor } from "@/lib/ui/tag-colors";
-import { BreakupTable, InsightTiles, SectionHead, SummaryTiles, type SummaryTile } from "./log-summary";
+import { BreakupTable, InsightTiles, SummaryTiles, type SummaryTile } from "./log-summary";
+import { Section } from "@/components/ui/summary";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 import { ColumnsMenu } from "./columns-menu";
@@ -366,7 +367,7 @@ export function LogTable({ logKey }: { logKey: string }) {
     const range = f.datePreset === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : `last ${f.datePreset} days`;
     chips.push({ key: "date", label: `${label}: ${range}`, onRemove: () => setFilter({ datePreset: "any", from: "", to: "" }) });
   }
-  if (f.redOnly) chips.push({ key: "red", label: "Red rows only", onRemove: () => setFilter({ redOnly: false }) });
+  if (f.redOnly) chips.push({ key: "red", label: "Needs attention only", onRemove: () => setFilter({ redOnly: false }) });
   const panelCount = logActiveCount(f) - (f.q.trim() ? 1 : 0);
 
   // ── Summary above the table (tiles, break-up, timing) — every count is a filter ──
@@ -410,12 +411,12 @@ export function LogTable({ logKey }: { logKey: string }) {
     },
     {
       key: "red",
-      label: "Red rows",
+      label: "Needs attention",
       count: redCount,
       color: TONES.red,
       on: f.redOnly,
       onClick: () => setFilter({ redOnly: !f.redOnly }),
-      title: "Overdue, finished late, reworked or failed a check",
+      title: "Overdue, finished late, reworked or failed a check (shown as red rows)",
     },
   ];
   const rowField = onlyMine ? null : rowFieldOf(log, ownerField, groupField?.key ?? null);
@@ -687,7 +688,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                 />
             )}
             <ToggleChip on={f.redOnly} onChange={(v) => setFilter({ redOnly: v })} tone="red">
-              Red rows only
+              Needs attention only
             </ToggleChip>
           </div>
         )}
@@ -722,11 +723,17 @@ export function LogTable({ logKey }: { logKey: string }) {
         <div className="mb-4">
           <SummaryTiles tiles={summaryTiles} />
           {rowField && breakupData && breakupData.rows.length > 0 && (
-            <>
-              <SectionHead title={`${rowField.label} break-up`}>
-                {groupField ? `${groupField.label} per ${rowField.label.toLowerCase()}` : `Entries per ${rowField.label.toLowerCase()}`}
-                {rowField.multiple ? " · an entry with two people counts for each" : ""} · click any number to list those entries
-              </SectionHead>
+            <Section
+              id={`log-breakup:${prefKey}`}
+              className="mt-4"
+              title={`${rowField.label} break-up`}
+              note={
+                <>
+                  {groupField ? `${groupField.label} per ${rowField.label.toLowerCase()}` : `Entries per ${rowField.label.toLowerCase()}`}
+                  {rowField.multiple ? " · an entry with two people counts for each" : ""} · click any number to list those entries
+                </>
+              }
+            >
               <BreakupTable
                 rowLabel={rowField.label}
                 colLabel={groupField?.label ?? null}
@@ -736,13 +743,17 @@ export function LogTable({ logKey }: { logKey: string }) {
                 isOn={breakupIsOn}
                 onCell={breakupClick}
               />
-            </>
+            </Section>
           )}
           {insightList.length > 0 && (
-            <>
-              <SectionHead title="Timing & quality">for the {filtered.length === 1 ? "entry" : `${filtered.length} entries`} listed below</SectionHead>
+            <Section
+              id={`log-timing:${prefKey}`}
+              className="mt-4"
+              title="Timing & quality"
+              note={`for the ${filtered.length === 1 ? "entry" : `${filtered.length} entries`} listed below`}
+            >
               <InsightTiles items={insightList} />
-            </>
+            </Section>
           )}
         </div>
       )}

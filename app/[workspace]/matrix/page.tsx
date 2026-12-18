@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { ArrowDownWideNarrow, TriangleAlert, TrendingDown, Users, Gauge, Database } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { periodFromState, scoreAllMembers } from "@/lib/kpi/engine";
@@ -12,18 +12,13 @@ import { initialsOf } from "@/components/ui/avatar";
 import { DateRangeControl } from "@/components/kpi/controls";
 import { FilterBar, FilterSelect, SearchFilter } from "@/components/ui/filter-pills";
 import { attainTone, type AttainTone } from "@/components/kpi/format";
+import { ATTAIN_COLOR, RATING_COLOR, StatGrid, StatTile } from "@/components/ui/summary";
+import { TILE_ACCENTS, colorFor } from "@/lib/ui/tag-colors";
 import type { Rating } from "@/lib/types";
 
 type SortKey = "roster" | "score-desc" | "score-asc" | "name";
 
 const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
-
-const ratingDot: Record<Rating, string> = {
-  Excellent: "bg-green",
-  Good: "bg-primary",
-  "Needs improvement": "bg-amber",
-  "Critical focus": "bg-red",
-};
 
 const cellTone: Record<AttainTone, string> = {
   green: "bg-green-soft text-green ring-green/20",
@@ -46,6 +41,7 @@ export default function MatrixPage() {
   const rows = useMemo(() => scoreAllMembers(config, state, period, now), [config, state, period, now]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("roster");
+  const [ratingOnly, setRatingOnly] = useState<Rating | null>(null);
 
   const weightWarnings = useMemo(() => {
     const bad: string[] = [];
@@ -82,6 +78,7 @@ export default function MatrixPage() {
           (r) => r.member.name.toLowerCase().includes(q) || `${r.member.title ?? ""} ${r.member.roleGroup ?? ""}`.toLowerCase().includes(q),
         )
       : [...rows];
+    if (ratingOnly) list.splice(0, list.length, ...list.filter((r) => r.rating === ratingOnly));
     if (sort === "roster") return list; // roster sequence (set on Team Roster)
     list.sort((a, b) => {
       if (sort === "name") return a.member.name.localeCompare(b.member.name);
@@ -90,7 +87,7 @@ export default function MatrixPage() {
       return sort === "score-desc" ? sb - sa : sa - sb;
     });
     return list;
-  }, [rows, query, sort]);
+  }, [rows, query, sort, ratingOnly]);
 
   return (
     <div>
@@ -109,46 +106,29 @@ export default function MatrixPage() {
         </div>
       )}
 
-      {/* Summary tiles */}
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile icon={<Users className="h-4 w-4" />} label="Team members" value={String(rows.length)} />
+      {/* Summary tiles — a rating tile also filters the matrix */}
+      <StatGrid count={7} className="mb-4">
+        <StatTile icon={<Users />} label="Team members" value={String(rows.length)} color={TILE_ACCENTS[0]} on={!ratingOnly} onClick={() => setRatingOnly(null)} title="Show everyone" />
         <StatTile
-          icon={<Gauge className="h-4 w-4" />}
+          icon={<Gauge />}
           label="Average score"
           value={fmtPct(summary.avg, 0)}
-          tone={summary.avg === null ? "muted" : attainTone(summary.avg, st)}
+          color={ATTAIN_COLOR[summary.avg === null ? "muted" : attainTone(summary.avg, st)]}
         />
-        <StatTile
-          icon={<Database className="h-4 w-4" />}
-          label="Data coverage"
-          value={fmtPct(summary.coverage, 0)}
-          hint="Applicable KPIs that have data"
-        />
-        <Card className="px-4 py-3">
-          <div className="text-xs font-medium text-muted">Rating mix</div>
-          <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-surface-2">
-            {RATINGS.map((rt) =>
-              summary.byRating[rt] ? (
-                <div
-                  key={rt}
-                  className={ratingDot[rt]}
-                  style={{ width: `${(summary.byRating[rt] / Math.max(rows.length, 1)) * 100}%` }}
-                  title={`${rt}: ${summary.byRating[rt]}`}
-                />
-              ) : null,
-            )}
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-muted">
-            {RATINGS.map((rt) => (
-              <span key={rt} className="flex items-center gap-1.5 truncate">
-                <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", ratingDot[rt])} />
-                <span className="truncate" title={rt}>{rt}</span>
-                <span className="ml-auto font-semibold text-foreground">{summary.byRating[rt]}</span>
-              </span>
-            ))}
-          </div>
-        </Card>
-      </div>
+        <StatTile icon={<Database />} label="Data coverage" sub="Applicable KPIs that have data" value={fmtPct(summary.coverage, 0)} color={TILE_ACCENTS[2]} />
+        {RATINGS.map((rt) => (
+          <StatTile
+            key={rt}
+            label={rt}
+            value={String(summary.byRating[rt])}
+            sub={rows.length ? `${Math.round((summary.byRating[rt] / rows.length) * 100)}% of the team` : ""}
+            color={RATING_COLOR[rt]}
+            on={ratingOnly === rt}
+            onClick={() => setRatingOnly(ratingOnly === rt ? null : rt)}
+            title={ratingOnly === rt ? "Clear this filter" : `Show only ${rt}`}
+          />
+        ))}
+      </StatGrid>
 
       <Card className="overflow-hidden">
         {/* Toolbar */}
@@ -174,7 +154,7 @@ export default function MatrixPage() {
         {rows.length === 0 ? (
           <EmptyState title="No team members" message="Add members on the Roster page." />
         ) : visible.length === 0 ? (
-          <EmptyState title="No matches" message={`Nobody matches “${query}”.`} />
+          <EmptyState title="No matches" message={ratingOnly && !query.trim() ? `Nobody is rated ${ratingOnly} this period.` : `Nobody matches “${query}”${ratingOnly ? ` with the rating ${ratingOnly}` : ""}.`} />
         ) : (
           <div className="scroll-thin overflow-x-auto">
             <table className="w-full border-separate border-spacing-0 text-sm">
@@ -213,7 +193,7 @@ export default function MatrixPage() {
                     <tr key={row.member.id} className="group">
                       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface px-4 py-2.5 group-hover:bg-surface-2">
                         <div className="flex items-center gap-3">
-                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-primary">
+                          <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white", colorFor(row.member.name).solid)}>
                             {initialsOf(row.member.name, null)}
                           </span>
                           <div className="min-w-0">
@@ -294,33 +274,6 @@ export default function MatrixPage() {
         </div>
       </Card>
     </div>
-  );
-}
-
-function StatTile({
-  icon,
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: AttainTone;
-}) {
-  const valueTone =
-    tone === "green" ? "text-green" : tone === "amber" ? "text-amber" : tone === "red" ? "text-red" : "text-foreground";
-  return (
-    <Card className="px-4 py-3">
-      <div className="flex items-center gap-2 text-xs font-medium text-muted">
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-surface-2 text-muted">{icon}</span>
-        {label}
-      </div>
-      <div className={cn("mt-1.5 text-2xl font-semibold tabular-nums tracking-tight", valueTone)}>{value}</div>
-      {hint ? <div className="text-[11px] text-muted">{hint}</div> : null}
-    </Card>
   );
 }
 

@@ -13,6 +13,9 @@ import { BLANK } from "@/lib/log/filter";
 import type { Breakup, Insight } from "@/lib/log/summary";
 import { TILE_ACCENTS, TONES, type TagColor } from "@/lib/ui/tag-colors";
 import { PersonTag, ValueTag } from "@/components/ui/tags";
+import { StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
+
+export { SectionHead } from "@/components/ui/summary";
 
 export interface SummaryTile {
   key: string;
@@ -24,60 +27,13 @@ export interface SummaryTile {
   title?: string;
 }
 
-/** One number tile with a coloured top edge; a button when it filters. */
-function Tile({
-  value,
-  label,
-  sub,
-  color,
-  on,
-  onClick,
-  title,
-}: {
-  value: string;
-  label: string;
-  sub?: string;
-  color: TagColor;
-  on?: boolean;
-  onClick?: () => void;
-  title?: string;
-}) {
-  const body = (
-    <>
-      <div className={cn("truncate font-bold leading-tight tabular-nums", value.length > 10 ? "py-0.5 text-base" : "text-xl", color.accent)} title={value}>
-        {value}
-      </div>
-      <div className="mt-0.5 truncate text-xs font-medium text-muted">{label}</div>
-      {sub !== undefined && <div className="mt-0.5 truncate text-[11px] text-muted/80">{sub || "\u00a0"}</div>}
-    </>
-  );
-  const cls = cn(
-    "min-w-0 rounded-xl border border-t-[3px] border-border bg-surface px-3.5 py-2.5 text-left shadow-card",
-    color.bar,
-    on && "ring-2 ring-primary/50 border-primary/40",
-  );
-  return onClick ? (
-    <button type="button" onClick={onClick} className={cn(cls, "transition-colors hover:bg-surface-2/60")} aria-pressed={on} title={title}>
-      {body}
-    </button>
-  ) : (
-    <div className={cls} title={title}>
-      {body}
-    </div>
-  );
-}
-
-/** Many tiles stretch to fill the row; a few keep a tile's width instead of spreading thin. */
-const grid = (n: number) =>
-  cn("grid gap-2.5", n >= 5 ? "[grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]" : "[grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]");
-
 export function SummaryTiles({ tiles }: { tiles: SummaryTile[] }) {
   return (
-    <div className={grid(tiles.length)}>
+    <StatGrid count={tiles.length}>
       {tiles.map((t) => (
-        <Tile key={t.key} value={t.count.toLocaleString("en-IN")} label={t.label} color={t.color} on={t.on} onClick={t.onClick} title={t.title} />
+        <StatTile key={t.key} value={t.count.toLocaleString("en-IN")} label={t.label} color={t.color} on={t.on} onClick={t.onClick} title={t.title} />
       ))}
-    </div>
+    </StatGrid>
   );
 }
 
@@ -90,7 +46,7 @@ export interface BreakupCol {
 const pct = (n: number, of: number) => (of ? ` (${round((n / of) * 100)}%)` : "");
 
 /**
- * Rows (people) × columns (status), plus Total and Red. `isOn` / `onCell`
+ * Rows (people) × columns (status), plus Total and Needs attention. `isOn` / `onCell`
  * take the row value (null = every row) and the column (null = Total, "red").
  */
 export function BreakupTable({
@@ -101,7 +57,15 @@ export function BreakupTable({
   data,
   isOn,
   onCell,
+  redLabel = "Needs attention",
+  redTip = "Overdue, finished late, reworked or failed a check (the red rows)",
+  allLabel = "All entries",
+  countLabel = "Entries",
 }: {
+  countLabel?: string;
+  redLabel?: string;
+  redTip?: string;
+  allLabel?: string;
   rowLabel: string;
   colLabel: string | null;
   rowKind: "person" | "value";
@@ -139,7 +103,7 @@ export function BreakupTable({
       <td className="max-w-[220px] truncate px-3 py-2">
         {total ? (
           <span className="inline-flex items-center gap-2 text-foreground">
-            <span className={cn("h-2 w-2 rounded-full", TONES.green.solid)} /> All entries
+            <span className={cn("h-2 w-2 rounded-full", TONES.green.solid)} /> {allLabel}
           </span>
         ) : value === BLANK ? (
           <span className="text-muted">(not set)</span>
@@ -155,7 +119,7 @@ export function BreakupTable({
           {cell(value, c.value, r.cells[c.value] ?? 0, r.total, c.color.accent, `${value ?? "everyone"} · ${c.label}`)}
         </td>
       ))}
-      <td className="px-3 py-2 text-center">{cell(value, "red", r.red, r.total, TONES.red.accent, `${value ?? "everyone"} · red rows`)}</td>
+      <td className="px-3 py-2 text-center">{cell(value, "red", r.red, r.total, TONES.red.accent, `${value ?? "everyone"} · ${redLabel.toLowerCase()}`)}</td>
     </tr>
   );
 
@@ -163,16 +127,16 @@ export function BreakupTable({
     <div className="scroll-thin overflow-x-auto rounded-xl border border-border bg-surface shadow-card">
       <table className="w-full border-collapse text-[13px]">
         <thead>
-          <tr className="border-b border-border bg-surface-2 text-[11px] uppercase tracking-wide text-muted">
+          <tr className={TABLE_HEAD}>
             <th className="px-3 py-2 text-left font-semibold">{rowLabel}</th>
-            <th className="px-3 py-2 text-center font-semibold">Entries</th>
+            <th className="px-3 py-2 text-center font-semibold">{countLabel}</th>
             {cols.map((c) => (
               <th key={c.value} className={cn("whitespace-nowrap px-3 py-2 text-center font-semibold", c.color.accent)} title={colLabel ? `${colLabel}: ${c.label}` : c.label}>
                 {c.label}
               </th>
             ))}
-            <th className={cn("whitespace-nowrap px-3 py-2 text-center font-semibold", TONES.red.accent)} title="Overdue, finished late, reworked or failed a check">
-              Red rows
+            <th className={cn("whitespace-nowrap px-3 py-2 text-center font-semibold", TONES.red.accent)} title={redTip}>
+              {redLabel}
             </th>
           </tr>
         </thead>
@@ -199,9 +163,9 @@ const TONE_COLOR: Record<NonNullable<Insight["tone"]>, TagColor> = { good: TONES
 export function InsightTiles({ items }: { items: Insight[] }) {
   if (!items.length) return null;
   return (
-    <div className={grid(items.length)}>
+    <StatGrid count={items.length}>
       {items.map((it, i) => (
-        <Tile
+        <StatTile
           key={it.key}
           value={it.value}
           label={it.label}
@@ -210,16 +174,6 @@ export function InsightTiles({ items }: { items: Insight[] }) {
           title={it.tip}
         />
       ))}
-    </div>
-  );
-}
-
-/** "Calling break-up" style section heading with a muted explanation. */
-export function SectionHead({ title, children }: { title: string; children?: React.ReactNode }) {
-  return (
-    <div className="mb-1.5 mt-4 flex flex-wrap items-baseline gap-x-2 text-[11px]">
-      <span className="font-bold uppercase tracking-wide text-foreground">{title}</span>
-      {children ? <span className="text-muted">{children}</span> : null}
-    </div>
+    </StatGrid>
   );
 }

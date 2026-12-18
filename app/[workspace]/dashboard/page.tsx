@@ -14,6 +14,10 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { RatingBadge, SourceBadge, ratingTone } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { ScoreRing } from "@/components/kpi/score-ring";
+import { useAuth } from "@/components/providers/auth";
+import { PersonTag } from "@/components/ui/tags";
+import { RATING_COLOR, Section, StatGrid, StatTile } from "@/components/ui/summary";
+import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
 import { DateRangeControl } from "@/components/kpi/controls";
 import { ScoreTrendChart } from "@/components/charts/charts";
 import { attainBg, attainTone, formatActual, formatTarget } from "@/components/kpi/format";
@@ -30,6 +34,8 @@ const TONE_VAR: Record<string, string> = {
 
 export default function DashboardPage() {
   const { config, state, now, setPeriod } = useWorkspace();
+  const { user } = useAuth();
+  const sec = (name: string) => `dash-${name}:${config.id}:${user?.id ?? "anon"}`;
   const st = state.config.statusThresholds;
 
   const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
@@ -90,153 +96,170 @@ export default function DashboardPage() {
         action={<DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />}
       />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Team score */}
-        <Card className="lg:col-span-1">
-          <CardHeader title="Team productivity score" subtitle={`${fmtDate(period.start)} – ${fmtDate(period.end)}`} />
-          <CardBody className="flex flex-col items-center gap-4">
-            <ScoreRing score={team.score} rating={team.rating} />
-            <div className="w-full space-y-1.5">
-              {RATINGS.map((r) => (
-                <div key={r} className="flex items-center gap-2">
-                  <span className="w-32 shrink-0 text-xs text-muted">{r}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+      {/* Summary tiles: the period at a glance */}
+      <StatGrid count={7}>
+        <StatTile
+          value={team.score === null ? "—" : fmtPct(team.score, 0)}
+          label="Team score"
+          sub={team.rating ?? "No data yet"}
+          color={team.rating ? RATING_COLOR[team.rating] : TONES.slate}
+        />
+        <StatTile value={String(withData.length)} label="Members scored" sub={`of ${members.length} on the roster`} color={TILE_ACCENTS[0]} />
+        {RATINGS.map((r) => (
+          <StatTile key={r} value={String(ratingCounts[r])} label={r} sub={withData.length ? `${Math.round((ratingCounts[r] / withData.length) * 100)}% of the team` : ""} color={RATING_COLOR[r]} />
+        ))}
+        <StatTile value={String(redRows.length)} label="Needs attention" sub="open past SLA / overdue" color={TONES.red} title="Entries in any log that are overdue, past SLA, late or reworked (the red rows)" />
+      </StatGrid>
+
+      <Section id={sec("score")} title="Team score" note={`${fmtDate(period.start)} – ${fmtDate(period.end)} · and the last 12 months`}>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {/* Team score */}
+          <Card className="lg:col-span-1">
+            <CardHeader title="Team productivity score" subtitle={`${fmtDate(period.start)} – ${fmtDate(period.end)}`} />
+            <CardBody className="flex flex-col items-center gap-4">
+              <ScoreRing score={team.score} rating={team.rating} />
+              <div className="w-full space-y-1.5">
+                {RATINGS.map((r) => (
+                  <div key={r} className="flex items-center gap-2">
+                    <span className="w-32 shrink-0 text-xs text-muted">{r}</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${withData.length ? (ratingCounts[r] / withData.length) * 100 : 0}%`,
+                          background: `var(--${ratingTone(r) === "primary" ? "primary" : ratingTone(r)})`,
+                        }}
+                      />
+                    </div>
+                    <span className="w-5 text-right text-xs font-medium text-foreground">{ratingCounts[r]}</span>
+                  </div>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* Trend */}
+          <Card className="lg:col-span-2">
+            <CardHeader title="Team score — 12 months" subtitle="Whole-team KPIs vs whole-team targets; complete months only" />
+            <CardBody>
+              {trend.some((t) => t.score !== null) ? (
+                <ScoreTrendChart data={trend} />
+              ) : (
+                <EmptyState title="No completed months yet" message="Scores appear once a month is complete." />
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      </Section>
+
+      {/* KPI attainment cards */}
+      <Section id={sec("kpis")} title="KPI attainment" note="whole team against whole-team targets">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {team.cells.map((cell) => {
+            const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
+            const tone = attainTone(cell.attainment, st);
+            return (
+              <Card key={cell.kpiId} className="relative overflow-hidden hover:shadow-card-hover">
+                <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: TONE_VAR[tone] }} aria-hidden />
+                <CardBody className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-medium leading-snug text-muted">{kpi.shortName}</p>
+                    <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
+                      {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
                     <div
-                      className="h-full rounded-full"
+                      className="h-full rounded-full transition-[width] duration-500"
                       style={{
-                        width: `${withData.length ? (ratingCounts[r] / withData.length) * 100 : 0}%`,
-                        background: `var(--${ratingTone(r) === "primary" ? "primary" : ratingTone(r)})`,
+                        width: `${Math.max(0, Math.min(1, cell.attainment ?? 0)) * 100}%`,
+                        background: TONE_VAR[tone],
                       }}
                     />
                   </div>
-                  <span className="w-5 text-right text-xs font-medium text-foreground">{ratingCounts[r]}</span>
-                </div>
-              ))}
-            </div>
-          </CardBody>
-        </Card>
+                  <p className="mt-1.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
+                </CardBody>
+              </Card>
+            );
+          })}
+        </div>
+      </Section>
 
-        {/* Trend */}
-        <Card className="lg:col-span-2">
-          <CardHeader title="Team score — 12 months" subtitle="Whole-team KPIs vs whole-team targets; complete months only" />
-          <CardBody>
-            {trend.some((t) => t.score !== null) ? (
-              <ScoreTrendChart data={trend} />
-            ) : (
-              <EmptyState title="No completed months yet" message="Scores appear once a month is complete." />
-            )}
-          </CardBody>
-        </Card>
-      </div>
+      <Section id={sec("people")} title="People & activity" note="top and bottom performers, what needs attention, latest entries">
+        <div className="grid gap-4 lg:grid-cols-3">
+          {/* Performers */}
+          <Card>
+            <CardHeader title="Top & bottom performers" subtitle="By productivity score this period" />
+            <CardBody className="space-y-4">
+              <Performers title="Top" icon={<ArrowUpRight className="h-3.5 w-3.5 text-green" />} list={topPerformers} />
+              <Performers title="Needs support" icon={<ArrowDownRight className="h-3.5 w-3.5 text-red" />} list={bottomPerformers} />
+              {withData.length === 0 && <EmptyState title="No scored members" message="Add data in the logs to see scores." />}
+            </CardBody>
+          </Card>
 
-      {/* KPI attainment cards */}
-      <h2 className="mt-8 mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-        <span className="h-4 w-1 rounded-full bg-primary" aria-hidden />
-        KPI attainment (whole team)
-      </h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {team.cells.map((cell) => {
-          const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
-          const tone = attainTone(cell.attainment, st);
-          return (
-            <Card key={cell.kpiId} className="relative overflow-hidden hover:shadow-card-hover">
-              <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: TONE_VAR[tone] }} aria-hidden />
-              <CardBody className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-medium leading-snug text-muted">{kpi.shortName}</p>
-                  <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
-                    {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
-                  </span>
-                </div>
-                <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    className="h-full rounded-full transition-[width] duration-500"
-                    style={{
-                      width: `${Math.max(0, Math.min(1, cell.attainment ?? 0)) * 100}%`,
-                      background: TONE_VAR[tone],
-                    }}
-                  />
-                </div>
-                <p className="mt-1.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
-              </CardBody>
-            </Card>
-          );
-        })}
-      </div>
-
-      <div className="mt-8 grid gap-4 lg:grid-cols-3">
-        {/* Performers */}
-        <Card>
-          <CardHeader title="Top & bottom performers" subtitle="By productivity score this period" />
-          <CardBody className="space-y-4">
-            <Performers title="Top" icon={<ArrowUpRight className="h-3.5 w-3.5 text-green" />} list={topPerformers} />
-            <Performers title="Needs support" icon={<ArrowDownRight className="h-3.5 w-3.5 text-red" />} list={bottomPerformers} />
-            {withData.length === 0 && <EmptyState title="No scored members" message="Add data in the logs to see scores." />}
-          </CardBody>
-        </Card>
-
-        {/* Red rows */}
-        <Card>
-          <CardHeader
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-red" /> Open past SLA / overdue
-              </span>
-            }
-            subtitle={`${redRows.length} item${redRows.length === 1 ? "" : "s"} need attention now`}
-          />
-          <CardBody className="space-y-2">
-            {redRows.length === 0 ? (
-              <EmptyState title="All clear" message="No red rows across the logs." />
-            ) : (
-              redRows.slice(0, 6).map((r, i) => (
-                <div key={i} className="flex items-start justify-between gap-2 rounded-lg bg-red-row px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">{r.title}</p>
-                    <p className="text-[11px] text-muted">
-                      {r.logLabel}
-                      {r.who ? ` · ${r.who}` : ""}
-                      {r.date ? ` · ${r.date}` : ""}
-                    </p>
+          {/* Red rows */}
+          <Card>
+            <CardHeader
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-red" /> Open past SLA / overdue
+                </span>
+              }
+              subtitle={`${redRows.length} item${redRows.length === 1 ? "" : "s"} need attention now`}
+            />
+            <CardBody className="space-y-2">
+              {redRows.length === 0 ? (
+                <EmptyState title="All clear" message="Nothing across the logs needs attention." />
+              ) : (
+                redRows.slice(0, 6).map((r, i) => (
+                  <div key={i} className="flex items-start justify-between gap-2 rounded-lg bg-red-row px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{r.title}</p>
+                      <p className="text-[11px] text-muted">
+                        {r.logLabel}
+                        {r.who ? ` · ${r.who}` : ""}
+                        {r.date ? ` · ${r.date}` : ""}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
-            {redRows.length > 6 && <p className="text-xs text-muted">+ {redRows.length - 6} more…</p>}
-          </CardBody>
-        </Card>
+                ))
+              )}
+              {redRows.length > 6 && <p className="text-xs text-muted">+ {redRows.length - 6} more…</p>}
+            </CardBody>
+          </Card>
 
-        {/* Recent activity */}
-        <Card>
-          <CardHeader
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                <Activity className="h-4 w-4 text-primary" /> Recent activity
-              </span>
-            }
-            subtitle="Latest entries across the logs"
-          />
-          <CardBody className="space-y-2">
-            {recent.length === 0 ? (
-              <EmptyState title="No activity yet" />
-            ) : (
-              recent.map((r, i) => (
-                <div key={i} className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-foreground">{r.title}</p>
-                    <p className="text-[11px] text-muted">
-                      {r.logLabel}
-                      {r.who ? ` · ${r.who}` : ""} · {r.date}
-                    </p>
+          {/* Recent activity */}
+          <Card>
+            <CardHeader
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <Activity className="h-4 w-4 text-primary" /> Recent activity
+                </span>
+              }
+              subtitle="Latest entries across the logs"
+            />
+            <CardBody className="space-y-2">
+              {recent.length === 0 ? (
+                <EmptyState title="No activity yet" />
+              ) : (
+                recent.map((r, i) => (
+                  <div key={i} className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-foreground">{r.title}</p>
+                      <p className="text-[11px] text-muted">
+                        {r.logLabel}
+                        {r.who ? ` · ${r.who}` : ""} · {r.date}
+                      </p>
+                    </div>
+                    <SourceBadge source={r.source} />
                   </div>
-                  <SourceBadge source={r.source} />
-                </div>
-              ))
-            )}
-          </CardBody>
-        </Card>
-      </div>
+                ))
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      </Section>
 
       <div className="mt-6 flex items-center gap-2 text-xs text-muted">
         <Users className="h-3.5 w-3.5" />
@@ -268,8 +291,8 @@ function Performers({
         {list.map((m) => (
           <div key={m.member.id} className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">{m.member.name}</p>
-              <p className="truncate text-[11px] text-muted">{m.member.title || m.member.roleGroup}</p>
+              <PersonTag name={m.member.name} className="text-sm font-medium" />
+              <p className="truncate pl-[26px] text-[11px] text-muted">{m.member.title || m.member.roleGroup}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-sm font-semibold text-foreground">{fmtPct(m.score, 0)}</span>

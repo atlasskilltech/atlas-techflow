@@ -39,6 +39,21 @@ import {
   type TicketView,
 } from "@/lib/tickets/filter";
 import type { TicketScope, VisibleTicket } from "@/lib/tickets/visibility";
+import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
+import { PersonTag, ValueTag } from "@/components/ui/tags";
+import { BreakupTable } from "@/components/logs/log-summary";
+import type { Breakup, BreakupRow } from "@/lib/log/summary";
+import { TILE_ACCENTS, TONES, type TagColor } from "@/lib/ui/tag-colors";
+
+/** Status group → colour, as on the log pages (in progress blue, done green…). */
+const GROUP_COLOR: Record<string, TagColor> = {
+  open: TONES.cyan,
+  in_progress: TONES.blue,
+  on_hold: TONES.amber,
+  reopened: TONES.red,
+  resolved: TONES.green,
+  invalid: TONES.slate,
+};
 
 const PAGE_SIZE = 25;
 
@@ -182,6 +197,37 @@ function TicketsView({ uid }: { uid: string }) {
   const sum = useMemo(() => summarize(filtered, now), [filtered, now]);
   const base = useMemo(() => all.filter((t) => matchesExceptView(t, f, now)), [all, f, now]);
 
+  // Assigned to × status group, over the tickets every OTHER filter keeps (so a click never empties it)
+  const breakupData = useMemo((): Breakup => {
+    const pool = applyFilters(all, { ...f, view, assignees: [], statuses: [], overdue: false }, now);
+    const cols = STATUS_GROUPS.map((g) => g.id);
+    const blank = (value: string): BreakupRow => ({ value, total: 0, red: 0, cells: {} });
+    const rows = new Map<string, BreakupRow>();
+    const totals = blank("");
+    for (const t of pool) {
+      const g = statusGroup(t.status);
+      const late = isOverdue(t, now);
+      for (const r of [rows.get(assigneeOf(t)) ?? blank(assigneeOf(t)), totals]) {
+        r.total++;
+        r.cells[g] = (r.cells[g] ?? 0) + 1;
+        if (late) r.red++;
+        if (r !== totals) rows.set(r.value, r);
+      }
+    }
+    return { cols, rows: [...rows.values()].sort((a, b) => b.total - a.total || a.value.localeCompare(b.value)), totals };
+  }, [all, f, view, now]);
+  const breakupIsOn = (row: string | null, col: string | null | "red") =>
+    (row === null ? !f.assignees.length : f.assignees.length === 1 && f.assignees[0] === row) &&
+    (col === null ? !f.statuses.length && !f.overdue : col === "red" ? f.overdue && !f.statuses.length : f.statuses.length === 1 && f.statuses[0] === col && !f.overdue);
+  const breakupClick = (row: string | null, col: string | null | "red") => {
+    if (breakupIsOn(row, col) && (row !== null || col !== null)) return set({ assignees: [], statuses: [], overdue: false });
+    set({
+      assignees: row === null ? [] : [row],
+      statuses: col === null || col === "red" ? [] : [col],
+      overdue: col === "red",
+    });
+  };
+
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const rows = sorted.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
@@ -231,22 +277,6 @@ function TicketsView({ uid }: { uid: string }) {
     ...(scope !== "mine" ? [{ value: "team" as TicketView, label: "My team", count: base.filter((t) => t.relation.team).length, hint: "Worked on or raised by someone in your team" }] : []),
   ];
 
-  const tile = (label: string, value: number, icon: React.ReactNode, tone: string, onClick: () => void, active: boolean) => (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex items-center gap-3 rounded-xl border bg-surface p-3.5 text-left shadow-sm transition-colors",
-        active ? "border-primary ring-2 ring-ring/30" : "border-border hover:border-primary/40",
-      )}
-    >
-      <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", tone)}>{icon}</span>
-      <span className="min-w-0">
-        <span className="block text-xl font-bold tabular-nums text-foreground">{value}</span>
-        <span className="block truncate text-xs text-muted">{label}</span>
-      </span>
-    </button>
-  );
   const onlyStatus = (ids: string[]) => set({ statuses: f.statuses.join() === ids.join() ? [] : ids, overdue: false });
 
   const th = { sortKey, sortDir, onSort: toggleSort };
@@ -290,13 +320,36 @@ function TicketsView({ uid }: { uid: string }) {
       )}
 
       {/* Summary tiles — each one is also a quick filter */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {tile("Tickets", sum.total, <Inbox className="h-4.5 w-4.5" />, "bg-surface-2 text-foreground", () => set({ statuses: [], overdue: false }), !f.statuses.length && !f.overdue)}
-        {tile("Open", sum.open, <CircleDot className="h-4.5 w-4.5" />, "bg-info-soft text-info", () => onlyStatus(["open", "reopened"]), f.statuses.join() === "open,reopened")}
-        {tile("In progress / on hold", sum.inProgress, <Timer className="h-4.5 w-4.5" />, "bg-accent text-primary", () => onlyStatus(["in_progress", "on_hold"]), f.statuses.join() === "in_progress,on_hold")}
-        {tile("Resolved / closed", sum.done, <CheckCircle2 className="h-4.5 w-4.5" />, "bg-green-soft text-green", () => onlyStatus(["resolved"]), f.statuses.join() === "resolved")}
-        {tile("Overdue", sum.overdue, <AlertTriangle className="h-4.5 w-4.5" />, "bg-red-soft text-red", () => set({ overdue: !f.overdue }), f.overdue)}
-      </div>
+      <StatGrid count={5} className="mb-1">
+        <StatTile icon={<Inbox />} label="Tickets" value={String(sum.total)} color={TILE_ACCENTS[0]} onClick={() => set({ statuses: [], overdue: false })} on={!f.statuses.length && !f.overdue} title="Every status" />
+        <StatTile icon={<CircleDot />} label="Open" value={String(sum.open)} color={GROUP_COLOR.open} onClick={() => onlyStatus(["open", "reopened"])} on={f.statuses.join() === "open,reopened"} title="Open and reopened" />
+        <StatTile icon={<Timer />} label="In progress / on hold" value={String(sum.inProgress)} color={GROUP_COLOR.in_progress} onClick={() => onlyStatus(["in_progress", "on_hold"])} on={f.statuses.join() === "in_progress,on_hold"} />
+        <StatTile icon={<CheckCircle2 />} label="Resolved / closed" value={String(sum.done)} color={GROUP_COLOR.resolved} onClick={() => onlyStatus(["resolved"])} on={f.statuses.join() === "resolved"} />
+        <StatTile icon={<AlertTriangle />} label="Overdue" value={String(sum.overdue)} color={TONES.red} onClick={() => set({ overdue: !f.overdue })} on={f.overdue} title="Past the due date and not resolved" />
+      </StatGrid>
+
+      {breakupData.rows.length > 0 && (
+        <Section
+          id={`tickets-breakup:${uid}`}
+          className="mb-4"
+          title="Assigned to break-up"
+          note="status per person, over the tickets the other filters keep · click any number to list those tickets"
+        >
+          <BreakupTable
+            rowLabel="Assigned to"
+            colLabel="Status"
+            rowKind="person"
+            cols={STATUS_GROUPS.map((g) => ({ value: g.id, label: g.label, color: GROUP_COLOR[g.id] }))}
+            data={breakupData}
+            isOn={breakupIsOn}
+            onCell={breakupClick}
+            redLabel="Overdue"
+            redTip="Past the due date and not resolved"
+            allLabel="All tickets"
+            countLabel="Tickets"
+          />
+        </Section>
+      )}
 
       {/* Filter bar */}
       <Card className="mb-4 p-4">
@@ -379,7 +432,7 @@ function TicketsView({ uid }: { uid: string }) {
           <div className="scroll-thin overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="border-b border-border bg-surface-2">
+                <tr className={TABLE_HEAD}>
                   <Th {...th} k="ref">Ticket</Th>
                   <Th {...th} k="portal">Portal</Th>
                   <Th {...th} k="status">Status</Th>
@@ -414,22 +467,26 @@ function TicketsView({ uid }: { uid: string }) {
                         {(t.category || t.type) && <div className="mt-0.5 truncate text-xs text-muted">{[t.category, t.type ? typeName(t.type) : null].filter(Boolean).join(" · ")}</div>}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
-                        <Badge tone="neutral">{portalLabel(t.source)}</Badge>
+                        <ValueTag value={portalLabel(t.source)} />
                       </td>
                       <td className="px-3 py-2.5">
                         <StatusPill status={t.status} />
                       </td>
                       <td className="px-3 py-2.5">
-                        <PriorityBadge p={t.priority} />
+                        {priorityLabel(t.priority) === "Not set" ? (
+                          <span className="text-xs text-muted">Not set</span>
+                        ) : (
+                          <ValueTag kind="priority" value={priorityLabel(t.priority)} />
+                        )}
                       </td>
                       <td className="max-w-[180px] truncate px-3 py-2.5 text-foreground" title={assigneeOf(t)}>
-                        {assigneeOf(t) === "Unassigned" ? <span className="text-amber">Unassigned</span> : assigneeOf(t)}
+                        {assigneeOf(t) === "Unassigned" ? <span className="text-amber">Unassigned</span> : <PersonTag name={assigneeOf(t)} />}
                       </td>
                       <td className="max-w-[200px] px-3 py-2.5">
                         <div className="truncate text-foreground" title={requesterOf(t)}>
-                          {requesterOf(t)}
+                          <PersonTag name={requesterOf(t)} />
                         </div>
-                        {t.requesterDept && <div className="truncate text-xs text-muted">{t.requesterDept}</div>}
+                        {t.requesterDept && <div className="truncate pl-[26px] text-xs text-muted">{t.requesterDept}</div>}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap text-muted">{fmtDate(t.createdAt) || "—"}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
@@ -503,9 +560,9 @@ function Th({
 }) {
   const on = !!k && sortKey === k;
   return (
-    <th className="px-3 py-2.5 text-left text-xs font-semibold whitespace-nowrap text-muted" aria-sort={on ? (sortDir === "asc" ? "ascending" : "descending") : undefined}>
+    <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap" aria-sort={on ? (sortDir === "asc" ? "ascending" : "descending") : undefined}>
       {k ? (
-        <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-foreground">
+        <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-foreground">
           {children}
           <ArrowUpDown className={cn("h-3 w-3", on ? "text-primary" : "opacity-40")} />
         </button>

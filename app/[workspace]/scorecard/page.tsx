@@ -16,7 +16,20 @@ import { DateRangeFilter, FilterBar, FilterSelect, TextFilter } from "@/componen
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { formatActual, formatTarget } from "@/components/kpi/format";
-import type { CellResult, Review } from "@/lib/types";
+import { ATTAIN_COLOR, RATING_COLOR, Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
+import { PersonTag } from "@/components/ui/tags";
+import { TONES } from "@/lib/ui/tag-colors";
+import { cn } from "@/lib/utils";
+import type { CellResult, KpiStatus, Review } from "@/lib/types";
+
+/** The KPI statuses as tiles, in order, with their colour. */
+const STATUS_TILES: { status: KpiStatus; label: string; color: (typeof ATTAIN_COLOR)["green"] }[] = [
+  { status: "On target", label: "On target", color: ATTAIN_COLOR.green },
+  { status: "Watch", label: "Watch", color: ATTAIN_COLOR.amber },
+  { status: "Below target", label: "Below target", color: ATTAIN_COLOR.red },
+  { status: "No data", label: "No data", color: TONES.slate },
+  { status: "Not applicable", label: "Not applicable", color: TONES.slate },
+];
 
 type ReviewNotesValue = Pick<Review, "strengths" | "improve" | "actions" | "focus" | "comments">;
 
@@ -56,6 +69,9 @@ export default function ScorecardPage() {
 
   // review notes form
   const existing = member ? getReview(member.id, sc.start, sc.end) : undefined;
+  // a status tile filters the KPI detail table
+  const [statusOnly, setStatusOnly] = useState<KpiStatus | null>(null);
+  const sec = (name: string) => `scorecard-${name}:${config.id}:${user?.id ?? "anon"}`;
 
   return (
     <div>
@@ -95,68 +111,101 @@ export default function ScorecardPage() {
           <EmptyState title="Select a team member" message="Pick a member above to see their scorecard." />
         </Card>
       ) : !result ? null : (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-3">
-            {/* Overall */}
-            <Card>
-              <CardHeader title={member.name} subtitle={member.title || member.roleGroup} />
-              <CardBody className="flex items-center gap-5">
-                <div className="text-center">
-                  <div className="text-4xl font-bold text-foreground">{fmtPct(result.score, 0)}</div>
-                  <div className="mt-1">
-                    <RatingBadge rating={result.rating} />
-                  </div>
-                </div>
-                <p className="text-xs text-muted">
-                  Weighted across applicable KPIs for the role. A KPI with no data is left out and the score re-weights.
-                </p>
-              </CardBody>
-            </Card>
+        <div>
+          <StatGrid count={6}>
+            <StatTile
+              value={fmtPct(result.score, 0)}
+              label="Score"
+              sub={result.rating ?? "No data yet"}
+              color={result.rating ? RATING_COLOR[result.rating] : TONES.slate}
+              on={!statusOnly}
+              onClick={() => setStatusOnly(null)}
+              title="Show every KPI"
+            />
+            {STATUS_TILES.map((t) => {
+              const n = result.cells.filter((c) => c.status === t.status).length;
+              return (
+                <StatTile
+                  key={t.status}
+                  value={String(n)}
+                  label={`${t.label} KPIs`}
+                  sub={`of ${result.cells.length}`}
+                  color={t.color}
+                  on={statusOnly === t.status}
+                  onClick={() => setStatusOnly(statusOnly === t.status ? null : t.status)}
+                  title={statusOnly === t.status ? "Clear this filter" : `Show only ${t.label.toLowerCase()} KPIs`}
+                />
+              );
+            })}
+          </StatGrid>
 
-            {/* Score by area */}
-            <Card className="lg:col-span-2">
-              <CardHeader title="Score by area" />
-              <CardBody>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {config.areas.map((area) => {
-                    const cells = result.cells.filter((c) => config.kpis.find((k) => k.id === c.kpiId)?.area === area.key);
-                    const { attain, weight } = areaRollup(cells);
-                    return (
-                      <div key={area.key} className="rounded-lg border border-border p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-foreground">{area.label}</span>
-                          <span className="text-sm font-bold text-foreground">{attain === null ? "—" : fmtPct(attain, 0)}</span>
+          <Section id={sec("areas")} title="Score by area" note={member.name}>
+            <div className="grid gap-5 lg:grid-cols-3">
+              {/* Overall */}
+              <Card>
+                <CardHeader title={<PersonTag name={member.name} />} subtitle={member.title || member.roleGroup} />
+                <CardBody className="flex items-center gap-5">
+                  <div className="text-center">
+                    <div className="text-4xl font-bold text-foreground">{fmtPct(result.score, 0)}</div>
+                    <div className="mt-1">
+                      <RatingBadge rating={result.rating} />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted">
+                    Weighted across applicable KPIs for the role. A KPI with no data is left out and the score re-weights.
+                  </p>
+                </CardBody>
+              </Card>
+
+              {/* Score by area */}
+              <Card className="lg:col-span-2">
+                <CardHeader title="Score by area" />
+                <CardBody>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {config.areas.map((area) => {
+                      const cells = result.cells.filter((c) => config.kpis.find((k) => k.id === c.kpiId)?.area === area.key);
+                      const { attain, weight } = areaRollup(cells);
+                      return (
+                        <div key={area.key} className="rounded-lg border border-border p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium text-foreground">{area.label}</span>
+                            <span className="text-sm font-bold text-foreground">{attain === null ? "—" : fmtPct(attain, 0)}</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                            <div className="h-full rounded-full bg-primary" style={{ width: `${(attain ?? 0) * 100}%` }} />
+                          </div>
+                          <p className="mt-1 text-[11px] text-muted">Weight {fmtPct(weight, 0)}</p>
                         </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                          <div className="h-full rounded-full bg-primary" style={{ width: `${(attain ?? 0) * 100}%` }} />
-                        </div>
-                        <p className="mt-1 text-[11px] text-muted">Weight {fmtPct(weight, 0)}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardBody>
-            </Card>
-          </div>
+                      );
+                    })}
+                  </div>
+                </CardBody>
+              </Card>
+            </div>
+          </Section>
 
           {/* KPI detail */}
+          <Section
+            id={sec("kpis")}
+            title="KPI detail"
+            note={statusOnly ? `${statusOnly} only · click the tile again to show all` : "target, actual, attainment, weight, contribution and status for the role"}
+          >
           <Card className="overflow-hidden">
-            <CardHeader title="KPI detail" subtitle="Target, actual, attainment, weight, contribution and status for the role." />
             <div className="scroll-thin overflow-x-auto">
               <table className="w-full border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-border bg-surface-2 text-left">
+                  <tr className={cn(TABLE_HEAD, "text-left")}>
                     <th className="px-3 py-2 font-semibold">KPI</th>
-                    <th className="px-3 py-2 text-right font-medium text-muted">Target</th>
-                    <th className="px-3 py-2 text-right font-medium text-muted">Actual</th>
-                    <th className="px-3 py-2 text-right font-medium text-muted">Attainment</th>
-                    <th className="px-3 py-2 text-right font-medium text-muted">Weight</th>
-                    <th className="px-3 py-2 text-right font-medium text-muted">Contribution</th>
-                    <th className="px-3 py-2 text-center font-medium text-muted">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Target</th>
+                    <th className="px-3 py-2 text-right font-semibold">Actual</th>
+                    <th className="px-3 py-2 text-right font-semibold">Attainment</th>
+                    <th className="px-3 py-2 text-right font-semibold">Weight</th>
+                    <th className="px-3 py-2 text-right font-semibold">Contribution</th>
+                    <th className="px-3 py-2 text-center font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {result.cells.map((cell) => {
+                  {result.cells.filter((c) => !statusOnly || c.status === statusOnly).map((cell) => {
                     const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
                     return (
                       <tr key={cell.kpiId} className="border-b border-border last:border-0">
@@ -183,32 +232,35 @@ export default function ScorecardPage() {
               </table>
             </div>
           </Card>
+          </Section>
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            {/* Context metrics */}
-            <Card>
-              <CardHeader title="Context metrics (not scored)" />
-              <CardBody className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                {metrics.map((m) => (
-                  <div key={m.label} className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5">
-                    <span className="text-xs text-muted">{m.label}</span>
-                    <span className="text-sm font-semibold tabular-nums text-foreground">{m.display}</span>
-                  </div>
-                ))}
-              </CardBody>
-            </Card>
+          <Section id={sec("review")} title="Context & review notes" note="context metrics are not scored">
+            <div className="grid gap-5 lg:grid-cols-2">
+              {/* Context metrics */}
+              <Card>
+                <CardHeader title="Context metrics (not scored)" />
+                <CardBody className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                  {metrics.map((m) => (
+                    <div key={m.label} className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5">
+                      <span className="text-xs text-muted">{m.label}</span>
+                      <span className="text-sm font-semibold tabular-nums text-foreground">{m.display}</span>
+                    </div>
+                  ))}
+                </CardBody>
+              </Card>
 
-            {/* Review notes */}
-            <ReviewNotes
-              key={`${member.id}:${sc.start}:${sc.end}`}
-              existing={existing}
-              canEdit={canEdit}
-              onSave={(notes) => {
-                saveReview({ memberId: member.id, periodStart: sc.start, periodEnd: sc.end, reviewer: sc.reviewer, ...notes });
-                toast.success("Review notes saved.");
-              }}
-            />
-          </div>
+              {/* Review notes */}
+              <ReviewNotes
+                key={`${member.id}:${sc.start}:${sc.end}`}
+                existing={existing}
+                canEdit={canEdit}
+                onSave={(notes) => {
+                  saveReview({ memberId: member.id, periodStart: sc.start, periodEnd: sc.end, reviewer: sc.reviewer, ...notes });
+                  toast.success("Review notes saved.");
+                }}
+              />
+            </div>
+          </Section>
         </div>
       )}
     </div>
