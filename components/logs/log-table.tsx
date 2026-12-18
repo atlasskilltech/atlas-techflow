@@ -17,7 +17,7 @@ import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { SourceTag, StatusTag, TagList } from "@/components/ui/tags";
+import { SourceTag, StatusTag, TagList, type TagKind } from "@/components/ui/tags";
 import { statusLabel } from "@/lib/log/status-label";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
@@ -64,10 +64,18 @@ function savedColumnPrefs(key: string): ColumnPrefs {
   }
 }
 
-/** How a field's values show as tags: people get an initials dot, other dropdowns a coloured pill. */
-function tagKind(field: LogDef["fields"][number]): "person" | "value" | null {
+/**
+ * How a field's values show as tags: people get an initials dot; status-like,
+ * priority and Yes/No fields are coloured by meaning; other dropdowns by value.
+ */
+function tagKind(field: LogDef["fields"][number]): TagKind | null {
+  if (field.type === "yesno") return field.yesIsBad ? "yesBad" : "yes";
   if (field.type !== "select") return null;
-  return field.listKey === "members" || field.hrSource === "people" ? "person" : "value";
+  if (field.listKey === "members" || field.hrSource === "people") return "person";
+  const list = field.listKey ?? "";
+  if (/priority|severity/i.test(list) || /priority|severity/i.test(field.key)) return "priority";
+  if (/status|outcome/i.test(list) || field.key === "status" || field.key === "outcome") return "status";
+  return "value";
 }
 
 function cellText(field: LogDef["fields"][number], v: LogValue | undefined, rec?: LogRecord): string {

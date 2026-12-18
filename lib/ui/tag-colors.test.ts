@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorFor, initials, PALETTE, sourceColor, statusColor, TONES } from "./tag-colors";
+import { colorFor, initials, PALETTE, priorityColor, sourceColor, statusColor, TONES, yesNoColor } from "./tag-colors";
 import { statusLabel } from "@/lib/log/status-label";
 
 describe("tag colours", () => {
@@ -32,5 +32,19 @@ describe("tag colours", () => {
   it("shows Done as Completed", () => {
     expect(statusLabel("Done")).toBe("Completed");
     expect(statusLabel("In progress")).toBe("In progress");
+  });
+
+  it("colours priority, outcomes, asset status and yes/no", () => {
+    expect(priorityColor("P1 - Critical")).toBe(TONES.red);
+    expect(priorityColor("P2 - High")).toBe(TONES.orange);
+    expect(priorityColor("P3 - Normal")).toBe(TONES.blue);
+    expect(priorityColor("P4 - Low")).toBe(TONES.slate);
+    expect(statusColor("Successful")).toBe(TONES.green);
+    expect(statusColor("Rolled back")).toBe(TONES.red);
+    expect(statusColor("Under repair")).toBe(TONES.amber);
+    expect(yesNoColor("Yes")).toBe(TONES.green);
+    expect(yesNoColor("Yes", true)).toBe(TONES.red);
+    expect(yesNoColor("No", true)).toBe(TONES.green);
+    expect(yesNoColor("Maybe")).toBeNull();
   });
 });

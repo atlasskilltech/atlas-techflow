@@ -68,7 +68,29 @@ export function statusColor(status: string, doneOn: string[] = []): TagColor {
   if (s === "in review") return TONES.violet;
   if (s === "on hold" || s === "waiting") return TONES.amber;
   if (["cancelled", "canceled", "rejected", "reopened"].includes(s)) return TONES.red;
+  // release outcome, asset status
+  if (s === "successful" || s === "in use") return TONES.green;
+  if (s === "rolled back") return TONES.red;
+  if (s === "in stock") return TONES.blue;
+  if (s === "under repair") return TONES.amber;
   return TONES.slate;
+}
+
+/** Priority / severity: red critical or urgent, orange high, blue medium or normal, grey low. */
+export function priorityColor(value: string): TagColor {
+  const s = value.trim().toLowerCase();
+  if (/^p1\b|critical|urgent|blocker/.test(s)) return TONES.red;
+  if (/^p2\b|high|major/.test(s)) return TONES.orange;
+  if (/^p3\b|medium|normal|moderate/.test(s)) return TONES.blue;
+  if (/^p4\b|low|minor|trivial/.test(s)) return TONES.slate;
+  return colorFor(value);
+}
+
+/** Yes/No: green for the good answer, red for the bad one (`yesIsBad` flips it). */
+export function yesNoColor(value: string, yesIsBad = false): TagColor | null {
+  const s = value.trim().toLowerCase();
+  if (s !== "yes" && s !== "no") return null;
+  return (s === "yes") !== yesIsBad ? TONES.green : TONES.red;
 }
 
 /** Source colours: grey manual, cyan portal sync, orange Claude. */

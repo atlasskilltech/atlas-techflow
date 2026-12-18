@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { statusLabel } from "@/lib/log/status-label";
-import { colorFor, initials, sourceColor, statusColor } from "@/lib/ui/tag-colors";
+import { colorFor, initials, priorityColor, sourceColor, statusColor, yesNoColor, type TagColor } from "@/lib/ui/tag-colors";
 
 const pillBase = "inline-flex max-w-full items-center gap-1 whitespace-nowrap border px-2 py-0.5 text-xs font-medium";
 
@@ -23,10 +23,21 @@ export function SourceTag({ source, className }: { source: string; className?: s
   );
 }
 
-/** Any other value (Platform, Work type, department), coloured by its text. */
-export function ValueTag({ value, className }: { value: string; className?: string }) {
+/** How a column's values are coloured. */
+export type TagKind = "person" | "value" | "status" | "priority" | "yes" | "yesBad";
+
+function colorOf(kind: TagKind, value: string): TagColor {
+  if (kind === "status") return statusColor(value);
+  if (kind === "priority") return priorityColor(value);
+  if (kind === "yes" || kind === "yesBad") return yesNoColor(value, kind === "yesBad") ?? colorFor(value);
+  return colorFor(value);
+}
+
+/** Any other value (Platform, Work type, department, priority…), coloured by its text or meaning. */
+export function ValueTag({ value, kind = "value", className }: { value: string; kind?: TagKind; className?: string }) {
+  const round = kind === "status" || kind === "yes" || kind === "yesBad";
   return (
-    <span className={cn(pillBase, "rounded-md", colorFor(value).pill, className)} title={value}>
+    <span className={cn(pillBase, round ? "rounded-full" : "rounded-md", colorOf(kind, value).pill, className)} title={value}>
       <span className="truncate">{value}</span>
     </span>
   );
@@ -61,7 +72,7 @@ export function TagList({
   wrap = false,
 }: {
   values: string[];
-  kind: "value" | "person";
+  kind: TagKind;
   max?: number;
   /** Wrap onto more lines instead of "+N" (detail view). */
   wrap?: boolean;
@@ -71,7 +82,7 @@ export function TagList({
   const more = values.length - shown.length;
   return (
     <span className={cn("flex min-w-0 max-w-full items-center gap-1", wrap && "flex-wrap gap-y-1.5")} title={values.join("; ")}>
-      {shown.map((v) => (kind === "person" ? <PersonTag key={v} name={v} className="min-w-0" /> : <ValueTag key={v} value={v} className="min-w-0" />))}
+      {shown.map((v) => (kind === "person" ? <PersonTag key={v} name={v} className="min-w-0" /> : <ValueTag key={v} value={kind === "status" ? statusLabel(v) : v} kind={kind} className="min-w-0" />))}
       {more > 0 && (
         <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-muted">
           +{more}
