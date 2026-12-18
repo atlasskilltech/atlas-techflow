@@ -6,18 +6,19 @@
  * "ATLAS TechTrack · TARA", paste the key and connect. The key is shown once.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Copy, KeyRound, Plus, Trash2, UserCheck } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { isSuperAdmin } from "@/lib/auth/roles";
 import { AGENT_AVATAR, AGENT_MEANING, AGENT_NAME } from "@/lib/agent/persona";
 import { fmtDate } from "@/lib/utils";
+import { AgentAutonomyPanel, useAgentAccess } from "@/components/agent/autonomy-panel";
 
 interface KeyView {
   id: string;
@@ -35,6 +36,119 @@ interface Payload {
   keys: KeyView[];
   scopes: { id: string; label: string }[];
   agentApiUrl: string;
+}
+
+interface OwnerPerson {
+  userId: string;
+  email: string;
+  name: string;
+}
+interface OwnerPayload {
+  owner: OwnerPerson | null;
+  backup: OwnerPerson | null;
+  candidates: { id: string; name: string; email: string; role: string }[];
+}
+
+/**
+ * TARA's owner and backup (Agent Owner Standard v1): who approves the work TARA does
+ * by herself. Empty = no owner, and everything works as before.
+ */
+function OwnerCard() {
+  const toast = useToast();
+  const [data, setData] = useState<OwnerPayload | null>(null);
+  const [ownerId, setOwnerId] = useState("");
+  const [backupId, setBackupId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/agent/owner", { cache: "no-store" });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || "Could not load TARA's owner");
+      setData(out);
+      setOwnerId(out.owner?.userId ?? "");
+      setBackupId(out.backup?.userId ?? "");
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    // Async data load; setState happens only after the fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/agent/owner", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ownerId, backupId: ownerId ? backupId : "" }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || "Could not save TARA's owner");
+      toast.success(out.owner ? "TARA's owner saved" : "TARA has no owner now");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const people = data?.candidates ?? [];
+  return (
+    <Card>
+      <CardHeader
+        title={`${AGENT_NAME}'s owner`}
+        subtitle={`Approves what ${AGENT_NAME} prepares by herself (with the backup or a Super Admin). What someone asks for in their own chat is still confirmed by that person. Active, institutional users only.`}
+      />
+      <CardBody className="space-y-3">
+        {error ? <p className="text-sm text-red">{error}</p> : null}
+        {!data ? (
+          <Spinner />
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Owner">
+                {(id) => (
+                  <Select id={id} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+                    <option value="">— No owner (works as before) —</option>
+                    {people.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.email})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Backup (optional)">
+                {(id) => (
+                  <Select id={id} value={ownerId ? backupId : ""} disabled={!ownerId} onChange={(e) => setBackupId(e.target.value)}>
+                    <option value="">— No backup —</option>
+                    {people
+                      .filter((p) => p.id !== ownerId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.email})
+                        </option>
+                      ))}
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <Button onClick={save} disabled={busy}>
+              {busy ? <Spinner /> : <UserCheck className="h-4 w-4" />} Save owner
+            </Button>
+          </>
+        )}
+      </CardBody>
+    </Card>
+  );
 }
 
 async function copy(text: string): Promise<boolean> {
@@ -57,6 +171,8 @@ export default function IntelligenceOsPage() {
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [plain, setPlain] = useState("");
+  // TARA's owner / backup manage her missions and approvals here too (not the keys)
+  const access = useAgentAccess();
 
   const load = useCallback(async () => {
     try {
@@ -77,6 +193,15 @@ export default function IntelligenceOsPage() {
   }, [user, load]);
 
   if (user && !isSuperAdmin(user.role)) {
+    if (access === "loading") return <Spinner />;
+    if (access === "yes") {
+      return (
+        <div className="space-y-5">
+          <PageHeader title={AGENT_NAME} description={`You are ${AGENT_NAME}'s owner: approve what she prepared by herself and manage her missions.`} />
+          <AgentAutonomyPanel />
+        </div>
+      );
+    }
     return <EmptyState title="Super Admins only" message="Only a Super Admin connects TechTrack to IntelligenceOS." />;
   }
 
@@ -135,6 +260,10 @@ export default function IntelligenceOsPage() {
           </div>
         </CardBody>
       </Card>
+
+      <OwnerCard />
+
+      <AgentAutonomyPanel />
 
       <Card>
         <CardHeader title="Create a key" subtitle="Shown once. Only a hash of it is kept." />

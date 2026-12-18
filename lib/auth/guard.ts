@@ -1,9 +1,10 @@
 /**
  * Server-side current-user helper for Route Handlers. SERVER-ONLY.
- * Re-reads the user from the DB so role changes and deletions take effect
+ * Re-reads the user from the DB so role changes, deletions and deactivation take effect
  * immediately (a stale cookie can't keep elevated access).
  */
 import { findById, updateUser } from "@/lib/db/users";
+import { isActiveUser } from "./active";
 import { memberByEmail } from "@/lib/db/workspace";
 import { ensureTeams, releaseMember } from "@/lib/db/teams";
 import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
@@ -15,10 +16,14 @@ import { bootstrapSuperAdmins, isAdmin } from "@/lib/auth/roles";
 export async function currentUser(): Promise<User | null> {
   // an IntelligenceOS Agent API call acting as a named person (lib/intos/acting.ts)
   const acting = actingUserId();
-  if (acting) return findById(acting);
+  if (acting) {
+    const who = await findById(acting);
+    return isActiveUser(who) ? who : null; // never act as a deactivated person
+  }
   const session = await readSession();
   if (!session) return null;
   let user = await findById(session.sub);
+  if (user && !isActiveUser(user)) return null; // a deactivated account's cookie stops working at once
   if (user) await promoteBootstrapSuperAdmin(user);
   if (user && !isAdmin(user.role) && !user.workspace) {
     await ensureTeams(); // the one-time teams upgrade sets most people's workspace

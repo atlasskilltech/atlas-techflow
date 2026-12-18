@@ -6,6 +6,7 @@ import {
   Loader2,
   Mail,
   Pencil,
+  Power,
   ShieldAlert,
   Trash2,
   UserPlus,
@@ -121,6 +122,20 @@ export default function UsersPage() {
     if (ok) await run(send(`/api/users/${u.id}`, "DELETE"), "User deleted.", "Could not delete user.");
   };
 
+  const setActive = async (u: User, active: boolean) => {
+    const who = u.name || u.email;
+    if (!active) {
+      const ok = await confirm({
+        title: `Deactivate ${who}?`,
+        message: "They can't sign in, and IntelligenceOS can't act as them, until an admin reactivates the account. Nothing they did is removed.",
+        confirmLabel: "Deactivate",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    await run(send(`/api/users/${u.id}`, "PUT", { active }), active ? `${who} is active again.` : `${who} is deactivated.`, "Could not change the account.");
+  };
+
   // ── team actions (Admin) ──
   const updateTeam = (t: Team, patch: Partial<Pick<Team, "name" | "workspace" | "managerId">>) =>
     run(send(`/api/teams/${t.id}`, "PUT", patch), "Team updated.", "Could not update team.");
@@ -163,7 +178,7 @@ export default function UsersPage() {
   const designationOf = (u: User) => designations[(u.email ?? "").trim().toLowerCase()] ?? "";
   const rosterHref = myTeam ? `/${myTeam.workspace}/roster` : null;
 
-  const rowProps = { me, isAdmin, teams, designationOf, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser };
+  const rowProps = { me, isAdmin, teams, designationOf, onRole: changeRole, onTeam: changeTeam, onEdit: editUser, onDelete: removeUser, onActive: setActive };
 
   return (
     <div className="space-y-6">
@@ -573,6 +588,7 @@ interface RowProps {
   onTeam: (u: User, teamId: string) => void;
   onEdit: (u: User, patch: { name: string; email?: string }) => Promise<boolean>;
   onDelete: (u: User) => void;
+  onActive: (u: User, active: boolean) => void;
 }
 
 function TeamCard({
@@ -704,6 +720,7 @@ function UserTable({
   onTeam,
   onEdit,
   onDelete,
+  onActive,
 }: RowProps & { users: User[]; showTeam: boolean }) {
   const typeName = useTypeName();
   const [editing, setEditing] = useState<string | null>(null);
@@ -769,6 +786,11 @@ function UserTable({
                       <span>
                         {u.name || "—"}
                         {u.id === me.id ? <span className="ml-1.5 text-xs font-normal text-muted">(you)</span> : null}
+                        {u.active === false ? (
+                          <Badge tone="red" className="ml-1.5">
+                            Deactivated
+                          </Badge>
+                        ) : null}
                       </span>
                     )}
                   </div>
@@ -851,6 +873,16 @@ function UserTable({
                         {canManageRole(me.role, u.role) || !isAdmin ? (
                           <Button variant="outline" onClick={() => startEdit(u)} aria-label="Edit user">
                             <Pencil className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                        {isAdmin && u.id !== me.id && canManageRole(me.role, u.role) ? (
+                          <Button
+                            variant="outline"
+                            onClick={() => onActive(u, u.active === false)}
+                            aria-label={u.active === false ? "Reactivate user" : "Deactivate user"}
+                            title={u.active === false ? "Reactivate" : "Deactivate"}
+                          >
+                            <Power className="h-4 w-4" />
                           </Button>
                         ) : null}
                         {u.id !== me.id && (canManageRole(me.role, u.role) || !isAdmin) ? (

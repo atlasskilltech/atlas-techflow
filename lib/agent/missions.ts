@@ -1,0 +1,383 @@
+/**
+ * TARA's missions (agent_missions_techtrack): the store, the scheduler tick and the runner.
+ * SERVER-ONLY. ATLAS Agent Autonomy Standard v1. Rules in ./missions-core.ts and ./autonomy.ts.
+ *
+ * - A run is CLAIMED with a conditional UPDATE that moves next_run_at forward (compare-and-set on
+ *   the value read), so several server processes never run one mission twice. A missed run is
+ *   skipped, not replayed. The tick runs in the web process (lib/sync/scheduler.ts) — TechTrack has
+ *   no separate worker, so missions never depend on an optional process.
+ * - It runs as TARA's owner (fallback: the first active Super Admin). Reads use Super-Admin-equivalent
+ *   scope (every team type + techtrack_database); writes go through POST /api/workspace/[id] as the
+ *   runner, inside their own permissions.
+ * - Each card it prepares is auto-run (kinds in autoRunKinds) or waits for the owner (notifyOwnerWaiting).
+ *   Every outcome is recorded (agent_proposals_techtrack + activity, source "mission"); a failure is
+ *   recorded and never thrown out of the sweep.
+ * - The report goes to the owner + backup (no owner: the Super Admins) in-app and by e-mail.
+ */
+import { randomUUID } from "node:crypto";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import { ensureSchema, getPool } from "@/lib/db/mysql";
+import { findById, listAll } from "@/lib/db/users";
+import { defaultTypeId } from "@/lib/db/team-types";
+import { isActiveUser } from "@/lib/auth/active";
+import { isSuperAdmin } from "@/lib/auth/roles";
+import type { User } from "@/lib/auth/types";
+import { notify } from "@/lib/notifications/store";
+import { sendMail } from "@/lib/email/sendgrid";
+import { record } from "@/lib/intos/activity";
+import { runAs } from "@/lib/intos/acting";
+import { buildBrain } from "@/lib/intos/brain";
+import { runAgent } from "./agent";
+import { AiError } from "./openai";
+import { portalTickets, visiblePortalTickets } from "./portal-tickets";
+import { verifyAction } from "./action-token";
+import { executeAction } from "./execute";
+import { getAgentOwner, notifyOwnerWaiting } from "./owner-store";
+import { waitingRecipients } from "./owner";
+import { getAutonomy } from "./autonomy-store";
+import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy";
+import { insertProposal } from "./proposals";
+import { nextRunAt, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
+import type { AgentCard } from "./types";
+import { aiKey } from "./openai";
+import { putSetting } from "./settings-store";
+
+interface MissionRow extends MissionView {
+  prompt: string | null;
+  lastAlertKey: string | null;
+}
+
+function toMission(r: RowDataPacket): MissionRow {
+  const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : null);
+  return {
+    id: String(r.id),
+    key: r.mission_key ? String(r.mission_key) : null,
+    name: String(r.name),
+    kind: r.kind as MissionKind,
+    schedule: r.schedule as MissionSchedule,
+    atMinute: Number(r.at_minute ?? 0),
+    enabled: !!Number(r.enabled),
+    nextRunAt: iso(r.next_run_at)!,
+    lastRunAt: iso(r.last_run_at),
+    lastOk: r.last_ok == null ? null : !!Number(r.last_ok),
+    lastSummary: r.last_summary ? String(r.last_summary) : null,
+    prompt: r.prompt ? String(r.prompt) : null,
+    lastAlertKey: r.last_alert_key ? String(r.last_alert_key) : null,
+  };
+}
+
+let seeded: Promise<void> | null = null;
+
+/** Seed TARA's standing missions once (INSERT IGNORE on the fixed key: an admin's change is kept). */
+export function ensureSeeds(): Promise<void> {
+  if (!seeded) {
+    seeded = (async () => {
+      await ensureSchema();
+      const now = new Date();
+      for (const s of SEEDS) {
+        await getPool().query(
+          `INSERT IGNORE INTO agent_missions_techtrack (id, mission_key, name, kind, prompt, schedule, at_minute, enabled, run_as_user_id, created_by, next_run_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, 'seed', ?, ?, ?)`,
+          [randomUUID(), s.key, s.name, s.kind, s.prompt, s.schedule, s.atMinute, nextRunAt(s.schedule, s.atMinute, now), now, now],
+        );
+      }
+    })().catch((err) => {
+      seeded = null;
+      throw err;
+    });
+  }
+  return seeded;
+}
+
+export async function listMissions(): Promise<MissionView[]> {
+  await ensureSeeds();
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT * FROM agent_missions_techtrack ORDER BY created_at ASC");
+  return rows.map(toMission).map((m) => {
+    const { prompt, lastAlertKey, ...view } = m;
+    void prompt;
+    void lastAlertKey;
+    return view;
+  });
+}
+
+export async function setMissionEnabled(id: string, enabled: boolean, me: Pick<User, "id" | "role">): Promise<boolean> {
+  await ensureSeeds();
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT * FROM agent_missions_techtrack WHERE id = ? LIMIT 1", [id]);
+  if (!rows.length) return false;
+  const m = toMission(rows[0]);
+  const now = new Date();
+  await getPool().query("UPDATE agent_missions_techtrack SET enabled = ?, next_run_at = ?, updated_at = ? WHERE id = ?", [
+    enabled ? 1 : 0,
+    nextRunAt(m.schedule, m.atMinute, now),
+    now,
+    id,
+  ]);
+  record({ kind: "settings", state: "done", title: `${enabled ? "Turned on" : "Turned off"} the mission "${m.name}"`, role: me.role, userId: me.id });
+  return true;
+}
+
+/** Missions running in this process right now (Run now + the tick never overlap here). */
+const running = new Set<string>();
+
+/** Run one mission now, detached. False when it is unknown or already running. */
+export async function runMissionNow(id: string): Promise<boolean> {
+  await ensureSeeds();
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT * FROM agent_missions_techtrack WHERE id = ? LIMIT 1", [id]);
+  if (!rows.length || running.has(id)) return false;
+  void runMission(toMission(rows[0])).catch((err) => console.error("[agent:missions] run", err));
+  return true;
+}
+
+/** Claim and run every due mission. Never throws. */
+export async function tickMissions(now = new Date()): Promise<number> {
+  try {
+    await ensureSeeds();
+    const p = getPool();
+    const [due] = await p.query<RowDataPacket[]>("SELECT * FROM agent_missions_techtrack WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at ASC LIMIT 5", [now]);
+    let ran = 0;
+    for (const r of due) {
+      const m = toMission(r);
+      // compare-and-set on the next_run_at we read: only one process wins the claim
+      const [claim] = await p.query<ResultSetHeader>("UPDATE agent_missions_techtrack SET next_run_at = ?, updated_at = ? WHERE id = ? AND next_run_at = ?", [
+        nextRunAt(m.schedule, m.atMinute, now),
+        now,
+        m.id,
+        r.next_run_at,
+      ]);
+      if (claim.affectedRows !== 1) continue;
+      await runMission(m).catch((err) => console.error("[agent:missions] run", err));
+      ran++;
+    }
+    return ran;
+  } catch (err) {
+    console.error("[agent:missions] tick", err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
+
+/** Who runs, who reads, and who is told. */
+export async function missionPeople(): Promise<{ runner: User | null; reader: User | null; recipients: string[] }> {
+  const setting = await getAgentOwner();
+  const users = await listAll().catch(() => [] as User[]);
+  const supers = users.filter((u) => isActiveUser(u) && isSuperAdmin(u.role));
+  let owner: User | null = null;
+  if (setting.owner) {
+    const u = await findById(setting.owner.userId).catch(() => null);
+    if (u && isActiveUser(u)) owner = u;
+  }
+  const runner = owner ?? supers[0] ?? null;
+  return { runner, reader: supers[0] ?? runner, recipients: waitingRecipients(setting, supers.map((u) => u.email)) };
+}
+
+/** A Request for the work a mission does with no browser behind it (runAs gives the identity). */
+function missionRequest(): Request {
+  const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  return new Request(`${base}/api/agent/missions`);
+}
+
+export interface CardOutcome {
+  title: string;
+  kind: string;
+  outcome: "saved" | "waiting" | "failed";
+  note?: string;
+}
+
+/**
+ * Auto-run or send to the owner each card a mission prepared. One failure never stops the rest. Exported for tests.
+ */
+export async function applyMissionCards(
+  cards: AgentCard[],
+  opts: { runner: User; mission: { id: string; name: string }; autonomy: AutonomySetting; recipients: string[]; workspace: string },
+  deps: { execute?: typeof executeAction; insert?: typeof insertProposal; notifyOwner?: typeof notifyOwnerWaiting } = {},
+): Promise<CardOutcome[]> {
+  const execute = deps.execute ?? executeAction;
+  const insert = deps.insert ?? insertProposal;
+  const notifyOwner = deps.notifyOwner ?? notifyOwnerWaiting;
+  const out: CardOutcome[] = [];
+  for (const card of cards.slice(0, Math.max(0, opts.autonomy.maxProposalsPerRun))) {
+    try {
+      if (card.state === "done") {
+        out.push({ title: card.title, kind: card.kind, outcome: "saved" });
+        continue;
+      }
+      const checked = verifyAction(card.token, opts.runner.id);
+      if ("error" in checked) {
+        out.push({ title: card.title, kind: card.kind, outcome: "failed", note: checked.error });
+        continue;
+      }
+      const action = checked.action;
+      const kind = kindOf(action);
+      if (routeFor(kind, opts.autonomy) === "auto") {
+        const r = await runAs(opts.runner.id, () => execute(missionRequest(), opts.runner, action)).catch((err: unknown) => ({
+          ok: false as const,
+          error: err instanceof Error ? err.message : "Could not save.",
+          status: 500,
+        }));
+        await insert({
+          status: r.ok ? "done" : "failed",
+          card: { ...card, origin: "agent" },
+          action,
+          mission: opts.mission,
+          runAsUserId: opts.runner.id,
+          note: r.ok ? `Saved by itself in ${r.logLabel}.` : r.error,
+          decidedBy: "auto-run",
+        }).catch((err) => console.error("[agent:missions] ledger", err));
+        record({
+          kind: "action",
+          state: r.ok ? "done" : "failed",
+          title: `${r.ok ? "Did by itself" : "Could not do by itself"}: ${KIND_LABELS[kind]} — ${card.title}`,
+          role: opts.runner.role,
+          userId: opts.runner.id,
+          source: "mission",
+          mission: opts.mission.name,
+        });
+        out.push({ title: card.title, kind: card.kind, outcome: r.ok ? "saved" : "failed", ...(r.ok ? {} : { note: r.error }) });
+      } else {
+        const id = await insert({ status: "pending", card: { ...card, origin: "agent" }, action, mission: opts.mission, runAsUserId: opts.runner.id });
+        record({ kind: "proposal", state: "waiting", title: `Waiting for the owner: ${card.title}`, role: opts.runner.role, userId: opts.runner.id, source: "mission", mission: opts.mission.name });
+        notifyOwner({ id, title: `${opts.mission.name}: ${card.title}`, workspace: card.workspace || opts.workspace, logKey: "agent" }, opts.recipients);
+        out.push({ title: card.title, kind: card.kind, outcome: "waiting" });
+      }
+    } catch (err) {
+      console.error("[agent:missions] card", err);
+      out.push({ title: card.title, kind: card.kind, outcome: "failed", note: err instanceof Error ? err.message : "failed" });
+    }
+  }
+  return out;
+}
+
+/** What missions did by themselves in the last 24 h (for the daily summary). */
+async function lastDayMissionWork(): Promise<string[]> {
+  try {
+    const [rows] = await getPool().query<RowDataPacket[]>(
+      "SELECT title, state, mission FROM agent_activity_techtrack WHERE source = 'mission' AND kind = 'action' AND started_at >= ? ORDER BY started_at DESC LIMIT 30",
+      [new Date(Date.now() - 24 * 3600_000)],
+    );
+    return rows.map((r) => `${r.mission ? `[${r.mission}] ` : ""}${r.title}${r.state === "failed" ? " (failed)" : ""}`);
+  } catch {
+    return [];
+  }
+}
+
+async function deliver(recipients: string[], workspace: string, subject: string, body: string, recordId: string): Promise<void> {
+  if (!recipients.length) return;
+  await notify(recipients, { kind: "agent_mission", workspace, logKey: "agent", recordId, title: subject.slice(0, 255), body: body.slice(0, 1000), actor: "TARA" });
+  for (const to of recipients) {
+    await sendMail({ to, subject, text: body, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(body)}</pre>` }).catch(() => undefined);
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+async function finish(m: MissionRow, ok: boolean, summary: string, alertKey?: string | null): Promise<void> {
+  const now = new Date();
+  await getPool()
+    .query(
+      `UPDATE agent_missions_techtrack SET last_run_at = ?, last_ok = ?, last_summary = ?, updated_at = ?${alertKey !== undefined ? ", last_alert_key = ?" : ""} WHERE id = ?`,
+      alertKey !== undefined ? [now, ok ? 1 : 0, summary.slice(0, 20_000), now, alertKey, m.id] : [now, ok ? 1 : 0, summary.slice(0, 20_000), now, m.id],
+    )
+    .catch((err) => console.error("[agent:missions] finish", err));
+}
+
+/** Run one mission. Never throws: the outcome is recorded on the mission row and in the activity log. */
+export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary: string }> {
+  if (running.has(m.id)) return { ok: false, summary: "Already running." };
+  running.add(m.id);
+  const started = Date.now();
+  const ref = randomUUID();
+  // the hourly watcher is a repeated system event: it is logged only when its outcome changes
+  const quiet = m.kind === "watcher";
+  if (!quiet) record({ kind: "mission", state: "started", title: `Mission started: ${m.name}`, ref, source: "mission", mission: m.name });
+  try {
+    const result = await runMissionBody(m);
+    await finish(m, result.ok, result.summary, result.alertKey);
+    record({
+      kind: "mission",
+      state: result.ok ? "done" : "failed",
+      title: `Mission ${result.ok ? "finished" : "failed"}: ${m.name}`,
+      ref,
+      durationMs: Date.now() - started,
+      source: "mission",
+      mission: m.name,
+      ...(quiet ? { dedupe: { key: `mission:${m.id}`, signature: `${result.ok}|${result.alertKey ?? ""}` } } : {}),
+    });
+    return result;
+  } catch (err) {
+    const summary = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+    await finish(m, false, summary);
+    record({ kind: "mission", state: "failed", title: `Mission failed: ${m.name}`, ref, durationMs: Date.now() - started, source: "mission", mission: m.name });
+    return { ok: false, summary };
+  } finally {
+    running.delete(m.id);
+  }
+}
+
+async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null }> {
+  const { runner, reader, recipients } = await missionPeople();
+  if (!runner || !reader) return { ok: false, summary: "Nobody to run as: set TARA's owner, or add an active Super Admin." };
+  if (m.kind === "eval") {
+    // golden questions against stubbed tools: nothing reads or writes the database; the score is kept
+    if (!aiKey()) return { ok: false, summary: "No AI key (AI_API_KEY) — the eval could not run." };
+    const { runEvals } = await import("./evals");
+    const out = await runEvals(reader);
+    const failed = out.results.filter((r) => !r.pass);
+    await putSetting("eval_last", { at: new Date().toISOString(), passed: out.passed, total: out.total, failed: failed.map((r) => ({ id: r.id, reasons: r.reasons })) }, "eval").catch(() => undefined);
+    const summary = `${out.passed}/${out.total} golden questions passed.${failed.length ? `\nFailed: ${failed.map((r) => `${r.id} (${r.reasons.join("; ")})`).join("\n")}` : ""}`;
+    return { ok: failed.length === 0, summary };
+  }
+  const workspace = runner.workspace || (await defaultTypeId());
+  const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const brain = await runAs(reader.id, () => buildBrain(reader, visiblePortalTickets, { all: true }));
+
+  if (m.kind === "watcher") {
+    const d = watcherDecision(brain.observations, m.lastAlertKey);
+    if (!d.alerts.length) return { ok: true, summary: "Nothing needs attention.", alertKey: null };
+    const summary = `Needs attention:\n${d.alerts.map((a) => `• ${a}`).join("\n")}`;
+    if (d.alert) await deliver(recipients, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`);
+    return { ok: true, summary: d.alert ? summary : `${summary}\n(Same as last time — not sent again.)`, alertKey: d.key };
+  }
+
+  const autonomy = await getAutonomy();
+  const prompt = m.prompt || m.name;
+  let reply = "";
+  let cards: AgentCard[] = [];
+  let ok = true;
+  let numberNote = "";
+  try {
+    const out = await runAs(runner.id, () =>
+      runAgent({
+        me: runner,
+        current: workspace,
+        history: [{ role: "user", content: prompt }],
+        portalTickets: (a) => runAs(reader.id, () => portalTickets(a)),
+        mission: { name: m.name, maxProposals: autonomy.maxProposalsPerRun, readAll: true },
+        evidence: [JSON.stringify(brain)],
+        extraContext: `BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`,
+      }),
+    );
+    reply = out.reply;
+    cards = out.proposals;
+    if (out.unsupported?.length) numberNote = ` (${out.unsupported.length} figure(s) could not be traced)`;
+  } catch (err) {
+    ok = false;
+    const why = err instanceof AiError ? err.message : "TARA couldn't think just now.";
+    reply = [`${why} Here is what the brain shows:`, ...brain.observations.map((o) => `• ${o}`)].join("\n");
+  }
+  const outcomes = cards.length ? await applyMissionCards(cards, { runner, mission: { id: m.id, name: m.name }, autonomy, recipients, workspace }) : [];
+  const lines = [reply.trim() || "(no report)"];
+  const saved = outcomes.filter((o) => o.outcome === "saved");
+  const waiting = outcomes.filter((o) => o.outcome === "waiting");
+  const failed = outcomes.filter((o) => o.outcome === "failed");
+  if (saved.length) lines.push("", "Done by itself:", ...saved.map((o) => `• ${o.title}`));
+  if (waiting.length) lines.push("", "Waiting for your approval (IntelligenceOS page in TechTrack):", ...waiting.map((o) => `• ${o.title}`));
+  if (failed.length) lines.push("", "Could not do:", ...failed.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
+  if (m.kind === "analysis") {
+    const work = await lastDayMissionWork();
+    if (work.length) lines.push("", "What missions did by themselves in the last 24 h:", ...work.map((w) => `• ${w}`));
+  }
+  const summary = lines.join("\n");
+  await deliver(recipients, workspace, `${m.name} — ${day}${numberNote}`, summary, `mission:${m.id}:${day}:${Date.now()}`);
+  return { ok, summary };
+}

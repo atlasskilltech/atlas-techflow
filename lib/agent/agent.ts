@@ -30,6 +30,8 @@ import { choicesFor, istClock, normalizeValues, ticketLogOf, type Choices } from
 import { signAction, type AgentAction } from "./action-token";
 import type { SaveResult } from "./execute";
 import { fuzzyPick, fuzzyRank } from "./fuzzy";
+import { DATABASE_TOOL_DESCRIPTION, runDatabaseTool } from "./database";
+import { checkNumbers, fixPrompt, unsupportedNote } from "./number-check";
 
 const MAX_STEPS = 8;
 /** A whole turn must answer well inside the web server's / proxy's time limit. */
@@ -47,6 +49,9 @@ export interface AgentReply {
   facts?: Record<string, string>;
   /** Entries found this turn, shown under the reply as links that open them. */
   links?: AgentLink[];
+  /** Number check (Agent Autonomy Standard v1, Phase 4): figures checked, and those not found in the tool results. */
+  numbersChecked?: number;
+  unsupported?: string[];
 }
 
 interface Ctx {
@@ -68,6 +73,21 @@ interface Ctx {
   said: string;
   /** Entries found this turn (search results, portal tickets), shown as links. */
   links: AgentLink[];
+  /** Set when a mission runs TARA by herself (Agent Autonomy Standard v1): her cards are agent-originated. */
+  mission?: MissionContext;
+}
+
+/** A mission running TARA: its name, the cap on proposals, and whether it reads the whole database. */
+export interface MissionContext {
+  name: string;
+  maxProposals: number;
+  /** Super-Admin-equivalent READ scope (every team type + techtrack_database). Writes stay the runner's own. */
+  readAll: boolean;
+}
+
+/** May this turn use techtrack_database? Admins / Super Admins, and TARA's own read-all missions. */
+export function canReadDatabase(ctx: Pick<Ctx, "me" | "mission">): boolean {
+  return isAdmin(ctx.me.role) || !!ctx.mission?.readAll;
 }
 
 const show = (v: LogValue | undefined) => (v === null || v === undefined || v === "" ? "—" : String(v));
@@ -269,6 +289,15 @@ export function cardKey(c: Pick<Proposal, "kind" | "title" | "fields">): string 
  */
 function pushCard(ctx: Ctx, card: Proposal): { ok: true; note: string } | { error: string } {
   const key = cardKey(card);
+  if (ctx.mission) {
+    // a mission may prepare several changes, at most maxProposals per run, each once
+    if (ctx.proposals.some((p) => cardKey(p) === key)) return { error: "You already prepared exactly this change in this run." };
+    if (ctx.proposals.length >= ctx.mission.maxProposals) {
+      return { error: `This run has already prepared ${ctx.mission.maxProposals} change(s), the most a mission may. Don't prepare more; mention the rest in your summary.` };
+    }
+    ctx.proposals.push({ ...card, origin: "agent" });
+    return { ok: true, note: "Prepared. The app saves it by itself or sends it to TARA's owner, depending on the kind. Mention it in one line of your summary." };
+  }
   if (ctx.proposals.some((p) => cardKey(p) === key)) {
     return { error: "This card is already shown in this reply. Don't prepare it again: tell the person in one line to press Confirm." };
   }
@@ -572,7 +601,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       if (typeof cfg === "string") return { error: cfg };
       const log = pickLog(cfg, undefined);
       if (typeof log === "string") return { error: log };
-      if (ctx.proposals.some((p) => p.kind === "add")) {
+      if (!ctx.mission && ctx.proposals.some((p) => p.kind === "add")) {
         return { error: "A ticket was already created in this reply. Don't create another; just tell the person it is done." };
       }
       const manager = can(ctx.me.role, "editLogs");
@@ -786,7 +815,37 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       });
     },
   },
+
+  techtrack_database: {
+    def: fn(
+      "techtrack_database",
+      DATABASE_TOOL_DESCRIPTION,
+      {
+        op: { type: "string", enum: ["tables", "schema", "count", "find", "distinct", "group"], description: "What to do." },
+        table: str("Table name (e.g. records_techtrack, portal_tickets_techtrack, reviews_techtrack). Not needed for op tables."),
+        column: str("For distinct / group: the column."),
+        columns: { type: "array", items: { type: "string" }, description: "For find: only these columns." },
+        filters: {
+          type: "array",
+          description: "Conditions, all must hold.",
+          items: { type: "object", properties: { column: { type: "string" }, op: { type: "string" }, value: {} }, required: ["column"] },
+        },
+        orderBy: str("For find: column to sort by (newest / largest first unless desc is false)."),
+        desc: { type: "boolean", description: "For find: false = ascending." },
+        limit: { type: "integer", description: "For find: rows per page (default 50, max 500). For group / distinct: max groups (100)." },
+        offset: { type: "integer", description: "For find: rows to skip (paging)." },
+      },
+      ["op"],
+    ),
+    run: async (ctx, a) => {
+      if (!canReadDatabase(ctx)) return { error: "Only Admins and Super Admins can read the database directly." };
+      return runDatabaseTool(a);
+    },
+  },
 };
+
+/** Every tool TARA can call (the eval suite stubs them all). */
+export const TOOL_NAMES = Object.keys(TOOLS);
 
 /** Portal tickets found: each one a link (its own portal URL, else the Portal Tickets page). */
 export function portalLinks(ctx: Pick<Ctx, "links" | "current">, out: unknown) {
@@ -864,7 +923,19 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
     "- Answers to questions (counts, lists, status): give the answer directly and briefly — a number or a short list — no preamble.",
     "- \"My open / pending work items / tickets\": call search_entries with mine:true and open:true (open = every status that is not done: To do, In progress, In review, On hold …), AND portal_tickets with open:true. Never say there are none unless BOTH came back empty. Never filter by status \"open\" — no work item has that status.",
     "- When you list entries, give each one's title and status in one short line (newest first, at most 10, then \"and N more\"). The app shows a clickable link to every entry found under your reply, so don't paste URLs or ids; you can say \"tap one to open it\".",
-    "- Answer only from the tools. Never invent entries, numbers, names or choices.",
+    "- Answer only from the tools. Never invent entries, numbers, names or choices. Every number you give must come from a tool result.",
+    ...(canReadDatabase(ctx)
+      ? ["- For figures no other tool gives (scorecards, reviews, uptime, portal ticket counts, sync state …), read the tables with techtrack_database (start with op tables / schema)."]
+      : []),
+    ...(ctx.mission
+      ? [
+          "",
+          `MISSION MODE — you are running the mission "${ctx.mission.name}" by yourself; nobody is chatting with you.`,
+          "- Act only on what the mission asks. Never act on people or team types outside your scope.",
+          `- You MAY prepare changes with create_ticket / propose_update_entry / propose_delete_entry (at most ${ctx.mission.maxProposals} in this run). Prepare one only when the data clearly calls for it. Don't ask questions: there is nobody to answer — skip anything you can't work out.`,
+          "- Your final reply is the report: plain text, short lines, no questions back.",
+        ]
+      : []),
     "- If a tool returns an error, say in one plain line what is wrong and ask for the one thing needed.",
     "- Reply in the person's language (Hindi / Hinglish / English).",
     "- Pictures: the person may attach screenshots (an error, a page). Use what they show (error text, page, portal) to fill the ticket's title and remarks.",
@@ -893,11 +964,20 @@ export async function runAgent(input: {
   save?: (a: AgentAction) => Promise<SaveResult>;
   /** Answers already matched earlier in this chat (since the last ticket was created). */
   known?: Record<string, string>;
+  /** Set when a mission runs TARA (agent-originated cards, a proposal cap, optional read-all scope). */
+  mission?: MissionContext;
+  /** Extra system context (a mission's brain snapshot). */
+  extraContext?: string;
+  /** Data the turn may quote besides its tool results (a mission's brain), for the number check. */
+  evidence?: string[];
+  /** Replace tools by name (the eval suite runs golden questions against stubbed tools). */
+  toolOverrides?: Record<string, (args: Args) => Promise<unknown>>;
 }): Promise<AgentReply> {
   const ctx: Ctx = {
     me: input.me,
     current: null,
-    workspaces: await workspacesFor(input.me),
+    workspaces: input.mission?.readAll ? await allConfigs() : await workspacesFor(input.me),
+    mission: input.mission,
     proposals: [],
     pending: (input.pendingCards ?? []).map(cardKey),
     save: input.save,
@@ -917,13 +997,41 @@ export async function runAgent(input: {
     portalLinks(c, out);
     return out;
   };
-  const defs = Object.values(TOOLS).map((t) => t.def);
+  for (const [name, fnOverride] of Object.entries(input.toolOverrides ?? {})) tools[name] = (_c, a) => fnOverride(a);
+  const defs = Object.entries(TOOLS)
+    .filter(([name]) => name !== "techtrack_database" || canReadDatabase(ctx) || input.toolOverrides?.techtrack_database)
+    .map(([, t]) => t.def);
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(ctx, !!input.voice, input.known ?? {}) },
+    ...(input.extraContext ? [{ role: "system" as const, content: input.extraContext.slice(0, 16_000) }] : []),
     ...toModel(input.history.slice(-20)),
   ];
   const started = Date.now();
+  // Number check (Phase 4): every figure in the final answer must be traceable to the turn's tool
+  // results (or the evidence a mission hands in, or the person's own words).
+  const sources: string[] = [...(input.evidence ?? []), ctx.said];
+  const checked = async (reply: string): Promise<{ reply: string; numbersChecked: number; unsupported: string[] }> => {
+    let check = checkNumbers(reply, sources);
+    if (check.unsupported.length && TURN_BUDGET_MS - (Date.now() - started) >= 6_000) {
+      try {
+        const fix = await chat(
+          [...messages, { role: "user", content: fixPrompt(check.unsupported) }],
+          defs,
+          Math.min(20_000, TURN_BUDGET_MS - (Date.now() - started)),
+        );
+        const text = typeof fix.content === "string" ? fix.content.trim() : "";
+        if (!fix.tool_calls?.length && text) {
+          reply = text;
+          check = checkNumbers(reply, sources);
+        }
+      } catch (err) {
+        console.error("[agent:number-check] re-ask failed", err instanceof Error ? err.message : err);
+      }
+    }
+    if (check.unsupported.length) reply = `${reply}\n\n${unsupportedNote(check.unsupported.length)}`;
+    return { reply, numbersChecked: check.checked, unsupported: check.unsupported };
+  };
   for (let step = 0; step < MAX_STEPS; step++) {
     const left = TURN_BUDGET_MS - (Date.now() - started);
     if (left < 5_000) {
@@ -932,10 +1040,18 @@ export async function runAgent(input: {
     const msg = await chat(messages, defs, Math.min(30_000, left));
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
     if (!msg.tool_calls?.length) {
-      const reply = (typeof msg.content === "string" ? msg.content : "").trim();
+      const final = await checked((typeof msg.content === "string" ? msg.content : "").trim());
       // a card waiting for Confirm needs no other buttons
       const options = !ctx.proposals.length && ctx.options?.length ? ctx.options : undefined;
-      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}), facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };
+      return {
+        reply: final.reply,
+        proposals: ctx.proposals,
+        ...(options ? { options } : {}),
+        facts: ctx.facts,
+        ...(ctx.links.length ? { links: ctx.links } : {}),
+        numbersChecked: final.numbersChecked,
+        unsupported: final.unsupported,
+      };
     }
     for (const call of msg.tool_calls) {
       let result: unknown;
@@ -947,7 +1063,9 @@ export async function runAgent(input: {
         console.error(`[agent:tool:${call.function.name}]`, err);
         result = { error: "That lookup failed. Try a different question." };
       }
-      messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, 24_000) });
+      const content = JSON.stringify(result).slice(0, 24_000);
+      sources.push(content);
+      messages.push({ role: "tool", tool_call_id: call.id, content });
     }
   }
   return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };

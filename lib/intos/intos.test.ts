@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { internalConfig } from "@/lib/config";
 
 const KEY = { id: "k1", name: "IntelligenceOS", last4: "abcd", scopes: ["read"], createdBy: "a@x", createdAt: "", expiresAt: null, revokedAt: null, lastUsedAt: null };
-const USERS: Record<string, { id: string; email: string; name: string; role: string; workspace?: string }> = {
+const USERS: Record<string, { id: string; email: string; name: string; role: string; workspace?: string; active?: boolean }> = {
   "riya@x.edu": { id: "u1", email: "riya@x.edu", name: "Riya", role: "Member", workspace: "internal" },
+  "gone@x.edu": { id: "u9", email: "gone@x.edu", name: "Gone", role: "Admin", active: false },
 };
+const OWNER = { current: { owner: null, backup: null } as { owner: { userId: string; email: string; name: string } | null; backup: { userId: string; email: string; name: string } | null } };
+vi.mock("@/lib/agent/owner-store", () => ({ getAgentOwner: async () => OWNER.current }));
 
 vi.mock("@/lib/intos/keys", async (orig) => {
   const real = await orig<typeof import("./keys")>();
@@ -46,6 +49,52 @@ describe("TARA Agent API: every data call names a person", () => {
     expect("response" in unknown && unknown.response.status).toBe(403);
     const ok = await guard(req("/brain", { authorization: "Bearer atl_good", "x-intelligenceos-user": "RIYA@x.edu" }), { scope: "read", needUser: true });
     expect("user" in ok && ok.user?.id).toBe("u1");
+  });
+
+  it("refuses a deactivated person with USER_INACTIVE, even when the key alone would do", async () => {
+    const { guard } = await import("./api");
+    for (const needUser of [true, false]) {
+      const g = await guard(req("/brain", { authorization: "Bearer atl_good", "x-intelligenceos-user": "Gone@x.edu" }), { scope: "read", needUser });
+      expect("response" in g && g.response.status).toBe(403);
+      if ("response" in g) expect(await g.response.json()).toMatchObject({ code: "USER_INACTIVE" });
+    }
+  });
+
+  it("never acts as a deactivated person, even inside runAs", async () => {
+    vi.doMock("@/lib/auth/session", () => ({ readSession: async () => null }));
+    const { runAs } = await import("./acting");
+    const { currentUser } = await import("@/lib/auth/guard");
+    expect(await runAs("u9", () => currentUser())).toBeNull();
+  });
+
+  it("names TARA's owner and who approves what in the manifest", async () => {
+    const { manifestFor } = await import("./api");
+    const none = manifestFor({ name: "k", scopes: ["read"], expiresAt: null }, "https://techtrack.test");
+    expect(none.agent).toMatchObject({ owner: null, backup: null });
+    expect(none.approvals).toEqual({ agentOriginated: "owner", personOriginated: "requester" });
+    const set = manifestFor({ name: "k", scopes: ["read"], expiresAt: null }, "https://techtrack.test", {
+      owner: { userId: "u1", email: "riya@x.edu", name: "Riya" },
+      backup: { userId: "u2", email: "dev@x.edu", name: "Dev" },
+    });
+    expect(set.agent.owner).toEqual({ name: "Riya", email: "riya@x.edu" });
+    expect(set.agent.backup).toEqual({ name: "Dev", email: "dev@x.edu" });
+    expect(JSON.stringify(set.agent)).not.toContain("u1");
+  });
+
+  it("the manifest and activity routes carry the stored owner (name + email only)", async () => {
+    OWNER.current = { owner: { userId: "u1", email: "riya@x.edu", name: "Riya" }, backup: null };
+    vi.doMock("./activity", async (orig) => ({
+      ...(await orig<typeof import("./activity")>()),
+      summarize: async () => ({ persona: "TARA", status: { state: "idle", workingNow: [], waitingConfirmations: 0, lastActivityAt: null }, today: {}, recent: [], scope: "own" }),
+    }));
+    const { GET: manifest } = await import("@/app/agent-api/manifest/route");
+    const m = await (await manifest(req("/manifest", { authorization: "Bearer atl_good" }) as never)).json();
+    expect(m.agent.owner).toEqual({ name: "Riya", email: "riya@x.edu" });
+    const { GET: activity } = await import("@/app/agent-api/activity/route");
+    const a = await (await activity(req("/activity", { authorization: "Bearer atl_good", "x-intelligenceos-user": "riya@x.edu" }) as never)).json();
+    expect(a.status.owner).toEqual({ name: "Riya", email: "riya@x.edu" });
+    OWNER.current = { owner: null, backup: null };
+    vi.doUnmock("./activity");
   });
 
   it("refuses an action the key's scopes don't allow, and lists only what they do", async () => {

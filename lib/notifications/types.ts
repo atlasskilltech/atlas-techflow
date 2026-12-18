@@ -13,7 +13,8 @@ export interface AppNotification {
   read: boolean;
 }
 
-/** Where a notification leads: the log, with the entry opened. */
+/** Where a notification leads: the log, with the entry opened (TARA's own notices: her page). */
 export function notificationHref(n: Pick<AppNotification, "workspace" | "logKey" | "recordId">): string {
+  if (n.logKey === "agent") return `/${encodeURIComponent(n.workspace || "internal")}/intelligence-os`;
   return `/${encodeURIComponent(n.workspace)}/logs/${encodeURIComponent(n.logKey)}?open=${encodeURIComponent(n.recordId)}`;
 }

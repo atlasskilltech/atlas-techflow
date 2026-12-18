@@ -14,6 +14,7 @@ import { isAdmin } from "@/lib/auth/roles";
 const ERRORS: Record<string, string> = {
   not_registered:
     "This Google account doesn't have access to TechTrack. Ask an admin to add your email, then try again.",
+  deactivated: "This TechTrack account is deactivated. Ask an admin to reactivate it.",
   cancelled: "Google sign-in was cancelled.",
   state: "Your sign-in session expired. Please try again.",
   google: "Google sign-in failed. Please try again.",

@@ -58,7 +58,15 @@ export async function POST(req: NextRequest) {
     recordTurn(me, out, { kind: "ask", ms: Date.now() - started }); // TARA's live activity (IntelligenceOS)
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, facts: out.facts, links: out.links, via };
     await appendMessage(chatId, reply);
-    return json({ chatId, reply: reply.content, proposals: out.proposals, options: out.options ?? [], links: out.links ?? [] });
+    return json({
+      chatId,
+      reply: reply.content,
+      proposals: out.proposals,
+      options: out.options ?? [],
+      links: out.links ?? [],
+      // the number check on this answer (Agent Autonomy Standard v1, Phase 4)
+      meta: { numbersChecked: out.numbersChecked ?? 0, unsupported: out.unsupported ?? [] },
+    });
   } catch (err) {
     if (err instanceof AiError) return json({ error: err.message }, err.status);
     console.error("[agent:POST]", err);
@@ -68,6 +76,6 @@ export async function POST(req: NextRequest) {
 
 /** What became of the cards on a message, so the model knows what is already saved. */
 function withCardNotes(m: AgentMessage): string {
-  const notes = (m.cards ?? []).map((c) => `[card "${c.title}": ${c.state === "done" ? "saved" : c.state === "cancelled" ? "cancelled" : c.state === "error" ? `failed (${c.note ?? ""})` : "waiting for Confirm"}]`);
+  const notes = (m.cards ?? []).map((c) => `[card "${c.title}": ${c.state === "done" ? "saved" : c.state === "cancelled" ? "cancelled" : c.state === "expired" ? "expired" : c.state === "error" ? `failed (${c.note ?? ""})` : "waiting for Confirm"}]`);
   return [m.content, ...notes].filter(Boolean).join("\n");
 }

@@ -471,6 +471,8 @@ export function AgentPanel({ workspace }: { workspace: string }) {
                           </p>
                         ) : c.state === "cancelled" ? (
                           <p className="mt-3 text-muted">Cancelled</p>
+                        ) : c.state === "expired" ? (
+                          <p className="mt-3 text-muted">Expired — ask TARA again</p>
                         ) : (
                           <>
                             {c.state === "error" && c.note ? <p className="mt-2 text-red">{c.note}</p> : null}

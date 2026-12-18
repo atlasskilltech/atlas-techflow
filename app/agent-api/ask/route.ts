@@ -68,6 +68,8 @@ export async function POST(req: NextRequest) {
           ? { needsConfirmation: true, note: "Open TechTrack and press Confirm on the card in TARA's chat (saved as an IntelligenceOS chat).", link: base }
           : {}),
         ...(chatId ? { chatId } : {}),
+        // the number check on this answer (Agent Autonomy Standard v1, Phase 4)
+        meta: { numbersChecked: out.numbersChecked ?? 0, unsupported: out.unsupported ?? [] },
       });
     } catch (err) {
       recordTurn(me, { proposals: [] }, { kind: "intos", ms: Date.now() - started, failed: true });

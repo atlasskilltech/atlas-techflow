@@ -5,6 +5,7 @@
  */
 import type { NextRequest } from "next/server";
 import { appUrl, guard, json, manifestFor } from "@/lib/intos/api";
+import { getAgentOwner } from "@/lib/agent/owner-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,5 +13,5 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const g = await guard(req, { needUser: false });
   if ("response" in g) return g.response;
-  return json(manifestFor(g.key, appUrl(req)));
+  return json(manifestFor(g.key, appUrl(req), await getAgentOwner()));
 }

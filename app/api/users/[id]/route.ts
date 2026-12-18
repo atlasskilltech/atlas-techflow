@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
-import { countAdmins, countSuperAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
+import { countActiveSuperAdmins, countAdmins, countSuperAdmins, deleteUser, findByEmail, findById, updateUser, type UpdateUserInput } from "@/lib/db/users";
 import type { Role } from "@/lib/auth/types";
 import { allConfigs } from "@/lib/db/team-types";
 import { getTeam, releaseManager, releaseMember, setMemberTeam, setTeamManager, teamOfManager } from "@/lib/db/teams";
@@ -35,7 +35,7 @@ async function inMyTeam(managerId: string, target: { role: string; teamId?: stri
 
 /**
  * PUT — Admin edits anyone but a Super Admin (a Super Admin edits anyone): name,
- * email, role, teamId (Standard User: their team; Manager / Admin / Super Admin:
+ * email, role, active (false = deactivated: no sign-in, no IntelligenceOS acting as them), teamId (Standard User: their team; Manager / Admin / Super Admin:
  * the team they lead; null = none). Manager edits own employee's name.
  */
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -50,6 +50,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     email?: string;
     role?: string;
     teamId?: string | null;
+    active?: boolean;
   };
   if (typeof body.name === "string") body.name = body.name.trim();
 
@@ -81,6 +82,15 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     }
     if (patch.role && isAdmin(target.role) && !isAdmin(patch.role) && (await countAdmins()) <= 1) {
       return Response.json({ error: "Cannot change the role of the only admin." }, { status: 400 });
+    }
+    if (typeof body.active === "boolean" && body.active !== (target.active !== false)) {
+      if (!body.active && id === me.id) {
+        return Response.json({ error: "You can't deactivate your own account." }, { status: 400 });
+      }
+      if (!body.active && isSuperAdmin(target.role) && (await countActiveSuperAdmins()) <= 1) {
+        return Response.json({ error: "Cannot deactivate the only active Super Admin." }, { status: 400 });
+      }
+      patch.active = body.active;
     }
     const role: Role = patch.role ?? target.role;
     if (body.teamId) {

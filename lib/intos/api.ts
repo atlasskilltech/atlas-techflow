@@ -4,12 +4,14 @@
  * guard(req, scope) checks the bearer key (401), the scope (403), the rate limit
  * (429) and — for data / action calls — the named person in
  * `X-IntelligenceOS-User` (403 USER_REQUIRED when missing; a plain-language 403
- * for an unknown person). It never falls back to an admin or the key's issuer.
+ * for an unknown person, 403 USER_INACTIVE for a deactivated one). It never falls back to an admin or the key's issuer.
  * The work then runs inside runAs(person), so every rule is theirs.
  */
 import { findByEmail } from "@/lib/db/users";
+import { isActiveUser } from "@/lib/auth/active";
 import type { User } from "@/lib/auth/types";
 import { findKey, type IntosKey, type Scope } from "./keys";
+import { publicPerson, type AgentOwnerSetting } from "@/lib/agent/owner";
 
 export const SPEC = "atlas-agent-api/1";
 const RATE_PER_MIN = Math.max(10, Number(process.env.INTOS_RATE_PER_MIN) || 120);
@@ -64,6 +66,14 @@ export async function guard(req: Request, opts: { scope?: Scope; needUser: boole
   }
   const user = await findByEmail(email);
   if (!user) return { response: json({ error: `${email} has no TechTrack account. An admin adds people on Users & Teams.` }, 403) };
+  if (!isActiveUser(user)) {
+    return {
+      response: json(
+        { code: "USER_INACTIVE", error: `${email}'s TechTrack account is deactivated. An admin can reactivate it on Users & Teams.` },
+        403,
+      ),
+    };
+  }
   return { key, user };
 }
 
@@ -164,8 +174,11 @@ export const ACTIONS: ManifestAction[] = [
   },
 ];
 
-/** The manifest for this key (only its scopes' actions). Pure. */
-export function manifestFor(key: Pick<IntosKey, "name" | "scopes" | "expiresAt">, appUrl: string) {
+/**
+ * The manifest for this key (only its scopes' actions). Pure. `owner` is TARA's owner
+ * (Agent Owner Standard v1): who approves what TARA does by herself — name and email only.
+ */
+export function manifestFor(key: Pick<IntosKey, "name" | "scopes" | "expiresAt">, appUrl: string, owner?: AgentOwnerSetting) {
   const base = appUrl.replace(/\/+$/, "");
   return {
     spec: SPEC,
@@ -175,7 +188,10 @@ export function manifestFor(key: Pick<IntosKey, "name" | "scopes" | "expiresAt">
       meaning: "Technology Assistant for Requests & Actions",
       role: "Tech Desk · TechTrack",
       ...(base ? { avatarUrl: `${base}/agents/tara.svg` } : {}),
+      owner: publicPerson(owner?.owner),
+      backup: owner?.owner ? publicPerson(owner.backup) : null,
     },
+    approvals: { agentOriginated: "owner", personOriginated: "requester" },
     key: { name: key.name, access: key.scopes.includes("ask") ? "Read + ask" : "Read only", expiresAt: key.expiresAt },
     actions: ACTIONS.filter((a) => key.scopes.includes(a.scope)).map((a) => {
       const { scope, ...rest } = a;
