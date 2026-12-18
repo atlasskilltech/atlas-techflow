@@ -5,6 +5,8 @@
  * scanner opening links can't rate). Pure — unit tested.
  */
 /** Same address as TECH_BCC in lib/email/ticket.ts (not imported: that module imports this one). */
+import { BRAND_GREEN, emailLogoHtml } from "@/lib/brand";
+
 const TECH_BCC = "tech@atlasuniversity.edu.in";
 
 const esc = (s: string) =>
@@ -62,8 +64,9 @@ export function renderRatingEmail(input: RatingMailInput): { subject: string; ht
 <body style="margin:0;padding:0;background:#eef1f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f4;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:#16a34a;background-image:linear-gradient(135deg,#16a34a,#15803d);padding:22px 24px">
-  <div style="color:#ffffff;font-size:15px"><strong>ATLAS</strong> SkillTech University · Tech Team</div>
+<tr><td style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px">
+  ${emailLogoHtml()}
+  <div style="margin-top:12px;color:#ffffff;font-size:15px"><strong>ATLAS</strong> SkillTech University · Tech Team</div>
   <div style="margin-top:10px;color:#ffffff;font-size:22px;font-weight:700;line-height:1.3">Your ticket is resolved</div>
 </td></tr>
 <tr><td style="padding:24px">
