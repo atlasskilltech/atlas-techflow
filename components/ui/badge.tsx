@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { SourceTag } from "./tags";
 import type { KpiStatus, Rating, Source } from "@/lib/types";
 
 type Tone = "neutral" | "green" | "amber" | "red" | "primary" | "slate";
@@ -70,18 +71,5 @@ export function RatingBadge({ rating }: { rating: Rating | null }) {
 }
 
 export function SourceBadge({ source }: { source: Source }) {
-  if (source === "sync") {
-    return (
-      <Badge tone="green" className="font-semibold">
-        ⟳ Portal sync
-      </Badge>
-    );
-  }
-  return source === "claude" ? (
-    <Badge tone="primary" className="font-semibold">
-      ✦ Claude
-    </Badge>
-  ) : (
-    <Badge tone="slate">Manual</Badge>
-  );
+  return <SourceTag source={source} />;
 }

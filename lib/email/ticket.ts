@@ -10,6 +10,7 @@ import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
 import { ratingBlockHtml, ratingBlockText } from "@/lib/rating/email";
 import { fmtBytes } from "@/lib/attachments/rules";
+import { statusLabel } from "@/lib/log/status-label";
 
 export const TECH_BCC = "tech@atlasuniversity.edu.in";
 
@@ -67,6 +68,7 @@ const STATUS_COLOR: Record<string, string> = {
   "in review": "#7c3aed",
   "on hold": "#d97706",
   done: "#16a34a",
+  completed: "#16a34a",
   cancelled: "#dc2626",
 };
 
@@ -77,7 +79,7 @@ export function ticketTitle(record: LogRecord): string {
 
 export function ticketSubject(input: Pick<TicketMailInput, "event" | "record">): string {
   const title = ticketTitle(input.record).slice(0, 120);
-  const status = str(input.record.status) || "To do";
+  const status = statusLabel(str(input.record.status) || "To do");
   if (input.event === "raised") return `ATLAS TechTrack: Ticket raised — ${title}`;
   if (input.event === "files") return `ATLAS TechTrack: Files added — ${title}`;
   return `ATLAS TechTrack: Ticket ${status} — ${title}`;
@@ -87,7 +89,7 @@ export function ticketSubject(input: Pick<TicketMailInput, "event" | "record">):
 export function ticketRows(record: LogRecord, now: Date): [string, string][] {
   const rows: [string, string][] = [
     ["Work item", ticketTitle(record)],
-    ["Status", str(record.status) || "To do"],
+    ["Status", statusLabel(str(record.status) || "To do")],
     ["Assigned to", list(record.assignedTo)],
     ["Requested by", list(record.requestedBy)],
     ["Department", list(record.department)],
@@ -105,7 +107,7 @@ export function ticketRows(record: LogRecord, now: Date): [string, string][] {
 function intro(input: TicketMailInput): string {
   const who = esc(input.actor || "Someone");
   const title = `<strong>${esc(ticketTitle(input.record))}</strong>`;
-  const status = esc(str(input.record.status) || "To do");
+  const status = esc(statusLabel(str(input.record.status) || "To do"));
   if (input.event === "raised") {
     return input.recipient.role === "assignee"
       ? `${who} has raised a ticket on ATLAS TechTrack and assigned it to you: ${title}.`
@@ -115,7 +117,7 @@ function intro(input: TicketMailInput): string {
     const n = input.files?.length ?? 0;
     return `${who} added ${n === 1 ? "a file" : `${n} files`} to ${title}.`;
   }
-  const from = input.previousStatus ? ` from <strong>${esc(input.previousStatus)}</strong>` : "";
+  const from = input.previousStatus ? ` from <strong>${esc(statusLabel(input.previousStatus))}</strong>` : "";
   return `${who} moved ${title}${from} to <strong>${status}</strong>.`;
 }
 
@@ -135,7 +137,7 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
         ? "Files added"
         : status.toLowerCase() === "done"
           ? "Ticket resolved"
-          : `Ticket ${status.toLowerCase()}`;
+          : `Ticket ${statusLabel(status).toLowerCase()}`;
   const files = input.files ?? [];
   const filesHtml = files.length
     ? `<div style="margin-top:18px;padding:12px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb"><div style="color:#6b7280;font-size:12px;font-weight:700;margin-bottom:6px">ATTACHMENTS</div>${files

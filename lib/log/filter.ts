@@ -6,6 +6,7 @@
  * different fields are an AND. A field that holds several values ("A; B")
  * matches when any of them is chosen. "(blank)" finds entries with no value.
  */
+import { statusLabel } from "./status-label";
 import type { LogDef, LogRecord } from "@/lib/types";
 import { toDate } from "@/lib/utils";
 import { splitMulti } from "./multi";
@@ -83,7 +84,14 @@ export function matchesLogFilters(rec: LogRecord, log: LogDef, f: LogFilters, en
   if (!inRange(rec, f, env.now)) return false;
   const q = f.q.trim().toLowerCase();
   if (q) {
-    const hay = log.fields.map((fl) => String(rec[fl.key] ?? "")).join(" ").toLowerCase();
+    const hay = log.fields
+      .map((fl) => {
+        const v = String(rec[fl.key] ?? "");
+        // a status is also found by its on-screen name ("Completed" finds Done)
+        return fl.key === log.statusFlow?.field ? `${v} ${statusLabel(v)}` : v;
+      })
+      .join(" ")
+      .toLowerCase();
     if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
   }
   return true;

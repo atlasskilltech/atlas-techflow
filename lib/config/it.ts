@@ -204,7 +204,7 @@ const logs: LogDef[] = [
       { key: "priority", label: "Priority", type: "select", listKey: "priority", required: true },
       { key: "channel", label: "Channel", type: "select", listKey: "channel" },
       { key: "resolvedAt", label: "Resolved at", type: "datetime" },
-      { key: "reopened", label: "Reopened?", type: "yesno" },
+      { key: "reopened", label: "Reopened?", type: "yesno", yesIsBad: true },
       { key: "fixedFirstContact", label: "Fixed at first contact?", type: "yesno" },
       { key: "userRating", label: "User rating (1-5)", type: "rating", min: 1, max: 5 },
       { key: "remarks", label: "Remarks", type: "text" },

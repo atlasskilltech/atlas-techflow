@@ -1,5 +1,7 @@
 "use client";
 
+import { statusLabel } from "@/lib/log/status-label";
+import { StatusTag } from "@/components/ui/tags";
 import { useState } from "react";
 import { Clock } from "lucide-react";
 import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig, Member } from "@/lib/types";
@@ -257,7 +259,7 @@ export function LogEntryForm({
             ? mergeChoices(base, f.listKey ? (mine.lists[f.listKey] ?? []) : [], f.multiple ? splitMulti(form[f.key]) : form[f.key] ? [form[f.key]] : [])
             : base;
           const ownSet = new Set(f.allowOther && f.listKey ? (mine.lists[f.listKey] ?? []) : []);
-          const opts = hr ?? choices.map((o) => ({ value: o, label: o, ...(ownSet.has(o) ? { hint: "Only you see this" } : {}) }));
+          const opts = hr ?? choices.map((o) => ({ value: o, label: f.key === log.statusFlow?.field ? statusLabel(o) : o, ...(ownSet.has(o) ? { hint: "Only you see this" } : {}) }));
           const waitingFor = f.hrSource === "people" && f.dependsOn && !f.departmentFromPeople && !form[f.dependsOn] ? f.dependsOn : null;
           const deptLine = f.departmentFromPeople ? departmentLine(dir, form[f.key] ?? "") : "";
           const help = deptLine
@@ -362,8 +364,7 @@ function StatusTimeline({ value }: { value: LogValue | undefined }) {
       <ol className="space-y-1.5">
         {history.map((h, i) => (
           <li key={i} className="flex flex-wrap items-center gap-x-2 text-xs">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-            <span className="font-medium text-foreground">{h.status}</span>
+            <StatusTag status={h.status} />
             <span className="text-muted">{fmtDateTime(h.at)}</span>
             {h.by ? <span className="text-muted">· {h.by}</span> : null}
           </li>

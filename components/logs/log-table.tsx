@@ -1,7 +1,7 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { linksOf } from "@/lib/portalsync/map";
 import { OPEN_RECORD_EVENT, type OpenRecordDetail } from "@/components/layout/right-rail";
 import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
@@ -16,7 +16,9 @@ import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge, SourceBadge } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
+import { SourceTag, StatusTag, TagList, type TagKind } from "@/components/ui/tags";
+import { statusLabel } from "@/lib/log/status-label";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
@@ -24,7 +26,7 @@ import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
 import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
-import { hasValue } from "@/lib/log/multi";
+import { hasValue, splitMulti } from "@/lib/log/multi";
 import {
   BLANK,
   dateFields,
@@ -37,6 +39,8 @@ import {
 } from "@/lib/log/filter";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
+import { ColumnsMenu } from "./columns-menu";
+import { parseColumnPrefs, visibleColumns, type ColumnPrefs } from "@/lib/ui/column-prefs";
 
 const PAGE_SIZE = 15;
 
@@ -51,15 +55,27 @@ function savedLogFilters(log: LogDef, key: string): LogFilters {
   }
 }
 
-function StatusPill({ status, done }: { status: string; done: string[] }) {
-  const tone = done.includes(status)
-    ? "bg-green-soft text-green"
-    : status === "In progress" || status === "In review"
-      ? "bg-info-soft text-info"
-      : status === "On hold"
-        ? "bg-amber-soft text-amber"
-        : "bg-surface-2 text-muted";
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{status}</span>;
+function savedColumnPrefs(key: string): ColumnPrefs {
+  if (typeof window === "undefined") return parseColumnPrefs(null);
+  try {
+    return parseColumnPrefs(localStorage.getItem(key));
+  } catch {
+    return parseColumnPrefs(null);
+  }
+}
+
+/**
+ * How a field's values show as tags: people get an initials dot; status-like,
+ * priority and Yes/No fields are coloured by meaning; other dropdowns by value.
+ */
+function tagKind(field: LogDef["fields"][number]): TagKind | null {
+  if (field.type === "yesno") return field.yesIsBad ? "yesBad" : "yes";
+  if (field.type !== "select") return null;
+  if (field.listKey === "members" || field.hrSource === "people") return "person";
+  const list = field.listKey ?? "";
+  if (/priority|severity/i.test(list) || /priority|severity/i.test(field.key)) return "priority";
+  if (/status|outcome/i.test(list) || field.key === "status" || field.key === "outcome") return "status";
+  return "value";
 }
 
 function cellText(field: LogDef["fields"][number], v: LogValue | undefined, rec?: LogRecord): string {
@@ -128,6 +144,31 @@ export function LogTable({ logKey }: { logKey: string }) {
     .sort((a, b) => Number(b.key === statusKey) - Number(a.key === statusKey));
   // Source then follows Status; without a Status column it stays first.
   const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
+  // Every column after Actions, in its default order; each viewer may hide and re-order them.
+  type Col = { id: string; label: string } & (
+    | { kind: "source" }
+    | { kind: "field"; field: LogDef["fields"][number] }
+    | { kind: "derived"; d: LogDef["derived"][number] }
+  );
+  const sourceCol: Col[] = log.hasSource ? [{ id: "source", label: "Source", kind: "source" }] : [];
+  const fieldCols: Col[] = tableFields.map((field) => ({ id: `f:${field.key}`, label: field.label, kind: "field", field }));
+  const allColumns: Col[] = [
+    ...(sourceAfterStatus ? [] : sourceCol),
+    ...fieldCols.flatMap((c, i) => (i === 0 && sourceAfterStatus ? [c, ...sourceCol] : [c])),
+    ...log.derived.map((d): Col => ({ id: `d:${d.key}`, label: d.label, kind: "derived", d })),
+  ];
+  const colStoreKey = `tt:log-columns:${config.id}:${logKey}:${user?.id ?? "anon"}`;
+  const [colPrefs, setColPrefs] = useState<ColumnPrefs>(() => savedColumnPrefs(colStoreKey));
+  const saveColPrefs = (next: ColumnPrefs) => {
+    setColPrefs(next);
+    try {
+      localStorage.setItem(colStoreKey, JSON.stringify(next));
+    } catch {
+      /* private mode: the layout just isn't remembered */
+    }
+  };
+  const colById = new Map(allColumns.map((c) => [c.id, c]));
+  const columns = visibleColumns(allColumns.map((c) => c.id), colPrefs).map((id) => colById.get(id)!);
 
   const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
   const [showFilters, setShowFilters] = useState(false);
@@ -275,7 +316,7 @@ export function LogTable({ logKey }: { logKey: string }) {
     for (const v of f.fields[field.key] ?? []) {
       chips.push({
         key: `${field.key}:${v}`,
-        label: `${field.label}: ${v === BLANK ? "(blank)" : v}`,
+        label: `${field.label}: ${v === BLANK ? "(blank)" : field.key === statusKey ? statusLabel(v) : v}`,
         onRemove: () => setFieldValues(field.key, (f.fields[field.key] ?? []).filter((x) => x !== v)),
       });
     }
@@ -374,6 +415,7 @@ export function LogTable({ logKey }: { logKey: string }) {
               aria-label={`Search ${log.label}`}
             />
             <FiltersButton open={showFilters} onToggle={() => setShowFilters((v) => !v)} count={panelCount} />
+            <ColumnsMenu columns={allColumns.map(({ id, label }) => ({ id, label }))} prefs={colPrefs} onChange={saveColPrefs} />
           </div>
           <div className="flex gap-2">
             {canEdit && (
@@ -404,7 +446,9 @@ export function LogTable({ logKey }: { logKey: string }) {
                 label={field.label}
                 values={f.fields[field.key] ?? []}
                 onChange={(v) => setFieldValues(field.key, v)}
-                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field))}
+                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field)).map((o) =>
+                  field.key === statusKey ? { ...o, label: statusLabel(o.value) } : o,
+                )}
                 placeholder="All"
               />
             ))}
@@ -474,23 +518,24 @@ export function LogTable({ logKey }: { logKey: string }) {
               <thead>
                 <tr className="border-b border-border bg-surface-2">
                   {showActions && <th className="px-3 py-2.5 text-left font-medium text-muted">Actions</th>}
-                  {log.hasSource && !sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                  {tableFields.map((f, i) => (
-                    <Fragment key={f.key}>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
-                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
-                          {f.label}
-                          <ArrowUpDown className={`h-3 w-3 ${sortKey === f.key ? "text-primary" : "opacity-40"}`} />
+                  {columns.map((c) =>
+                    c.kind === "source" ? (
+                      <th key={c.id} className="px-3 py-2.5 text-left font-medium text-muted">
+                        Source
+                      </th>
+                    ) : c.kind === "field" ? (
+                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
+                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(c.field.key)}>
+                          {c.label}
+                          <ArrowUpDown className={`h-3 w-3 ${sortKey === c.field.key ? "text-primary" : "opacity-40"}`} />
                         </button>
                       </th>
-                      {i === 0 && sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                    </Fragment>
-                  ))}
-                  {log.derived.map((d) => (
-                    <th key={d.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
-                      {d.label}
-                    </th>
-                  ))}
+                    ) : (
+                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
+                        {c.label}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -531,19 +576,40 @@ export function LogTable({ logKey }: { logKey: string }) {
                           )}
                         </td>
                       )}
-                      {log.hasSource && !sourceAfterStatus && (
-                        <td className="px-3 py-2">
-                          <SourceBadge source={rec.source} />
-                        </td>
-                      )}
-                      {tableFields.map((f, i) => (
-                        <Fragment key={f.key}>
+                      {columns.map((c) => {
+                        if (c.kind === "source")
+                          return (
+                            <td key={c.id} className="px-3 py-2">
+                              <SourceTag source={rec.source} />
+                            </td>
+                          );
+                        if (c.kind === "derived") {
+                          const d = c.d;
+                          return (
+                            <td key={c.id} className="whitespace-nowrap px-3 py-2 text-muted">
+                              {d.render === "flag" ? (
+                                <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
+                              ) : d.render === "hours" ? (
+                                derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
+                              ) : d.render === "date" ? (
+                                fmtDate(derived[d.key] as LogValue) || "—"
+                              ) : (
+                                String(derived[d.key] ?? "—")
+                              )}
+                            </td>
+                          );
+                        }
+                        const f = c.field;
+                        return (
                           <td
+                            key={c.id}
                             className="max-w-[220px] truncate px-3 py-2 text-foreground"
                             title={f.multiline ? cellText(f, rec[f.key], rec) : undefined}
                           >
                             {f.key === log.statusFlow?.field && rec[f.key] ? (
-                              <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                              <StatusTag status={String(rec[f.key])} doneOn={log.statusFlow.doneOn} />
+                            ) : tagKind(f) && splitMulti(rec[f.key]).length > 0 ? (
+                              <TagList values={splitMulti(rec[f.key])} kind={tagKind(f)!} />
                             ) : f.key === titleKey && fileCounts[rec.id] ? (
                               <span className="inline-flex max-w-full items-center gap-1.5">
                                 <span className="truncate">{cellText(f, rec[f.key], rec)}</span>
@@ -562,26 +628,8 @@ export function LogTable({ logKey }: { logKey: string }) {
                               cellText(f, rec[f.key], rec)
                             )}
                           </td>
-                          {i === 0 && sourceAfterStatus && (
-                            <td className="px-3 py-2">
-                              <SourceBadge source={rec.source} />
-                            </td>
-                          )}
-                        </Fragment>
-                      ))}
-                      {log.derived.map((d) => (
-                        <td key={d.key} className="whitespace-nowrap px-3 py-2 text-muted">
-                          {d.render === "flag" ? (
-                            <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
-                          ) : d.render === "hours" ? (
-                            derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
-                          ) : d.render === "date" ? (
-                            fmtDate(derived[d.key] as LogValue) || "—"
-                          ) : (
-                            String(derived[d.key] ?? "—")
-                          )}
-                        </td>
-                      ))}
+                        );
+                      })}
                     </tr>
                   );
                 })}
@@ -764,7 +812,7 @@ function LogDetail({
           <div>
             <dt className="text-xs text-muted">Source</dt>
             <dd className="mt-0.5">
-              <SourceBadge source={rec.source} />
+              <SourceTag source={rec.source} />
             </dd>
           </div>
         )}
@@ -775,7 +823,9 @@ function LogDetail({
               <dt className="text-xs text-muted">{f.label}</dt>
               <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">
                 {f.key === log.statusFlow?.field && text ? (
-                  <StatusPill status={text} done={log.statusFlow.doneOn} />
+                  <StatusTag status={text} doneOn={log.statusFlow.doneOn} />
+                ) : tagKind(f) && text ? (
+                  <TagList values={splitMulti(rec[f.key])} kind={tagKind(f)!} wrap />
                 ) : (
                   text || <span className="text-muted">—</span>
                 )}
