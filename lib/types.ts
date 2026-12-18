@@ -79,6 +79,11 @@ export interface LogField {
   hrSource?: "departments" | "people";
   /** For hrSource "people": the field holding the department. */
   dependsOn?: string;
+  /**
+   * For hrSource "people": in the form, anyone in HRMS can be picked and the `dependsOn`
+   * department is filled in from the people picked (that field is not shown).
+   */
+  departmentFromPeople?: boolean;
   /** Select several values; stored joined with "; " (lib/log/multi.ts). */
   multiple?: boolean;
   /** Team-member field: a new entry starts with the person adding it. */

@@ -48,6 +48,8 @@ export function hrOptions(field: LogField, dir: Directory | null, form: Record<s
     return withCurrent(dir.departments.map((d) => ({ value: d, label: d })), current);
   }
   if (field.hrSource === "people") {
+    // anyone in HRMS, with their department beside the name; the department follows the pick
+    if (field.departmentFromPeople) return withCurrent(dir ? peopleIn(dir, dir.departments) : [], current);
     const depts = field.dependsOn ? splitMulti(form[field.dependsOn]) : [];
     return withCurrent(depts.length && dir ? peopleIn(dir, depts) : [], current);
   }
@@ -60,9 +62,34 @@ export function hrOptions(field: LogField, dir: Directory | null, form: Record<s
  */
 export function dependentValue(field: LogField, dir: Directory | null, form: Record<string, string>): string {
   const v = form[field.key] ?? "";
-  if (field.hrSource !== "people" || !field.dependsOn || !v) return v;
+  if (field.hrSource !== "people" || !field.dependsOn || field.departmentFromPeople || !v) return v;
   const depts = splitMulti(form[field.dependsOn]);
   if (!dir || depts.length === 0) return "";
   const names = new Set(peopleIn(dir, depts).map((o) => o.value));
   return joinMulti(splitMulti(v).filter((n) => names.has(n)));
+}
+
+/** Each picked person with their HRMS department(s), in the order picked. Unknown names have none. */
+export function peopleDepartments(dir: Directory | null, value: string): { name: string; departments: string[] }[] {
+  return splitMulti(value).map((name) => ({
+    name,
+    departments: dir ? dir.departments.filter((d) => (dir.people[d] ?? []).some((p) => p.name === name)) : [],
+  }));
+}
+
+/** The department value for the people picked: their departments, each once. */
+export function departmentFromPeople(dir: Directory | null, value: string): string {
+  return joinMulti([...new Set(peopleDepartments(dir, value).flatMap((p) => p.departments))]);
+}
+
+/**
+ * The line under "Requested by": one person → "Department: X"; several in different
+ * departments → "Riya Shah — Admissions · Karan Mehta — HR" on one line.
+ */
+export function departmentLine(dir: Directory | null, value: string): string {
+  const list = peopleDepartments(dir, value).filter((p) => p.departments.length);
+  if (!list.length) return "";
+  const all = [...new Set(list.flatMap((p) => p.departments))];
+  if (all.length === 1) return `Department: ${all[0]}`;
+  return list.map((p) => `${p.name} — ${p.departments.join(", ")}`).join(" · ");
 }

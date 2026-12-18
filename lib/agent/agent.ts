@@ -131,7 +131,13 @@ function describeForm(log: LogDef, choices: Choices) {
         ...(f.multiple ? { multiple: true } : {}),
         ...(f.allowOther ? { allowOther: true } : {}),
         ...(f.help ? { help: f.help } : {}),
-        ...(f.hrSource === "people" ? { note: `People in the department(s) chosen in "${f.dependsOn}". Use list_people.` } : {}),
+        ...(f.hrSource === "people"
+          ? {
+              note: f.departmentFromPeople
+                ? `Anyone in HRMS; "${f.dependsOn}" is filled in from the people picked. Use list_people.`
+                : `People in the department(s) chosen in "${f.dependsOn}". Use list_people.`,
+            }
+          : {}),
         ...(offered && f.hrSource !== "people" ? { choices: offered.slice(0, 150), ...(offered.length > 150 ? { moreChoices: offered.length - 150 } : {}) } : {}),
       };
     });

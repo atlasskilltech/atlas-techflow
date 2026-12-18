@@ -79,3 +79,39 @@ describe("HR directory for the Work Item Log", () => {
     expect(parseApiDirectory(null)).toBeNull();
   });
 });
+
+describe("Requested by fills the department", () => {
+  const person: LogField = {
+    key: "requestedBy",
+    label: "Requested by",
+    type: "select",
+    hrSource: "people",
+    dependsOn: "department",
+    departmentFromPeople: true,
+    multiple: true,
+  };
+
+  it("offers everyone in HRMS, with the department beside each name, before any department is chosen", () => {
+    const opts = hrOptions(person, dir, {})!;
+    expect(opts.map((o) => o.value)).toEqual(expect.arrayContaining(["Reshma Chaugule", "Asha Rao"]));
+    expect(opts.find((o) => o.value === "Asha Rao")?.hint).toContain("Finance");
+  });
+
+  it("finds the department from the people picked, and names each when they differ", async () => {
+    const { departmentFromPeople, departmentLine } = await import("./hr-options");
+    expect(departmentFromPeople(dir, "Asha Rao")).toBe("Finance");
+    expect(departmentLine(dir, "Asha Rao")).toBe("Department: Finance");
+    expect(departmentFromPeople(dir, "Asha Rao; Reshma Chaugule")).toBe("Finance; Examinations");
+    expect(departmentLine(dir, "Asha Rao; Reshma Chaugule")).toBe("Asha Rao — Finance · Reshma Chaugule — Examinations");
+    // two people in one department: one line, one department
+    const both = departmentLine(dir, "Reshma Chaugule; " + hrOptions(person, dir, {})!.find((o) => o.value.startsWith("Nikhil"))!.value);
+    expect(both).toBe("Department: Examinations");
+    expect(departmentFromPeople(dir, "")).toBe("");
+    expect(departmentFromPeople(dir, "Nobody Known")).toBe("");
+    expect(departmentFromPeople(null, "Asha Rao")).toBe("");
+  });
+
+  it("keeps the people picked when the department changes", () => {
+    expect(dependentValue(person, dir, { department: "Finance", requestedBy: "Reshma Chaugule" })).toBe("Reshma Chaugule");
+  });
+});

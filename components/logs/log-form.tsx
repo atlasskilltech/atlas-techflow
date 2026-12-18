@@ -9,7 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Combobox } from "@/components/ui/combobox";
-import { dependentValue, hrOptions } from "@/lib/log/hr-options";
+import { departmentFromPeople, departmentLine, dependentValue, hrOptions } from "@/lib/log/hr-options";
 import { hasValue, joinMulti, splitMulti } from "@/lib/log/multi";
 import { useHrDirectory } from "./use-hr-directory";
 import { useMyOptions } from "./use-my-options";
@@ -143,12 +143,22 @@ export function LogEntryForm({
 
   const hrDir = useHrDirectory(open && log.fields.some((f) => f.hrSource));
   const mine = useMyOptions(config.id, open && log.fields.some((f) => f.allowOther));
+  const dir = hrDir?.source === "hr" ? hrDir : null;
+  // department fields filled in from the people picked (not shown in the form)
+  const derivedDept = new Map(log.fields.filter((f) => f.hrSource === "people" && f.departmentFromPeople && f.dependsOn).map((f) => [f.key, f.dependsOn!]));
+  const hiddenKeys = new Set(derivedDept.values());
   const set = (k: string, v: string) =>
     setForm((f) => {
       const next = { ...f, [k]: v };
       // a person picked for another department no longer applies
       for (const d of log.fields) {
-        if (d.dependsOn === k) next[d.key] = dependentValue(d, hrDir?.source === "hr" ? hrDir : null, next);
+        if (d.dependsOn === k) next[d.key] = dependentValue(d, dir, next);
+      }
+      // the department follows the people picked (an old value is kept when HRMS doesn't know them)
+      const deptKey = derivedDept.get(k);
+      if (deptKey) {
+        const found = departmentFromPeople(dir, v);
+        if (found || !v) next[deptKey] = found;
       }
       return next;
     });
@@ -193,7 +203,13 @@ export function LogEntryForm({
   const submit = () => {
     const errs: Record<string, string> = {};
     for (const f of log.fields) {
-      if ((f.required || (f.requiredOnAdd && !record)) && !form[f.key]) errs[f.key] = "Required";
+      if ((f.required || (f.requiredOnAdd && !record)) && !form[f.key]) {
+        // a hidden department: say it on the people field it comes from
+        const from = [...derivedDept].find(([, d]) => d === f.key)?.[0];
+        if (from) {
+          if (form[from]) errs[from] = "Couldn't find this person's department in HRMS. Pick someone else or try again.";
+        } else errs[f.key] = "Required";
+      }
       if ((f.type === "number" || f.type === "rating") && form[f.key]) {
         const n = Number(form[f.key]);
         if (Number.isNaN(n)) errs[f.key] = "Must be a number";
@@ -234,22 +250,27 @@ export function LogEntryForm({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        {log.fields.filter((f) => !f.auto).map((f) => {
-          const hr = hrOptions(f, hrDir?.source === "hr" ? hrDir : null, form);
+        {log.fields.filter((f) => !f.auto && !hiddenKeys.has(f.key)).map((f) => {
+          const hr = hrOptions(f, dir, form);
           const base = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
           const choices = f.allowOther
             ? mergeChoices(base, f.listKey ? (mine.lists[f.listKey] ?? []) : [], f.multiple ? splitMulti(form[f.key]) : form[f.key] ? [form[f.key]] : [])
             : base;
           const ownSet = new Set(f.allowOther && f.listKey ? (mine.lists[f.listKey] ?? []) : []);
           const opts = hr ?? choices.map((o) => ({ value: o, label: o, ...(ownSet.has(o) ? { hint: "Only you see this" } : {}) }));
-          const waitingFor = f.hrSource === "people" && f.dependsOn && !form[f.dependsOn] ? f.dependsOn : null;
-          const help = waitingFor
+          const waitingFor = f.hrSource === "people" && f.dependsOn && !f.departmentFromPeople && !form[f.dependsOn] ? f.dependsOn : null;
+          const deptLine = f.departmentFromPeople ? departmentLine(dir, form[f.key] ?? "") : "";
+          const help = deptLine
+            ? deptLine
+            : waitingFor
             ? `Choose the ${(log.fields.find((x) => x.key === waitingFor)?.label ?? "department").toLowerCase()} first.`
             : f.hrSource === "people" && opts.length === 0
               ? hrDir === undefined
                 ? "Loading people from HRMS…"
                 : hrDir?.source === "hr"
-                  ? "No one found in this department in HRMS."
+                  ? f.departmentFromPeople
+                    ? "No one found in HRMS."
+                    : "No one found in this department in HRMS."
                   : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
               : lockedOwner && f.key === ownerKey
                 ? record
