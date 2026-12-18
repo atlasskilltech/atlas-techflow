@@ -14,7 +14,7 @@ import { roleLabel } from "@/lib/auth/roles";
 import { AGENT_NAME } from "@/lib/agent/persona";
 import { ACTION_TTL_MS } from "@/lib/agent/action-token";
 
-export type ActivityKind = "ask" | "intos" | "proposal" | "action" | "brain" | "memory" | "settings";
+export type ActivityKind = "ask" | "intos" | "proposal" | "action" | "brain" | "memory" | "settings" | "mission";
 export type ActivityState = "started" | "done" | "failed" | "waiting";
 
 export interface Activity {
@@ -59,6 +59,10 @@ export function record(a: {
   durationMs?: number | null;
   role?: string | null;
   userId?: string | null;
+  /** "mission" for work a mission did by itself (Agent Autonomy Standard v1). */
+  source?: string | null;
+  /** The mission's name, when source = mission. */
+  mission?: string | null;
 }): void {
   const now = new Date();
   void (async () => {
@@ -66,8 +70,8 @@ export function record(a: {
       await ensureSchema();
       const p = getPool();
       await p.query(
-        `INSERT INTO agent_activity_techtrack (id, kind, state, title, ref, item_count, duration_ms, actor_role, user_id, started_at, ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agent_activity_techtrack (id, kind, state, title, ref, item_count, duration_ms, actor_role, user_id, source, mission, started_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           randomUUID(),
           a.kind,
@@ -78,6 +82,8 @@ export function record(a: {
           a.durationMs ?? null,
           a.role ? roleLabel(a.role) : null,
           a.userId ?? null,
+          a.source ? String(a.source).slice(0, 16) : null,
+          a.mission ? scrubTitle(a.mission).slice(0, 160) : null,
           a.durationMs ? new Date(now.getTime() - a.durationMs) : now,
           a.state === "started" || a.state === "waiting" ? null : now,
         ],

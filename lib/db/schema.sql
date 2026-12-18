@@ -432,6 +432,8 @@ CREATE TABLE IF NOT EXISTS agent_activity_techtrack (
   duration_ms  INT          NULL,
   actor_role   VARCHAR(32)  NULL,
   user_id      VARCHAR(128) NULL,
+  source       VARCHAR(16)  NULL,
+  mission      VARCHAR(160) NULL,
   started_at   DATETIME(3)  NOT NULL,
   ended_at     DATETIME(3)  NULL,
   PRIMARY KEY (id),
@@ -447,4 +449,57 @@ CREATE TABLE IF NOT EXISTS agent_settings_techtrack (
   updated_by   VARCHAR(255)  NULL,
   updated_at   DATETIME(3)   NOT NULL,
   PRIMARY KEY (setting_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- TARA's missions (ATLAS Agent Autonomy Standard v1): scheduled work she does by herself —
+-- the daily analysis, the hourly watcher, the nightly eval. mission_key is a fixed key for
+-- a seeded mission (seeded once, idempotently). A run is CLAIMED by moving next_run_at
+-- forward with a conditional UPDATE, so several server processes never run it twice.
+CREATE TABLE IF NOT EXISTS agent_missions_techtrack (
+  id             VARCHAR(64)   NOT NULL,
+  mission_key    VARCHAR(64)   NULL,
+  name           VARCHAR(160)  NOT NULL,
+  kind           VARCHAR(16)   NOT NULL,
+  prompt         MEDIUMTEXT    NULL,
+  schedule       VARCHAR(16)   NOT NULL,
+  at_minute      INT           NULL,
+  enabled        TINYINT(1)    NOT NULL DEFAULT 1,
+  run_as_user_id VARCHAR(128)  NULL,
+  created_by     VARCHAR(255)  NULL,
+  next_run_at    DATETIME(3)   NOT NULL,
+  last_run_at    DATETIME(3)   NULL,
+  last_ok        TINYINT(1)    NULL,
+  last_summary   MEDIUMTEXT    NULL,
+  last_alert_key VARCHAR(128)  NULL,
+  created_at     DATETIME(3)   NOT NULL,
+  updated_at     DATETIME(3)   NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_agent_missions_key (mission_key),
+  KEY idx_agent_missions_due (enabled, next_run_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Changes TARA prepared by herself (origin agent — a mission) and what became of them:
+-- pending (waiting for her owner), done (approved, or auto-run), cancelled, expired, failed.
+-- Never deleted: expiry only sets status = expired.
+CREATE TABLE IF NOT EXISTS agent_proposals_techtrack (
+  id            VARCHAR(64)   NOT NULL,
+  origin        VARCHAR(8)    NOT NULL,
+  source        VARCHAR(16)   NOT NULL,
+  status        VARCHAR(16)   NOT NULL,
+  kind          VARCHAR(16)   NOT NULL,
+  title         VARCHAR(255)  NOT NULL,
+  card          MEDIUMTEXT    NOT NULL,
+  action        MEDIUMTEXT    NOT NULL,
+  mission_id    VARCHAR(64)   NULL,
+  mission_name  VARCHAR(160)  NULL,
+  run_as_user_id VARCHAR(128) NULL,
+  created_at    DATETIME(3)   NOT NULL,
+  expires_at    DATETIME(3)   NOT NULL,
+  decided_at    DATETIME(3)   NULL,
+  decided_by    VARCHAR(255)  NULL,
+  decided_as    VARCHAR(16)   NULL,
+  note          VARCHAR(500)  NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_proposals_status (status, expires_at),
+  KEY idx_agent_proposals_time (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

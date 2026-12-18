@@ -5,8 +5,10 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { startSyncScheduler } = await import("./lib/sync/scheduler");
+    const { startSyncScheduler, startAgentScheduler } = await import("./lib/sync/scheduler");
     startSyncScheduler();
+    // TARA's missions (daily analysis, hourly watcher, nightly eval) and proposal expiry.
+    startAgentScheduler();
     // Procurement Support Tickets ⇄ Work Items: re-send failed pushes every 15 min.
     const { startProcurementRetry } = await import("./lib/procurement/sync");
     startProcurementRetry();

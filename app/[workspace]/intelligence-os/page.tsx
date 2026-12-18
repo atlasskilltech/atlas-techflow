@@ -18,6 +18,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { isSuperAdmin } from "@/lib/auth/roles";
 import { AGENT_AVATAR, AGENT_MEANING, AGENT_NAME } from "@/lib/agent/persona";
 import { fmtDate } from "@/lib/utils";
+import { AgentAutonomyPanel, useAgentAccess } from "@/components/agent/autonomy-panel";
 
 interface KeyView {
   id: string;
@@ -170,6 +171,8 @@ export default function IntelligenceOsPage() {
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [plain, setPlain] = useState("");
+  // TARA's owner / backup manage her missions and approvals here too (not the keys)
+  const access = useAgentAccess();
 
   const load = useCallback(async () => {
     try {
@@ -190,6 +193,15 @@ export default function IntelligenceOsPage() {
   }, [user, load]);
 
   if (user && !isSuperAdmin(user.role)) {
+    if (access === "loading") return <Spinner />;
+    if (access === "yes") {
+      return (
+        <div className="space-y-5">
+          <PageHeader title={AGENT_NAME} description={`You are ${AGENT_NAME}'s owner: approve what she prepared by herself and manage her missions.`} />
+          <AgentAutonomyPanel />
+        </div>
+      );
+    }
     return <EmptyState title="Super Admins only" message="Only a Super Admin connects TechTrack to IntelligenceOS." />;
   }
 
@@ -250,6 +262,8 @@ export default function IntelligenceOsPage() {
       </Card>
 
       <OwnerCard />
+
+      <AgentAutonomyPanel />
 
       <Card>
         <CardHeader title="Create a key" subtitle="Shown once. Only a hash of it is kept." />

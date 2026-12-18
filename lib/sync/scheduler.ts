@@ -18,3 +18,32 @@ export function startSyncScheduler(): void {
   g.__techtrackSyncTimer.unref?.();
   console.log(`[sync] portal sync scheduled every ${syncIntervalMin()} min`);
 }
+
+const a = globalThis as unknown as { __taraMissionTimer?: ReturnType<typeof setInterval> };
+
+/**
+ * TARA's standing work (ATLAS Agent Autonomy Standard v1): every minute, claim and run the
+ * missions that are due (lib/agent/missions.ts). Runs in the web process, so missions never
+ * depend on an optional worker; a DB claim keeps several processes from running one twice.
+ * Set AGENT_MISSIONS_ENABLED=false to turn off.
+ */
+export function startAgentScheduler(): void {
+  if (String(process.env.AGENT_MISSIONS_ENABLED ?? "").toLowerCase() === "false" || a.__taraMissionTimer) return;
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const { agentTick } = await import("@/lib/agent/sweeps");
+      await agentTick();
+    } catch (err) {
+      console.error("[agent] scheduler tick failed", err);
+    } finally {
+      busy = false;
+    }
+  };
+  setTimeout(() => void tick(), 45_000).unref?.();
+  a.__taraMissionTimer = setInterval(() => void tick(), 60_000);
+  a.__taraMissionTimer.unref?.();
+  console.log("[agent] TARA missions scheduled (every minute)");
+}

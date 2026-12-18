@@ -15,6 +15,7 @@ import { ownerFieldOf } from "@/lib/repo/ops";
 import { loadWorkspace } from "@/lib/db/workspace";
 import { ticketLogOf, istClock } from "@/lib/agent/record";
 import { workspacesFor } from "@/lib/agent/agent";
+import { allConfigs } from "@/lib/db/team-types";
 import { AGENT_NAME, AGENT_MEANING } from "@/lib/agent/persona";
 import type { User } from "@/lib/auth/types";
 import type { LogDef, LogRecord, WorkspaceConfig } from "@/lib/types";
@@ -76,10 +77,11 @@ export function observe(pictures: { workspace: string; picture: ReturnType<typeo
 }
 
 /** tara_brain for the named person. `portalTickets` runs the Portal Tickets rule as them. */
-export async function buildBrain(me: User, portalTickets: () => Promise<{ status: string; source: string }[] | null>) {
+export async function buildBrain(me: User, portalTickets: () => Promise<{ status: string; source: string }[] | null>, opts: { all?: boolean } = {}) {
   const today = ymd(istClock());
   const pictures: { workspace: string; picture: ReturnType<typeof logPicture> }[] = [];
-  for (const cfg of await workspacesFor(me)) {
+  // opts.all: TARA's own missions read every team type (Super-Admin-equivalent READ scope)
+  for (const cfg of opts.all ? await allConfigs() : await workspacesFor(me)) {
     const log = ticketLogOf(cfg.logs);
     if (!log) continue;
     const state = await loadWorkspace(cfg.id);
