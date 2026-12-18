@@ -13,6 +13,7 @@ import { ensureSchema, getPool } from "@/lib/db/mysql";
 import { roleLabel } from "@/lib/auth/roles";
 import { AGENT_NAME } from "@/lib/agent/persona";
 import { ACTION_TTL_MS } from "@/lib/agent/action-token";
+import { waitingSummary } from "@/lib/agent/hygiene";
 
 export type ActivityKind = "ask" | "intos" | "proposal" | "action" | "brain" | "memory" | "settings" | "mission";
 export type ActivityState = "started" | "done" | "failed" | "waiting";
@@ -63,7 +64,13 @@ export function record(a: {
   source?: string | null;
   /** The mission's name, when source = mission. */
   mission?: string | null;
+  /**
+   * A repeated identical system event is logged once: rows with the same dedupe key and the
+   * same signature (default: kind|state|title) as the last one logged are skipped.
+   */
+  dedupe?: { key: string; signature?: string } | null;
 }): void {
+  if (a.dedupe && !logOnce(lastLogged, a.dedupe.key, a.dedupe.signature ?? `${a.kind}|${a.state}|${a.title}`)) return;
   const now = new Date();
   void (async () => {
     try {
@@ -95,6 +102,16 @@ export function record(a: {
   })();
 }
 
+const lastLogged = new Map<string, string>();
+
+/** True when this signature differs from the last one logged under `key` (and remembers it). Pure on the map given. */
+export function logOnce(map: Map<string, string>, key: string, signature: string): boolean {
+  if (map.get(key) === signature) return false;
+  map.set(key, signature);
+  if (map.size > 500) map.delete(map.keys().next().value as string);
+  return true;
+}
+
 /** Start of today in IST, as a Date. */
 export function istDayStart(now = Date.now()): Date {
   const IST = 5.5 * 3600 * 1000;
@@ -103,7 +120,13 @@ export function istDayStart(now = Date.now()): Date {
 }
 
 /** status / today / recent from activity rows (newest first). Pure. */
-export function summarizeRows(rows: Activity[], waitingConfirmations: number, now = Date.now()) {
+export function summarizeRows(
+  rows: Activity[],
+  waiting: number | { waitingConfirmations: number; waitingForOwner: number; oldestWaitingAt: string | null },
+  now = Date.now(),
+) {
+  const w = typeof waiting === "number" ? { waitingConfirmations: waiting, waitingForOwner: 0, oldestWaitingAt: null } : waiting;
+  const waitingConfirmations = w.waitingConfirmations;
   const closed = new Set(rows.filter((r) => r.ref && (r.state === "done" || r.state === "failed")).map((r) => r.ref));
   const workingNow = rows.filter((r) => r.state === "started" && now - Date.parse(r.startedAt) < WORKING_MS && !(r.ref && closed.has(r.ref)));
   const since = istDayStart(now).getTime();
@@ -113,6 +136,7 @@ export function summarizeRows(rows: Activity[], waitingConfirmations: number, no
     if ((r.kind === "ask" || r.kind === "intos") && r.state !== "started") today.asks++;
     if (r.kind === "proposal") today.proposals++;
     if (r.kind === "action" && r.state === "done") today.actions++;
+    if (r.kind === "mission" && r.state !== "started") today.missions++;
     if (r.state === "failed") today.failures++;
   }
   return {
@@ -120,7 +144,10 @@ export function summarizeRows(rows: Activity[], waitingConfirmations: number, no
     status: {
       state: workingNow.length ? "working" : waitingConfirmations > 0 ? "waiting" : "idle",
       workingNow,
+      // LIVE items only (pending, not expired): person cards + TARA's own proposals waiting for her owner
       waitingConfirmations,
+      waitingForOwner: w.waitingForOwner,
+      oldestWaitingAt: w.oldestWaitingAt,
       lastActivityAt: rows[0]?.endedAt ?? rows[0]?.startedAt ?? null,
     },
     today,
@@ -156,18 +183,26 @@ export async function summarize(opts: { userId: string | null; since?: string | 
   }));
   // cards still waiting for Confirm in TARA chats (an org-wide count, or the person's own)
   const [cards] = await p.query<RowDataPacket[]>(
-    `SELECT m.cards FROM agent_messages_techtrack m ${opts.userId ? "JOIN agent_chats_techtrack c ON c.id = m.chat_id" : ""}
+    `SELECT m.cards, m.created_at FROM agent_messages_techtrack m ${opts.userId ? "JOIN agent_chats_techtrack c ON c.id = m.chat_id" : ""}
       WHERE m.cards IS NOT NULL AND m.created_at >= ? ${opts.userId ? "AND c.user_id = ?" : ""} LIMIT 500`,
     opts.userId ? [new Date(Date.now() - ACTION_TTL_MS), opts.userId] : [new Date(Date.now() - ACTION_TTL_MS)],
   );
-  let waiting = 0;
+  const personCards: { createdAt: Date }[] = [];
   for (const r of cards) {
     try {
-      waiting += (JSON.parse(String(r.cards)) as { state?: string }[]).filter((c) => !c.state).length;
+      for (const c of JSON.parse(String(r.cards)) as { state?: string; origin?: string }[]) if (!c.state) personCards.push({ createdAt: new Date(r.created_at) });
     } catch {
       /* a damaged row counts as nothing */
     }
   }
+  // TARA's own proposals waiting for her owner: an org-wide figure (not in a person's own view)
+  const [agentRows] = opts.userId
+    ? [[] as RowDataPacket[]]
+    : await p.query<RowDataPacket[]>("SELECT status, expires_at, created_at FROM agent_proposals_techtrack WHERE status = 'pending' AND expires_at > ? LIMIT 1000", [new Date()]);
+  const waiting = waitingSummary(
+    personCards,
+    agentRows.map((r) => ({ status: String(r.status), expiresAt: new Date(r.expires_at), createdAt: new Date(r.created_at) })),
+  );
   const sinceMs = opts.since ? Date.parse(opts.since) : NaN;
   const recent = acts.filter((a) => Number.isNaN(sinceMs) || Date.parse(a.startedAt) > sinceMs).slice(0, limit);
   return { ...summarizeRows(acts, waiting), recent, scope: opts.userId ? "own" : "org" };

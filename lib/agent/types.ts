@@ -9,7 +9,8 @@ export interface AgentCard {
   workspaceName: string;
   logLabel: string;
   fields: { label: string; value: string }[];
-  state?: "done" | "cancelled" | "error";
+  /** "expired": undecided past its lifetime (Agent Autonomy Standard v1) — it can no longer be confirmed. */
+  state?: "done" | "cancelled" | "error" | "expired";
   note?: string;
   logKey?: string;
   /** "person" (asked for in this chat — the default) or "agent" (TARA prepared it by herself). */

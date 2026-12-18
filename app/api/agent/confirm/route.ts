@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
   if (!card) return json({ error: "This card is not in your chat any more." }, 404);
   if (card.state === "done") return json({ error: "Already saved." }, 409);
   if (card.state === "cancelled") return json({ error: "This card was cancelled. Ask TARA again." }, 409);
+  if (card.state === "expired") return json({ error: "This card has expired. Ask TARA again." }, 409);
   // A card asked for in this chat is confirmed by its requester (today's rule). One TARA
   // prepared by herself (origin "agent") is decided by her owner (Agent Owner Standard v1).
   const agentMade = card.origin === "agent";

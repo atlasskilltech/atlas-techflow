@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
   if (!chatId || !token) return Response.json({ ok: true });
   // a card TARA prepared by herself is rejected only by her owner / backup / a Super Admin
   const card = await findCard(me.id, chatId, token);
+  if (card?.state === "expired") return Response.json({ ok: true }); // already closed
   let approvedAs: "owner" | "backup" | "super_admin" | "requester" = "requester";
   if (card?.origin === "agent") {
     const d = canDecide({ origin: "agent", requesterId: null }, me, await getAgentOwner());

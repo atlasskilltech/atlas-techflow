@@ -285,11 +285,22 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
   running.add(m.id);
   const started = Date.now();
   const ref = randomUUID();
-  record({ kind: "mission", state: "started", title: `Mission started: ${m.name}`, ref, source: "mission", mission: m.name });
+  // the hourly watcher is a repeated system event: it is logged only when its outcome changes
+  const quiet = m.kind === "watcher";
+  if (!quiet) record({ kind: "mission", state: "started", title: `Mission started: ${m.name}`, ref, source: "mission", mission: m.name });
   try {
     const result = await runMissionBody(m);
     await finish(m, result.ok, result.summary, result.alertKey);
-    record({ kind: "mission", state: result.ok ? "done" : "failed", title: `Mission ${result.ok ? "finished" : "failed"}: ${m.name}`, ref, durationMs: Date.now() - started, source: "mission", mission: m.name });
+    record({
+      kind: "mission",
+      state: result.ok ? "done" : "failed",
+      title: `Mission ${result.ok ? "finished" : "failed"}: ${m.name}`,
+      ref,
+      durationMs: Date.now() - started,
+      source: "mission",
+      mission: m.name,
+      ...(quiet ? { dedupe: { key: `mission:${m.id}`, signature: `${result.ok}|${result.alertKey ?? ""}` } } : {}),
+    });
     return result;
   } catch (err) {
     const summary = `Failed: ${err instanceof Error ? err.message : String(err)}`;

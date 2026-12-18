@@ -68,6 +68,6 @@ export async function POST(req: NextRequest) {
 
 /** What became of the cards on a message, so the model knows what is already saved. */
 function withCardNotes(m: AgentMessage): string {
-  const notes = (m.cards ?? []).map((c) => `[card "${c.title}": ${c.state === "done" ? "saved" : c.state === "cancelled" ? "cancelled" : c.state === "error" ? `failed (${c.note ?? ""})` : "waiting for Confirm"}]`);
+  const notes = (m.cards ?? []).map((c) => `[card "${c.title}": ${c.state === "done" ? "saved" : c.state === "cancelled" ? "cancelled" : c.state === "expired" ? "expired" : c.state === "error" ? `failed (${c.note ?? ""})` : "waiting for Confirm"}]`);
   return [m.content, ...notes].filter(Boolean).join("\n");
 }
