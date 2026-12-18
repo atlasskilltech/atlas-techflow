@@ -58,7 +58,15 @@ export async function POST(req: NextRequest) {
     recordTurn(me, out, { kind: "ask", ms: Date.now() - started }); // TARA's live activity (IntelligenceOS)
     const reply: AgentMessage = { role: "assistant", content: out.reply || "Done ✅", cards: out.proposals, facts: out.facts, links: out.links, via };
     await appendMessage(chatId, reply);
-    return json({ chatId, reply: reply.content, proposals: out.proposals, options: out.options ?? [], links: out.links ?? [] });
+    return json({
+      chatId,
+      reply: reply.content,
+      proposals: out.proposals,
+      options: out.options ?? [],
+      links: out.links ?? [],
+      // the number check on this answer (Agent Autonomy Standard v1, Phase 4)
+      meta: { numbersChecked: out.numbersChecked ?? 0, unsupported: out.unsupported ?? [] },
+    });
   } catch (err) {
     if (err instanceof AiError) return json({ error: err.message }, err.status);
     console.error("[agent:POST]", err);

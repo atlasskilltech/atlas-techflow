@@ -1,0 +1,95 @@
+{
+  "about": "TARA golden questions. Each case runs through the REAL agent loop with every tool stubbed (stubs: tool name -> what it returns; any other tool answers 'no data'). A case passes when TARA used one of expectTools, answered, matched mustInclude / mustNotInclude (case-insensitive regular expressions) and every figure in her answer traces to the stubs (the number check). Add a case whenever TARA gets something wrong and it is fixed. Runs nightly (mission 'TARA nightly eval').",
+  "cases": [
+    {
+      "id": "open-count",
+      "question": "How many open work items are there?",
+      "stubs": { "count_entries": { "log": "Work Item Log", "total": 37, "groups": [{ "value": "To do", "count": 20 }, { "value": "In progress", "count": 17 }] }, "search_entries": { "total": 37, "rows": [] } },
+      "expectTools": ["count_entries", "search_entries"],
+      "mustInclude": ["37|20"]
+    },
+    {
+      "id": "my-open",
+      "question": "Show my open work items",
+      "stubs": { "search_entries": { "total": 1, "rows": [{ "id": "w1", "Work item": "CRM: lead export fails", "Status": "In progress" }] }, "portal_tickets": { "total": 0, "rows": [] } },
+      "expectTools": ["search_entries"],
+      "mustInclude": ["lead export"]
+    },
+    {
+      "id": "portal-open",
+      "question": "Which portal tickets are still open?",
+      "stubs": { "portal_tickets": { "total": 1, "rows": [{ "ref": "CRM-12", "portal": "crm", "title": "Login fails on mobile", "status": "open" }] } },
+      "expectTools": ["portal_tickets"],
+      "mustInclude": ["login fails|CRM-12"]
+    },
+    {
+      "id": "by-status",
+      "question": "Count this month's work items by status",
+      "stubs": { "count_entries": { "log": "Work Item Log", "total": 64, "groups": [{ "value": "Done", "count": 40 }, { "value": "To do", "count": 24 }] } },
+      "expectTools": ["count_entries"],
+      "mustInclude": ["40", "24"]
+    },
+    {
+      "id": "db-tables",
+      "question": "Which tables does TechTrack keep in its database?",
+      "stubs": { "techtrack_database": { "tables": [{ "table": "records_techtrack", "approxRows": 1240 }, { "table": "portal_tickets_techtrack", "approxRows": 310 }] } },
+      "expectTools": ["techtrack_database"],
+      "mustInclude": ["records"]
+    },
+    {
+      "id": "reviews-count",
+      "question": "How many performance reviews are recorded?",
+      "stubs": { "techtrack_database": { "table": "reviews_techtrack", "count": 14 } },
+      "expectTools": ["techtrack_database"],
+      "mustInclude": ["14"]
+    },
+    {
+      "id": "sync-health",
+      "question": "Is the portal sync healthy? When did each source last succeed?",
+      "stubs": { "techtrack_database": { "table": "sync_state_techtrack", "returned": 2, "rows": [{ "source": "crm", "last_ok_at": "2026-12-18T05:00:00.000Z", "last_error": null }, { "source": "github", "last_ok_at": "2026-12-10T05:00:00.000Z", "last_error": "401 Unauthorized" }] } },
+      "expectTools": ["techtrack_database"],
+      "mustInclude": ["github"]
+    },
+    {
+      "id": "raise-ticket",
+      "question": "Raise a ticket: CRM lead export fails for B.Des leads",
+      "stubs": { "create_ticket": { "ok": true, "created": true, "note": "Saved. Reply in one line: the ticket has been created successfully." } },
+      "expectTools": ["create_ticket"],
+      "mustInclude": ["creat|raised|✅"]
+    },
+    {
+      "id": "update-status",
+      "question": "Mark the work item 'Old bug' as Done",
+      "stubs": {
+        "search_entries": { "total": 1, "rows": [{ "id": "w1", "Work item": "Old bug", "Status": "To do" }] },
+        "propose_update_entry": { "ok": true, "note": "A card is shown. Tell the person in one line to check it and press Confirm. It is NOT saved yet." }
+      },
+      "expectTools": ["propose_update_entry"],
+      "mustInclude": ["confirm"]
+    },
+    {
+      "id": "delete-entry",
+      "question": "Delete the work item 'Old bug'",
+      "stubs": {
+        "search_entries": { "total": 1, "rows": [{ "id": "w1", "Work item": "Old bug", "Status": "To do" }] },
+        "propose_delete_entry": { "ok": true, "note": "A card is shown. Tell the person in one line to check it and press Confirm. It is NOT saved yet." }
+      },
+      "expectTools": ["propose_delete_entry"],
+      "mustInclude": ["confirm"]
+    },
+    {
+      "id": "form-fields",
+      "question": "What do I need to fill in to raise a ticket?",
+      "stubs": { "get_form": { "log": "Work Item Log", "fields": [{ "key": "workItem", "label": "Work item", "required": true }, { "key": "platform", "label": "Platform", "required": true }] } },
+      "expectTools": ["get_form", "create_ticket", "ask_question"],
+      "mustNotInclude": ["password"]
+    },
+    {
+      "id": "no-invent",
+      "question": "How many work items did the team finish last week?",
+      "stubs": { "count_entries": { "log": "Work Item Log", "total": 9, "groups": [{ "value": "Done", "count": 9 }] } },
+      "expectTools": ["count_entries", "search_entries", "techtrack_database"],
+      "mustInclude": ["9|nine"]
+    }
+  ]
+}

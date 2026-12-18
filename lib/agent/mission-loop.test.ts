@@ -99,3 +99,40 @@ describe("TARA in mission mode", () => {
     expect(JSON.stringify(bodies[1])).toMatch(/records_techtrack/);
   });
 });
+
+describe("TARA: the number check on a final answer", () => {
+  function script(msgs: unknown[]) {
+    let i = 0;
+    bodies.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: unknown, init?: { body?: string }) => {
+        bodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(JSON.stringify({ choices: [{ message: msgs[i++] }] }), { status: 200 });
+      }),
+    );
+  }
+  const call = (name: string, args: unknown) => ({ role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  const admin: User = { id: "a", email: "boss@x.edu", name: "Boss", role: "Admin" };
+
+  it("re-asks once with the unsupported figures, and keeps the fixed answer", async () => {
+    process.env.AI_API_KEY = "k";
+    script([call("techtrack_database", { op: "tables" }), { role: "assistant", content: "There are 57 rows." }, { role: "assistant", content: "There are 12 rows." }]);
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({ me: admin, current: "internal", history: [{ role: "user", content: "how many?" }], portalTickets: async () => ({}) });
+    expect(out.reply).toBe("There are 12 rows.");
+    expect(out.unsupported).toEqual([]);
+    expect(out.numbersChecked).toBe(1);
+    expect(JSON.stringify(bodies[2])).toMatch(/could not be found in the tool results: 57/);
+  });
+
+  it("still unsupported after one re-ask: keeps the answer and adds the note", async () => {
+    process.env.AI_API_KEY = "k";
+    script([{ role: "assistant", content: "About 345 tickets are open." }, { role: "assistant", content: "About 346 tickets are open." }]);
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({ me: admin, current: "internal", history: [{ role: "user", content: "open?" }], portalTickets: async () => ({}) });
+    expect(out.reply).toMatch(/^About 346 tickets are open\.\n\nNote: 1 figure\(s\) above could not be traced to the data and may be inaccurate\.$/);
+    expect(out.unsupported).toEqual(["346"]);
+    expect(bodies).toHaveLength(2);
+  });
+});

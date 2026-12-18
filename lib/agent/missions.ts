@@ -39,6 +39,8 @@ import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy"
 import { insertProposal } from "./proposals";
 import { nextRunAt, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
 import type { AgentCard } from "./types";
+import { aiKey } from "./openai";
+import { putSetting } from "./settings-store";
 
 interface MissionRow extends MissionView {
   prompt: string | null;
@@ -315,6 +317,16 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
 async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null }> {
   const { runner, reader, recipients } = await missionPeople();
   if (!runner || !reader) return { ok: false, summary: "Nobody to run as: set TARA's owner, or add an active Super Admin." };
+  if (m.kind === "eval") {
+    // golden questions against stubbed tools: nothing reads or writes the database; the score is kept
+    if (!aiKey()) return { ok: false, summary: "No AI key (AI_API_KEY) — the eval could not run." };
+    const { runEvals } = await import("./evals");
+    const out = await runEvals(reader);
+    const failed = out.results.filter((r) => !r.pass);
+    await putSetting("eval_last", { at: new Date().toISOString(), passed: out.passed, total: out.total, failed: failed.map((r) => ({ id: r.id, reasons: r.reasons })) }, "eval").catch(() => undefined);
+    const summary = `${out.passed}/${out.total} golden questions passed.${failed.length ? `\nFailed: ${failed.map((r) => `${r.id} (${r.reasons.join("; ")})`).join("\n")}` : ""}`;
+    return { ok: failed.length === 0, summary };
+  }
   const workspace = runner.workspace || (await defaultTypeId());
   const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const brain = await runAs(reader.id, () => buildBrain(reader, visiblePortalTickets, { all: true }));

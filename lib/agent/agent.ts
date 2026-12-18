@@ -31,6 +31,7 @@ import { signAction, type AgentAction } from "./action-token";
 import type { SaveResult } from "./execute";
 import { fuzzyPick, fuzzyRank } from "./fuzzy";
 import { DATABASE_TOOL_DESCRIPTION, runDatabaseTool } from "./database";
+import { checkNumbers, fixPrompt, unsupportedNote } from "./number-check";
 
 const MAX_STEPS = 8;
 /** A whole turn must answer well inside the web server's / proxy's time limit. */
@@ -843,6 +844,9 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
   },
 };
 
+/** Every tool TARA can call (the eval suite stubs them all). */
+export const TOOL_NAMES = Object.keys(TOOLS);
+
 /** Portal tickets found: each one a link (its own portal URL, else the Portal Tickets page). */
 export function portalLinks(ctx: Pick<Ctx, "links" | "current">, out: unknown) {
   const rows = (out && typeof out === "object" && Array.isArray((out as { rows?: unknown }).rows) ? (out as { rows: unknown[] }).rows : []) as Record<string, unknown>[];
@@ -1004,6 +1008,30 @@ export async function runAgent(input: {
     ...toModel(input.history.slice(-20)),
   ];
   const started = Date.now();
+  // Number check (Phase 4): every figure in the final answer must be traceable to the turn's tool
+  // results (or the evidence a mission hands in, or the person's own words).
+  const sources: string[] = [...(input.evidence ?? []), ctx.said];
+  const checked = async (reply: string): Promise<{ reply: string; numbersChecked: number; unsupported: string[] }> => {
+    let check = checkNumbers(reply, sources);
+    if (check.unsupported.length && TURN_BUDGET_MS - (Date.now() - started) >= 6_000) {
+      try {
+        const fix = await chat(
+          [...messages, { role: "user", content: fixPrompt(check.unsupported) }],
+          defs,
+          Math.min(20_000, TURN_BUDGET_MS - (Date.now() - started)),
+        );
+        const text = typeof fix.content === "string" ? fix.content.trim() : "";
+        if (!fix.tool_calls?.length && text) {
+          reply = text;
+          check = checkNumbers(reply, sources);
+        }
+      } catch (err) {
+        console.error("[agent:number-check] re-ask failed", err instanceof Error ? err.message : err);
+      }
+    }
+    if (check.unsupported.length) reply = `${reply}\n\n${unsupportedNote(check.unsupported.length)}`;
+    return { reply, numbersChecked: check.checked, unsupported: check.unsupported };
+  };
   for (let step = 0; step < MAX_STEPS; step++) {
     const left = TURN_BUDGET_MS - (Date.now() - started);
     if (left < 5_000) {
@@ -1012,10 +1040,18 @@ export async function runAgent(input: {
     const msg = await chat(messages, defs, Math.min(30_000, left));
     messages.push({ role: "assistant", content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
     if (!msg.tool_calls?.length) {
-      const reply = (typeof msg.content === "string" ? msg.content : "").trim();
+      const final = await checked((typeof msg.content === "string" ? msg.content : "").trim());
       // a card waiting for Confirm needs no other buttons
       const options = !ctx.proposals.length && ctx.options?.length ? ctx.options : undefined;
-      return { reply, proposals: ctx.proposals, ...(options ? { options } : {}), facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };
+      return {
+        reply: final.reply,
+        proposals: ctx.proposals,
+        ...(options ? { options } : {}),
+        facts: ctx.facts,
+        ...(ctx.links.length ? { links: ctx.links } : {}),
+        numbersChecked: final.numbersChecked,
+        unsupported: final.unsupported,
+      };
     }
     for (const call of msg.tool_calls) {
       let result: unknown;
@@ -1027,7 +1063,9 @@ export async function runAgent(input: {
         console.error(`[agent:tool:${call.function.name}]`, err);
         result = { error: "That lookup failed. Try a different question." };
       }
-      messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, 24_000) });
+      const content = JSON.stringify(result).slice(0, 24_000);
+      sources.push(content);
+      messages.push({ role: "tool", tool_call_id: call.id, content });
     }
   }
   return { reply: "I needed too many steps for that. Could you ask in a simpler way?", proposals: ctx.proposals, facts: ctx.facts, ...(ctx.links.length ? { links: ctx.links } : {}) };

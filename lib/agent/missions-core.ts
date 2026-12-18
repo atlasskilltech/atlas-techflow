@@ -70,8 +70,10 @@ export interface MissionSeed {
   prompt: string | null;
 }
 
-/** TARA's standing missions, seeded once by their fixed key (none yet). */
-export const SEEDS: MissionSeed[] = [];
+/** TARA's standing missions, seeded once by their fixed key. */
+export const SEEDS: MissionSeed[] = [
+  { key: EVAL_KEY, name: `${AGENT_NAME} nightly eval`, kind: "eval", schedule: "daily", atMinute: 2 * 60 + 30, prompt: null },
+];
 
 /** A short stable key for a set of alerts (so the watcher alerts only when something changed). Pure. */
 export function alertKey(alerts: string[]): string {
