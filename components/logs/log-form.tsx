@@ -1,6 +1,7 @@
 "use client";
 
 import { statusLabel } from "@/lib/log/status-label";
+import { statusColor } from "@/lib/ui/tag-colors";
 import { StatusTag } from "@/components/ui/tags";
 import { useState } from "react";
 import { Clock } from "lucide-react";
@@ -259,7 +260,16 @@ export function LogEntryForm({
             ? mergeChoices(base, f.listKey ? (mine.lists[f.listKey] ?? []) : [], f.multiple ? splitMulti(form[f.key]) : form[f.key] ? [form[f.key]] : [])
             : base;
           const ownSet = new Set(f.allowOther && f.listKey ? (mine.lists[f.listKey] ?? []) : []);
-          const opts = hr ?? choices.map((o) => ({ value: o, label: f.key === log.statusFlow?.field ? statusLabel(o) : o, ...(ownSet.has(o) ? { hint: "Only you see this" } : {}) }));
+          const isStatus = f.key === log.statusFlow?.field || f.key === "status";
+          const opts =
+            hr ??
+            choices.map((o) => ({
+              value: o,
+              label: isStatus ? statusLabel(o) : o,
+              // statuses show in their table colours (Open grey, In progress blue … Completed green)
+              ...(isStatus ? { pill: statusColor(o, log.statusFlow?.doneOn).pill } : {}),
+              ...(ownSet.has(o) ? { hint: "Only you see this" } : {}),
+            }));
           const waitingFor = f.hrSource === "people" && f.dependsOn && !f.departmentFromPeople && !form[f.dependsOn] ? f.dependsOn : null;
           const deptLine = f.departmentFromPeople ? departmentLine(dir, form[f.key] ?? "") : "";
           const help = deptLine
