@@ -8,12 +8,12 @@
  *
  *   node --env-file=.env scripts/upload-brand-to-s3.mjs
  *
- * By default it uploads every *.svg in brand-assets/ to
+ * By default it uploads every image (png, svg, …) in brand-assets/ to
  * s3://<bucket>/atlas-techtrack/brand/ — a folder dedicated to this project
- * inside the shared atlas-web-cdn bucket. The source SVGs live in brand-assets/
+ * inside the shared atlas-web-cdn bucket. The source images live in brand-assets/
  * (not public/), so the app ships no local copies and the site loads the logos
  * only from S3.
- * Pass explicit paths to override:  node --env-file=.env scripts/upload-brand-to-s3.mjs brand-assets/atlas-techtrack-light.svg
+ * Pass explicit paths to override:  node --env-file=.env scripts/upload-brand-to-s3.mjs brand-assets/atlas-techtrack-light.png
  *
  * Environment variables it reads (from your .env):
  *   AWS_ACCESS_KEY_ID      (required)

@@ -10,9 +10,35 @@ export interface TagColor {
   pill: string;
   /** Solid background for an avatar dot. */
   solid: string;
+  /** Text colour for a big number (summary tiles). */
+  accent: string;
+  /** Top border of a summary tile. */
+  bar: string;
+  /** A light row background (rows tinted by status). */
+  tint: string;
 }
 
-const c = (pill: string, solid: string): TagColor => ({ pill, solid });
+/** Written out in full (not built from the hue) so Tailwind keeps every class. */
+const EXTRA: Record<string, { accent: string; bar: string; tint: string }> = {
+  slate: { accent: "text-slate-600 dark:text-slate-400", bar: "border-t-slate-500", tint: "bg-slate-50/60 dark:bg-slate-950/20" },
+  blue: { accent: "text-blue-600 dark:text-blue-400", bar: "border-t-blue-500", tint: "bg-blue-50/60 dark:bg-blue-950/20" },
+  violet: { accent: "text-violet-600 dark:text-violet-400", bar: "border-t-violet-500", tint: "bg-violet-50/60 dark:bg-violet-950/20" },
+  amber: { accent: "text-amber-600 dark:text-amber-400", bar: "border-t-amber-500", tint: "bg-amber-50/60 dark:bg-amber-950/20" },
+  green: { accent: "text-green-600 dark:text-green-400", bar: "border-t-green-500", tint: "bg-green-50/60 dark:bg-green-950/20" },
+  red: { accent: "text-red-600 dark:text-red-400", bar: "border-t-red-500", tint: "bg-red-50/60 dark:bg-red-950/20" },
+  cyan: { accent: "text-cyan-600 dark:text-cyan-400", bar: "border-t-cyan-500", tint: "bg-cyan-50/60 dark:bg-cyan-950/20" },
+  orange: { accent: "text-orange-600 dark:text-orange-400", bar: "border-t-orange-500", tint: "bg-orange-50/60 dark:bg-orange-950/20" },
+  sky: { accent: "text-sky-600 dark:text-sky-400", bar: "border-t-sky-500", tint: "bg-sky-50/60 dark:bg-sky-950/20" },
+  teal: { accent: "text-teal-600 dark:text-teal-400", bar: "border-t-teal-500", tint: "bg-teal-50/60 dark:bg-teal-950/20" },
+  indigo: { accent: "text-indigo-600 dark:text-indigo-400", bar: "border-t-indigo-500", tint: "bg-indigo-50/60 dark:bg-indigo-950/20" },
+  fuchsia: { accent: "text-fuchsia-600 dark:text-fuchsia-400", bar: "border-t-fuchsia-500", tint: "bg-fuchsia-50/60 dark:bg-fuchsia-950/20" },
+  pink: { accent: "text-pink-600 dark:text-pink-400", bar: "border-t-pink-500", tint: "bg-pink-50/60 dark:bg-pink-950/20" },
+  lime: { accent: "text-lime-600 dark:text-lime-400", bar: "border-t-lime-500", tint: "bg-lime-50/60 dark:bg-lime-950/20" },
+  purple: { accent: "text-purple-600 dark:text-purple-400", bar: "border-t-purple-500", tint: "bg-purple-50/60 dark:bg-purple-950/20" },
+  rose: { accent: "text-rose-600 dark:text-rose-400", bar: "border-t-rose-500", tint: "bg-rose-50/60 dark:bg-rose-950/20" },
+  emerald: { accent: "text-emerald-600 dark:text-emerald-400", bar: "border-t-emerald-500", tint: "bg-emerald-50/60 dark:bg-emerald-950/20" },
+};
+const c = (pill: string, solid: string): TagColor => ({ pill, solid, ...EXTRA[pill.match(/^bg-([a-z]+)-/)![1]] });
 
 /** Fixed colours by meaning. */
 export const TONES = {
@@ -108,3 +134,14 @@ export function initials(name: string): string {
   const last = parts.length > 1 ? parts[parts.length - 1][0] : (parts[0][1] ?? "");
   return (first + last).toUpperCase();
 }
+
+/** Accents for summary tiles that have no value of their own (totals, averages), in order. */
+export const TILE_ACCENTS: TagColor[] = [
+  c("bg-indigo-50 text-indigo-700", "bg-indigo-500"),
+  c("bg-orange-50 text-orange-700", "bg-orange-500"),
+  c("bg-sky-50 text-sky-700", "bg-sky-500"),
+  c("bg-violet-50 text-violet-700", "bg-violet-500"),
+  c("bg-rose-50 text-rose-700", "bg-rose-500"),
+  c("bg-emerald-50 text-emerald-700", "bg-emerald-500"),
+];
+export const TOTAL_ACCENT = c("bg-emerald-50 text-emerald-700", "bg-emerald-500");

@@ -4,7 +4,7 @@ import { pageNumbers } from "@/lib/ui/page-numbers";
 import { useEffect, useRef, useState } from "react";
 import { linksOf } from "@/lib/portalsync/map";
 import { OPEN_RECORD_EVENT, type OpenRecordDetail } from "@/components/layout/right-rail";
-import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, BarChart3, Copy, Download, Paperclip, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import type { LogDef, LogRecord, LogValue } from "@/lib/types";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
@@ -12,7 +12,7 @@ import { AttachmentList } from "./attachments";
 import { PortalDetails } from "./portal-links";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
-import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import { useToast } from "@/components/ui/toast";
 import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
-import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
+import { FiltersButton, SearchFilter, pill, pillIdle, pillOn } from "@/components/ui/filter-pills";
 import { hasValue, splitMulti } from "@/lib/log/multi";
 import {
   BLANK,
@@ -35,8 +35,13 @@ import {
   filterableFields,
   filterLog,
   logActiveCount,
+  matchesLogFilters,
   type LogFilters,
 } from "@/lib/log/filter";
+import { breakup, groupCounts, groupFieldOf, insights, rowFieldOf, sinceShort } from "@/lib/log/summary";
+import { parseStatusLog } from "@/lib/log/status";
+import { colorFor, priorityColor, statusColor, TONES, TOTAL_ACCENT, type TagColor } from "@/lib/ui/tag-colors";
+import { BreakupTable, InsightTiles, SectionHead, SummaryTiles, type SummaryTile } from "./log-summary";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
 import { ColumnsMenu } from "./columns-menu";
@@ -53,6 +58,37 @@ function savedLogFilters(log: LogDef, key: string): LogFilters {
   } catch {
     return base;
   }
+}
+
+/** A small per-user, per-log display choice kept on this device (summary shown, rows / cards). */
+function useSavedChoice<T extends string>(key: string, initial: T, allowed: readonly T[]): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = localStorage.getItem(key) as T | null;
+      return raw && allowed.includes(raw) ? raw : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next: T) => {
+    setV(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      /* private mode: not remembered */
+    }
+  };
+  return [v, set];
+}
+
+/** A date / date-time cell as two lines (date, then time), like the CRM's tables. */
+function dateParts(field: LogDef["fields"][number], v: LogValue | undefined, rec: LogRecord): [string, string | null] | null {
+  if (v === null || v === undefined || v === "") return null;
+  const t = field.type === "datetime" ? v : field.type === "date" && field.timeKey ? timeForDate(v, rec[field.timeKey]) : null;
+  const d = t ? toDate(t) : null;
+  if (!d) return [fmtDate(v), null];
+  return [fmtDate(d), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })];
 }
 
 function savedColumnPrefs(key: string): ColumnPrefs {
@@ -194,6 +230,9 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [sortKey, setSortKey] = useState(log.dateKey);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
+  const prefKey = `${config.id}:${logKey}:${user?.id ?? "anon"}`;
+  const [summaryShown, setSummaryShown] = useSavedChoice(`tt:log-summary:${prefKey}`, "on", ["on", "off"] as const);
+  const [viewMode, setViewMode] = useSavedChoice(`tt:log-view:${prefKey}`, "rows", ["rows", "cards"] as const);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<LogRecord | undefined>(undefined);
@@ -330,6 +369,85 @@ export function LogTable({ logKey }: { logKey: string }) {
   if (f.redOnly) chips.push({ key: "red", label: "Red rows only", onRemove: () => setFilter({ redOnly: false }) });
   const panelCount = logActiveCount(f) - (f.q.trim() ? 1 : 0);
 
+  // ── Summary above the table (tiles, break-up, timing) — every count is a filter ──
+  const fEff: LogFilters = { ...f, scope: scoped ? "mine" : "all" };
+  const groupField = groupFieldOf(log);
+  const groupKind = groupField ? tagKind(groupField) : null;
+  const colorOfGroup = (v: string): TagColor =>
+    !groupField || v === BLANK
+      ? TONES.slate
+      : groupField.key === statusKey
+        ? statusColor(v, log.statusFlow?.doneOn)
+        : groupKind === "priority"
+          ? priorityColor(v)
+          : groupKind === "status"
+            ? statusColor(v)
+            : colorFor(v);
+  const groupLabelOf = (v: string) => (v === BLANK ? "(not set)" : groupField?.key === statusKey ? statusLabel(v) : v);
+  const groupVals = groupField ? groupCounts(records, log, groupField.key, fEff, filterEnv, knownValues(groupField)) : [];
+  const chosenGroup = groupField ? (f.fields[groupField.key] ?? []) : [];
+  const onlyGroup = (v: string) => chosenGroup.length === 1 && chosenGroup[0] === v;
+  const allCount = records.filter((r) => matchesLogFilters(r, log, { ...fEff, redOnly: false }, filterEnv, groupField?.key)).length;
+  const redCount = records.filter((r) => filterEnv.isRed(r) && matchesLogFilters(r, log, { ...fEff, redOnly: false }, filterEnv)).length;
+  const summaryTiles: SummaryTile[] = [
+    ...groupVals.map((g) => ({
+      key: `g:${g.value}`,
+      label: groupLabelOf(g.value),
+      count: g.count,
+      color: colorOfGroup(g.value),
+      on: onlyGroup(g.value),
+      onClick: () => setFieldValues(groupField!.key, onlyGroup(g.value) ? [] : [g.value]),
+      title: onlyGroup(g.value) ? "Clear this filter" : `Show only ${groupLabelOf(g.value)}`,
+    })),
+    {
+      key: "all",
+      label: "Entries",
+      count: allCount,
+      color: TOTAL_ACCENT,
+      on: !chosenGroup.length && !f.redOnly,
+      onClick: () => setFilter({ ...(groupField ? { fields: { ...f.fields, [groupField.key]: [] } } : {}), redOnly: false }),
+      title: groupField ? `Every ${groupField.label.toLowerCase()}` : "Every entry",
+    },
+    {
+      key: "red",
+      label: "Red rows",
+      count: redCount,
+      color: TONES.red,
+      on: f.redOnly,
+      onClick: () => setFilter({ redOnly: !f.redOnly }),
+      title: "Overdue, finished late, reworked or failed a check",
+    },
+  ];
+  const rowField = onlyMine ? null : rowFieldOf(log, ownerField, groupField?.key ?? null);
+  const breakupCols = groupVals.filter((g) => g.value !== BLANK).map((g) => ({ value: g.value, label: groupLabelOf(g.value), color: colorOfGroup(g.value) }));
+  const breakupData = rowField
+    ? breakup(records, log, rowField.key, groupField?.key ?? null, breakupCols.map((c) => c.value), fEff, filterEnv)
+    : null;
+  const rowSel = rowField ? (f.fields[rowField.key] ?? []) : [];
+  const breakupIsOn = (row: string | null, col: string | null | "red") => {
+    const rowMatch = row === null ? rowSel.length === 0 : rowSel.length === 1 && rowSel[0] === row;
+    const colMatch =
+      col === null ? !chosenGroup.length && !f.redOnly : col === "red" ? f.redOnly && !chosenGroup.length : onlyGroup(col) && !f.redOnly;
+    return rowMatch && colMatch && (row !== null || col !== null);
+  };
+  const breakupClick = (row: string | null, col: string | null | "red") => {
+    if (!rowField) return;
+    const on = breakupIsOn(row, col);
+    const fields = { ...f.fields, [rowField.key]: !on && row !== null ? [row] : [] };
+    if (groupField) fields[groupField.key] = !on && col !== null && col !== "red" ? [col] : [];
+    setFilter({ fields, redOnly: !on && col === "red" });
+  };
+  const topField =
+    log.fields.find((x) => x.type === "select" && x.key !== groupField?.key && x.key !== rowField?.key && tagKind(x) === "value") ?? null;
+  const insightList = insights(filtered, log, (rec) => deriveFields(logKey, rec, env), filterEnv.isRed, topField);
+  // rows tinted by status (green completed, amber on hold…), as on the CRM's tracking page
+  const tintOf = (rec: LogRecord): string => {
+    if (!groupField || !(groupField.key === statusKey || groupKind === "status")) return "";
+    const v = String(rec[groupField.key] ?? "");
+    const c = v ? colorOfGroup(v) : TONES.slate;
+    return c === TONES.slate ? "" : c.tint;
+  };
+
   const sortField = log.fields.find((f) => f.key === sortKey);
   const sorted = [...filtered].sort((a, b) => {
     const av = sortValue(sortField, a[sortKey], a);
@@ -391,6 +509,91 @@ export function LogTable({ logKey }: { logKey: string }) {
     setCopying(undefined);
   };
 
+  const actionButtons = (rec: LogRecord) => (
+    <>
+      {canEditRow(rec) && (
+        <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => void openEdit(rec)}>
+          <Pencil className="h-4 w-4" />
+        </Button>
+      )}
+      {canAdd && (
+        <Button variant="ghost" size="icon" aria-label="Duplicate" title="Duplicate" onClick={() => openDuplicate(rec)}>
+          <Copy className="h-4 w-4" />
+        </Button>
+      )}
+      {canDelete && (
+        <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
+          <Trash2 className="h-4 w-4 text-red" />
+        </Button>
+      )}
+    </>
+  );
+
+  /** One cell's content, shared by the rows and the cards. */
+  const cellContent = (c: Col, rec: LogRecord, derived: Record<string, unknown>): React.ReactNode => {
+    if (c.kind === "source") return <SourceTag source={rec.source} />;
+    if (c.kind === "derived") {
+      const d = c.d;
+      const v = derived[d.key];
+      return d.render === "flag" ? (
+        <FlagBadge v={(v as LogValue) ?? null} />
+      ) : d.render === "hours" ? (
+        v === null || v === undefined ? "—" : `${v}h`
+      ) : d.render === "date" ? (
+        fmtDate(v as LogValue) || "—"
+      ) : (
+        String(v ?? "—")
+      );
+    }
+    const fl = c.field;
+    const v = rec[fl.key];
+    if (fl.key === log.statusFlow?.field && v) {
+      // the status, and how long it has been in it (from its change history)
+      const last = parseStatusLog(rec[log.statusFlow.historyKey]).at(-1);
+      const since = last && last.status === String(v) ? sinceShort(last.at, now) : null;
+      return (
+        <div className="min-w-0">
+          <StatusTag status={String(v)} doneOn={log.statusFlow.doneOn} />
+          {since && !log.statusFlow.doneOn.includes(String(v)) ? <div className="mt-0.5 text-[11px] text-muted">for {since}</div> : null}
+        </div>
+      );
+    }
+    if (tagKind(fl) && splitMulti(v).length > 0) return <TagList values={splitMulti(v)} kind={tagKind(fl)!} />;
+    if (fl.type === "date" || fl.type === "datetime") {
+      const parts = dateParts(fl, v, rec);
+      if (!parts) return "";
+      return (
+        <div className="leading-tight">
+          <div className="whitespace-nowrap">{parts[0]}</div>
+          {parts[1] ? <div className="text-[11px] text-muted">{parts[1]}</div> : null}
+        </div>
+      );
+    }
+    if (fl.key === titleKey) {
+      return (
+        <span className="inline-flex max-w-full items-center gap-1.5 font-medium">
+          <span className="truncate">{cellText(fl, v, rec)}</span>
+          {fileCounts[rec.id] ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setViewing(rec);
+              }}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border px-1.5 py-0.5 text-[11px] font-normal text-muted hover:border-primary/40 hover:text-primary"
+              title={`${fileCounts[rec.id]} attached ${fileCounts[rec.id] === 1 ? "file" : "files"} — open`}
+              aria-label={`${fileCounts[rec.id]} attached files`}
+            >
+              <Paperclip className="h-3 w-3" />
+              {fileCounts[rec.id]}
+            </button>
+          ) : null}
+        </span>
+      );
+    }
+    return cellText(fl, v, rec);
+  };
+
   return (
     <div>
       {/* Toolbar */}
@@ -416,6 +619,16 @@ export function LogTable({ logKey }: { logKey: string }) {
             />
             <FiltersButton open={showFilters} onToggle={() => setShowFilters((v) => !v)} count={panelCount} />
             <ColumnsMenu columns={allColumns.map(({ id, label }) => ({ id, label }))} prefs={colPrefs} onChange={saveColPrefs} />
+            <button
+              type="button"
+              onClick={() => setSummaryShown(summaryShown === "on" ? "off" : "on")}
+              aria-pressed={summaryShown === "on"}
+              className={cn(pill, summaryShown === "on" ? pillOn : pillIdle, "shrink-0")}
+              title={summaryShown === "on" ? "Hide the summary above the table" : "Show the summary: counts, break-up and timing"}
+            >
+              <BarChart3 className="h-4 w-4" />
+              {summaryShown === "on" ? "Hide summary" : "Summary"}
+            </button>
           </div>
           <div className="flex gap-2">
             {canEdit && (
@@ -505,33 +718,130 @@ export function LogTable({ logKey }: { logKey: string }) {
         </p>
       )}
 
-      <Card className="overflow-hidden">
-        {sorted.length === 0 ? (
+      {summaryShown === "on" && records.length > 0 && (
+        <div className="mb-4">
+          <SummaryTiles tiles={summaryTiles} />
+          {rowField && breakupData && breakupData.rows.length > 0 && (
+            <>
+              <SectionHead title={`${rowField.label} break-up`}>
+                {groupField ? `${groupField.label} per ${rowField.label.toLowerCase()}` : `Entries per ${rowField.label.toLowerCase()}`}
+                {rowField.multiple ? " · an entry with two people counts for each" : ""} · click any number to list those entries
+              </SectionHead>
+              <BreakupTable
+                rowLabel={rowField.label}
+                colLabel={groupField?.label ?? null}
+                rowKind={tagKind(rowField) === "person" ? "person" : "value"}
+                cols={breakupCols}
+                data={breakupData}
+                isOn={breakupIsOn}
+                onCell={breakupClick}
+              />
+            </>
+          )}
+          {insightList.length > 0 && (
+            <>
+              <SectionHead title="Timing & quality">for the {filtered.length === 1 ? "entry" : `${filtered.length} entries`} listed below</SectionHead>
+              <InsightTiles items={insightList} />
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Count line + Rows | Cards */}
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <div className="text-sm text-foreground">
+            <b className="tabular-nums">{sorted.length.toLocaleString("en-IN")}</b> {sorted.length === 1 ? "entry" : "entries"}
+            {records.length !== sorted.length ? <span className="text-muted"> of {records.length.toLocaleString("en-IN")}</span> : null}
+          </div>
+          <div className="text-[11px] text-muted">
+            one {viewMode === "cards" ? "card" : "row"} per {log.singular} · red ones need attention · click one to open it
+          </div>
+        </div>
+        <Segmented
+          aria-label="Show as"
+          value={viewMode}
+          onChange={(v) => setViewMode(v)}
+          options={[
+            { value: "rows", label: "Rows" },
+            { value: "cards", label: "Cards" },
+          ]}
+        />
+      </div>
+
+      {sorted.length === 0 ? (
+        <Card className="overflow-hidden">
           <EmptyState
             icon={<Download className="h-6 w-6" />}
             title="No entries match"
             message={records.length === 0 ? `Add your first ${log.singular} to get started.` : "Try clearing search or filters."}
           />
-        ) : (
+        </Card>
+      ) : viewMode === "cards" ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {pageRows.map((rec) => {
+            const red = isRedRow(logKey, rec, env);
+            const derived = deriveFields(logKey, rec, env);
+            const titleCol = columns.find((c) => c.kind === "field" && c.field.key === titleKey);
+            const statusCol = columns.find((c) => c.kind === "field" && c.field.key === groupField?.key);
+            // the first 10 other columns, in the viewer's order; the rest are one click away (open the entry)
+            const others = columns.filter((c) => c !== titleCol && c !== statusCol);
+            const rest = others.slice(0, 10);
+            return (
+              <div
+                key={rec.id}
+                onClick={() => {
+                  if (window.getSelection()?.toString()) return;
+                  setViewing(rec);
+                }}
+                className={cn(
+                  "flex cursor-pointer flex-col rounded-xl border bg-surface p-3.5 shadow-card transition-colors hover:border-primary/40",
+                  red ? "border-red/40 bg-red-row" : cn("border-border", tintOf(rec)),
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 text-sm font-semibold text-foreground">
+                    {titleCol ? cellContent(titleCol, rec, derived) : log.singular}
+                  </div>
+                  {statusCol ? <div className="shrink-0 text-right">{cellContent(statusCol, rec, derived)}</div> : null}
+                </div>
+                <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  {rest.map((c) => (
+                    <div key={c.id} className="min-w-0">
+                      <dt className="truncate text-[10px] font-semibold uppercase tracking-wide text-muted">{c.label}</dt>
+                      <dd className="mt-0.5 min-w-0 truncate text-foreground">{cellContent(c, rec, derived) || <span className="text-muted">—</span>}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {others.length > rest.length ? (
+                  <div className="mt-2 text-[11px] text-muted">+{others.length - rest.length} more · open to see all</div>
+                ) : null}
+                {showActions && (
+                  <div className="mt-2 flex justify-end border-t border-border pt-1.5" onClick={(e) => e.stopPropagation()}>
+                    {actionButtons(rec)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="overflow-hidden">
           <div className="scroll-thin overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-border bg-surface-2">
-                  {showActions && <th className="px-3 py-2.5 text-left font-medium text-muted">Actions</th>}
+                <tr className="border-b border-border bg-surface-2 text-[11px] uppercase tracking-wide">
+                  {showActions && <th className="px-3 py-2.5 text-left font-semibold text-muted">Actions</th>}
                   {columns.map((c) =>
-                    c.kind === "source" ? (
-                      <th key={c.id} className="px-3 py-2.5 text-left font-medium text-muted">
-                        Source
-                      </th>
-                    ) : c.kind === "field" ? (
-                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
-                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(c.field.key)}>
+                    c.kind === "field" ? (
+                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-semibold text-muted">
+                        <button className="inline-flex items-center gap-1 uppercase hover:text-foreground" onClick={() => toggleSort(c.field.key)}>
                           {c.label}
                           <ArrowUpDown className={`h-3 w-3 ${sortKey === c.field.key ? "text-primary" : "opacity-40"}`} />
                         </button>
                       </th>
                     ) : (
-                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
+                      <th key={c.id} className={cn("whitespace-nowrap px-3 py-2.5 text-left font-semibold text-muted", c.kind === "derived" && "italic text-muted/70")}>
                         {c.label}
                       </th>
                     ),
@@ -550,94 +860,33 @@ export function LogTable({ logKey }: { logKey: string }) {
                         if (window.getSelection()?.toString()) return;
                         setViewing(rec);
                       }}
-                      className={`cursor-pointer border-b border-border last:border-0 ${red ? "bg-red-row" : "hover:bg-surface-2/40"}`}
+                      className={cn("cursor-pointer border-b border-border last:border-0", red ? "bg-red-row" : cn(tintOf(rec), "hover:bg-surface-2/60"))}
                     >
                       {showActions && (
                         <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                          {canEditRow(rec) && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Edit"
-                              onClick={() => void openEdit(rec)}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {canAdd && (
-                            <Button variant="ghost" size="icon" aria-label="Duplicate" title="Duplicate" onClick={() => openDuplicate(rec)}>
-                              <Copy className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {canDelete && (
-                            <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(rec)}>
-                              <Trash2 className="h-4 w-4 text-red" />
-                            </Button>
-                          )}
+                          {actionButtons(rec)}
                         </td>
                       )}
-                      {columns.map((c) => {
-                        if (c.kind === "source")
-                          return (
-                            <td key={c.id} className="px-3 py-2">
-                              <SourceTag source={rec.source} />
-                            </td>
-                          );
-                        if (c.kind === "derived") {
-                          const d = c.d;
-                          return (
-                            <td key={c.id} className="whitespace-nowrap px-3 py-2 text-muted">
-                              {d.render === "flag" ? (
-                                <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
-                              ) : d.render === "hours" ? (
-                                derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
-                              ) : d.render === "date" ? (
-                                fmtDate(derived[d.key] as LogValue) || "—"
-                              ) : (
-                                String(derived[d.key] ?? "—")
-                              )}
-                            </td>
-                          );
-                        }
-                        const f = c.field;
-                        return (
-                          <td
-                            key={c.id}
-                            className="max-w-[220px] truncate px-3 py-2 text-foreground"
-                            title={f.multiline ? cellText(f, rec[f.key], rec) : undefined}
-                          >
-                            {f.key === log.statusFlow?.field && rec[f.key] ? (
-                              <StatusTag status={String(rec[f.key])} doneOn={log.statusFlow.doneOn} />
-                            ) : tagKind(f) && splitMulti(rec[f.key]).length > 0 ? (
-                              <TagList values={splitMulti(rec[f.key])} kind={tagKind(f)!} />
-                            ) : f.key === titleKey && fileCounts[rec.id] ? (
-                              <span className="inline-flex max-w-full items-center gap-1.5">
-                                <span className="truncate">{cellText(f, rec[f.key], rec)}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setViewing(rec)}
-                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted hover:border-primary/40 hover:text-primary"
-                                  title={`${fileCounts[rec.id]} attached ${fileCounts[rec.id] === 1 ? "file" : "files"} — open`}
-                                  aria-label={`${fileCounts[rec.id]} attached files`}
-                                >
-                                  <Paperclip className="h-3 w-3" />
-                                  {fileCounts[rec.id]}
-                                </button>
-                              </span>
-                            ) : (
-                              cellText(f, rec[f.key], rec)
-                            )}
-                          </td>
-                        );
-                      })}
+                      {columns.map((c) => (
+                        <td
+                          key={c.id}
+                          className={cn(
+                            "px-3 py-2 align-middle",
+                            c.kind === "derived" ? "whitespace-nowrap text-muted" : "max-w-[220px] truncate text-foreground",
+                          )}
+                          title={c.kind === "field" && c.field.multiline ? cellText(c.field, rec[c.field.key], rec) : undefined}
+                        >
+                          {cellContent(c, rec, derived)}
+                        </td>
+                      ))}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {/* Pagination */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">

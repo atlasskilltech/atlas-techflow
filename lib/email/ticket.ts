@@ -4,6 +4,7 @@
  * ticket is raised and when its status changes. Tech gets a BCC copy.
  * renderTicketEmail is pure (unit tested); sending is in ticket-send.ts.
  */
+import { BRAND_GREEN, emailLogoHtml } from "@/lib/brand";
 import { timeForDate } from "@/lib/log/created";
 import type { LogRecord, LogValue } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
@@ -167,12 +168,12 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
 <body style="margin:0;padding:0;background:#eef1f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f4;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:#16a34a;background-image:linear-gradient(135deg,#16a34a,#15803d);padding:22px 24px 24px">
+<tr><td style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px 24px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
     <td style="color:#ffffff;font-size:15px"><strong>ATLAS</strong> SkillTech University</td>
     <td align="right">${badge("ISDI", "#e12a7b")}${badge("ISME", "#009fe0")}${badge("uGDX", "#ed1a3b")}${badge("LAW", "#CC5500")}</td>
   </tr></table>
-  <div style="margin-top:14px"><span style="display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,0.2);color:#ffffff;font-size:11px;font-weight:700;letter-spacing:0.5px">TECHTRACK</span></div>
+  <div style="margin-top:16px">${emailLogoHtml()}</div>
   <div style="margin-top:10px;color:#ffffff;font-size:22px;font-weight:700;line-height:1.3">${esc(heading)}: ${esc(ticketTitle(input.record))}</div>
 </td></tr>
 <tr><td style="padding:24px">

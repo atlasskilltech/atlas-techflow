@@ -72,12 +72,14 @@ export interface LogFilterEnv {
   isMine: (rec: LogRecord) => boolean;
 }
 
-export function matchesLogFilters(rec: LogRecord, log: LogDef, f: LogFilters, env: LogFilterEnv, skipField?: string): boolean {
+/** `skipField`: a field (or fields) whose own filter is ignored — for counts that say what picking a value would show. */
+export function matchesLogFilters(rec: LogRecord, log: LogDef, f: LogFilters, env: LogFilterEnv, skipField?: string | string[]): boolean {
+  const skip = Array.isArray(skipField) ? skipField : skipField ? [skipField] : [];
   if (f.scope === "mine" && !env.isMine(rec)) return false;
   if (f.sources.length && !f.sources.includes(rec.source)) return false;
   if (f.redOnly && !env.isRed(rec)) return false;
   for (const [key, chosen] of Object.entries(f.fields)) {
-    if (key === skipField || !chosen?.length) continue;
+    if (skip.includes(key) || !chosen?.length) continue;
     const have = valuesOf(rec, key);
     if (!chosen.some((c) => have.includes(c))) return false;
   }
