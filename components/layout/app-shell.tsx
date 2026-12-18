@@ -207,7 +207,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   }, []);
   const expanded = !collapsed || peek;
   const [railOpen, setRailOpen] = useRightRail();
-  const notes = useNotifications();
+  const notes = useNotifications(() => setRailOpen(true));
 
   // Ctrl/Cmd + B toggles the sidebar.
   useEffect(() => {
@@ -292,7 +292,13 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
           </div>
           <HeaderExport config={config} />
           <ThemeToggle />
-          <NotificationBell unread={notes.unread} open={railOpen} onToggle={() => setRailOpen(!railOpen)} />
+          <NotificationBell
+            unread={notes.unread}
+            pending={notes.pending.total}
+            overdue={notes.pending.overdue}
+            open={railOpen}
+            onToggle={() => setRailOpen(!railOpen)}
+          />
           <UserMenu />
         </header>
         <main className="w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 animate-in">{children}</main>
