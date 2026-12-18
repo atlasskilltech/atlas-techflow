@@ -219,10 +219,10 @@ export function insights(
     const pct = round((red / rows.length) * 100);
     out.push({
       key: "red",
-      label: "Red rows",
+      label: "Needs attention",
       value: `${pct}%`,
       sub: `${red} of ${rows.length} entries`,
-      tip: "Share of the entries listed that are red: overdue, finished late, reworked or failed a check.",
+      tip: "Share of the entries listed that need attention (red rows): overdue, finished late, reworked or failed a check.",
       tone: toneOf(pct, false),
     });
   }

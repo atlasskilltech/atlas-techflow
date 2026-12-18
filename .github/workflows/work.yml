@@ -101,4 +101,9 @@ jobs:
             # Save PM2 process list
             pm2 save
 
+            # Upload the logo files (brand-assets/) to the CDN for the e-mails.
+            # Never fails the deploy: the portal serves its own copies at /brand/.
+            node --env-file=.env scripts/upload-brand-to-s3.mjs \
+              || echo "::warning::Brand assets were not uploaded to S3; e-mails may show no logo until the 'Upload Brand Assets to S3' workflow runs."
+
           EOF

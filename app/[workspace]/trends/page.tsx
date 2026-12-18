@@ -10,6 +10,10 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { MonthControl } from "@/components/kpi/controls";
 import { ScoreTrendChart, ValueBarChart } from "@/components/charts/charts";
 import { formatActual } from "@/components/kpi/format";
+import { useAuth } from "@/components/providers/auth";
+import { RATING_COLOR, Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
+import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
+import { cn } from "@/lib/utils";
 
 type Tab = "team" | "individual";
 
@@ -34,6 +38,17 @@ export default function TrendsPage() {
   });
 
   const noIndividual = tab === "individual" && !member;
+  const { user } = useAuth();
+  const sec = (name: string) => `trends-${name}:${config.id}:${user?.id ?? "anon"}`;
+
+  // the scored (complete) months, for the tiles
+  const scored = series.filter((m) => m.score !== null) as ((typeof series)[number] & { score: number })[];
+  const latest = scored.at(-1) ?? null;
+  const previous = scored.at(-2) ?? null;
+  const change = latest && previous ? Math.round((latest.score - previous.score) * 100) : null;
+  const average = scored.length ? scored.reduce((a, m) => a + m.score, 0) / scored.length : null;
+  const best = scored.reduce<(typeof scored)[number] | null>((b, m) => (!b || m.score > b.score ? m : b), null);
+  const lowest = scored.reduce<(typeof scored)[number] | null>((b, m) => (!b || m.score < b.score ? m : b), null);
 
   return (
     <div>
@@ -69,86 +84,108 @@ export default function TrendsPage() {
           <EmptyState title="No member selected" message="Pick a team member on the Individual Scorecard page first." />
         </Card>
       ) : (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader title="Productivity score" subtitle="Complete months only" />
-              <CardBody>
-                {scoreData.some((d) => d.score !== null) ? (
-                  <ScoreTrendChart data={scoreData} />
-                ) : (
-                  <EmptyState title="No completed months" message="Scores appear once a month is complete." />
-                )}
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader
-                title="KPI by month"
-                action={
-                  <FilterSelect
-                    label="KPI"
-                    value={kpiId}
-                    onChange={setKpiId}
-                    options={config.kpis.map((k) => ({ value: k.id, label: k.shortName }))}
-                  />
-                }
-              />
-              <CardBody>
-                <ValueBarChart data={barData} asPercent={kpi.unit === "ratio"} />
-              </CardBody>
-            </Card>
-          </div>
+        <div>
+          <StatGrid count={6}>
+            <StatTile
+              value={latest ? fmtPct(latest.score, 0) : "—"}
+              label="Latest score"
+              sub={latest ? `${latest.label}${latest.rating ? ` · ${latest.rating}` : ""}` : "no complete month yet"}
+              color={latest?.rating ? RATING_COLOR[latest.rating] : TONES.slate}
+            />
+            <StatTile
+              value={change === null ? "—" : `${change > 0 ? "+" : ""}${change} pts`}
+              label="Change on the month before"
+              sub={previous ? `vs ${previous.label}` : ""}
+              color={change === null || change === 0 ? TONES.slate : change > 0 ? TONES.green : TONES.red}
+            />
+            <StatTile value={average === null ? "—" : fmtPct(average, 0)} label="Average score" sub={`${scored.length} complete month${scored.length === 1 ? "" : "s"}`} color={TILE_ACCENTS[0]} />
+            <StatTile value={best ? fmtPct(best.score, 0) : "—"} label="Best month" sub={best?.label ?? ""} color={TONES.green} />
+            <StatTile value={lowest ? fmtPct(lowest.score, 0) : "—"} label="Lowest month" sub={lowest?.label ?? ""} color={TONES.amber} />
+            <StatTile value={String(scored.length)} label="Months scored" sub={`of ${series.length} shown`} color={TILE_ACCENTS[2]} />
+          </StatGrid>
 
-          <Card className="overflow-hidden">
-            <CardHeader title="Monthly table" subtitle="Actual KPI values, score and rating by month" />
-            <div className="scroll-thin overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-surface-2">
-                    <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2 text-left font-semibold">KPI</th>
-                    {series.map((m) => (
-                      <th key={m.label} className="min-w-[64px] px-2 py-2 text-center font-medium text-muted">
-                        {m.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {config.kpis.map((k) => (
-                    <tr key={k.id} className="border-b border-border last:border-0">
-                      <td className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-xs font-medium text-foreground">
-                        {k.shortName}
-                      </td>
-                      {series.map((m) => {
-                        const cell = m.cells.find((c) => c.kpiId === k.id);
-                        return (
-                          <td key={m.label} className="px-2 py-1.5 text-center tabular-nums text-muted">
-                            {formatActual(k.unit, cell?.actual ?? null)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                  <tr className="border-t-2 border-border bg-surface-2 font-semibold">
-                    <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-foreground">Score</td>
-                    {series.map((m) => (
-                      <td key={m.label} className="px-2 py-1.5 text-center tabular-nums text-foreground">
-                        {m.score === null ? "—" : fmtPct(m.score, 0)}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr className="bg-surface-2 text-[11px]">
-                    <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-muted">Rating</td>
-                    {series.map((m) => (
-                      <td key={m.label} className="px-2 py-1.5 text-center text-muted">
-                        {m.rating ?? "—"}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
+          <Section id={sec("charts")} title="Charts" note="productivity score and one KPI by month">
+            <div className="grid gap-5 lg:grid-cols-2">
+              <Card>
+                <CardHeader title="Productivity score" subtitle="Complete months only" />
+                <CardBody>
+                  {scoreData.some((d) => d.score !== null) ? (
+                    <ScoreTrendChart data={scoreData} />
+                  ) : (
+                    <EmptyState title="No completed months" message="Scores appear once a month is complete." />
+                  )}
+                </CardBody>
+              </Card>
+              <Card>
+                <CardHeader
+                  title="KPI by month"
+                  action={
+                    <FilterSelect
+                      label="KPI"
+                      value={kpiId}
+                      onChange={setKpiId}
+                      options={config.kpis.map((k) => ({ value: k.id, label: k.shortName }))}
+                    />
+                  }
+                />
+                <CardBody>
+                  <ValueBarChart data={barData} asPercent={kpi.unit === "ratio"} />
+                </CardBody>
+              </Card>
             </div>
-          </Card>
+          </Section>
+
+          <Section id={sec("table")} title="Monthly table" note="actual KPI values, score and rating by month">
+            <Card className="overflow-hidden">
+              <div className="scroll-thin overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className={TABLE_HEAD}>
+                      <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2 text-left font-semibold">KPI</th>
+                      {series.map((m) => (
+                        <th key={m.label} className="min-w-[64px] px-2 py-2 text-center font-semibold">
+                          {m.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {config.kpis.map((k) => (
+                      <tr key={k.id} className="border-b border-border last:border-0">
+                        <td className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-xs font-medium text-foreground">
+                          {k.shortName}
+                        </td>
+                        {series.map((m) => {
+                          const cell = m.cells.find((c) => c.kpiId === k.id);
+                          return (
+                            <td key={m.label} className="px-2 py-1.5 text-center tabular-nums text-muted">
+                              {formatActual(k.unit, cell?.actual ?? null)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                    <tr className="border-t-2 border-border bg-surface-2 font-semibold">
+                      <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-foreground">Score</td>
+                      {series.map((m) => (
+                        <td key={m.label} className={cn("px-2 py-1.5 text-center tabular-nums", m.rating ? RATING_COLOR[m.rating].accent : "text-foreground")}>
+                          {m.score === null ? "—" : fmtPct(m.score, 0)}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr className="bg-surface-2 text-[11px]">
+                      <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-muted">Rating</td>
+                      {series.map((m) => (
+                        <td key={m.label} className={cn("px-2 py-1.5 text-center", m.rating ? RATING_COLOR[m.rating].accent : "text-muted")}>
+                          {m.rating ?? "—"}
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </Section>
         </div>
       )}
     </div>

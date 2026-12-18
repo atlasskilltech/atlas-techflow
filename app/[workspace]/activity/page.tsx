@@ -14,6 +14,10 @@ import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib
 import { useToast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/utils";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
+import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
+import { PersonTag, StatusTag, ValueTag } from "@/components/ui/tags";
+import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
+import { cn } from "@/lib/utils";
 
 interface Activity {
   id: string;
@@ -143,11 +147,9 @@ function ago(iso: string | null): string {
   return fmtDate(iso);
 }
 
-function statusTone(status: string): "green" | "amber" | "red" | "slate" {
-  if (DONE.has(status)) return "green";
-  if (status === "reopened") return "red";
-  if (status === "in_progress" || status === "in_review" || status === "open" || status === "on_hold") return "amber";
-  return "slate";
+/** "in progress" → "In progress". */
+function sentence(s: string): string {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
 export default function PortalActivityPage() {
@@ -271,6 +273,29 @@ export default function PortalActivityPage() {
     }
     return [...byItem.values()].sort((a, b) => (b.row.eventAt ?? "").localeCompare(a.row.eventAt ?? ""));
   }, [filtered]);
+
+  /** Totals for the summary tiles (each item once, however many people worked it). */
+  const totals = useMemo(() => {
+    const t = { tickets: 0, resolved: 0, open: 0, commits: 0, prs: 0, releases: 0 };
+    for (const { row } of allItems) {
+      if (row.kind === "ticket") {
+        t.tickets++;
+        if (DONE.has(row.status)) t.resolved++;
+        else t.open++;
+      } else if (row.kind === "commit") t.commits++;
+      else if (row.kind === "pr") t.prs++;
+      else if (row.kind === "release") t.releases++;
+    }
+    return t;
+  }, [allItems]);
+  const sec = (name: string) => `activity-${name}:${config.id}:${user?.id ?? "anon"}`;
+  /** A tile filters by type (and ticket status); clicking the chosen one again clears it. */
+  const tileOn = (k: string, st = "all") => kind === k && itemStatus === st;
+  const tileClick = (k: string, st = "all") => {
+    const on = tileOn(k, st);
+    setKind(on ? "all" : k);
+    setItemStatus(on ? "all" : st);
+  };
 
   /** Item types present (bug_fix, enhancement, commit, …) for the Type filter. */
   const itemTypes = useMemo(
@@ -400,8 +425,24 @@ export default function PortalActivityPage() {
         </div>
       )}
 
-      <Card className="mb-5">
-        <CardHeader title="By team member" subtitle="A ticket counts for everyone who was assigned to it, replied on it or resolved it. GitHub: commits and pull requests of the team in every repo." />
+      {rows !== null && (
+        <StatGrid count={7} className="mb-1">
+          <StatTile value={String(totals.tickets)} label="Tickets worked" color={TILE_ACCENTS[0]} on={tileOn("ticket")} onClick={() => tileClick("ticket")} title="Show only tickets" />
+          <StatTile value={String(totals.open)} label="Still open" color={TONES.blue} on={tileOn("ticket", "open")} onClick={() => tileClick("ticket", "open")} title="Show only open tickets" />
+          <StatTile value={String(totals.resolved)} label="Resolved / closed" color={TONES.green} on={tileOn("ticket", "done")} onClick={() => tileClick("ticket", "done")} title="Show only resolved or closed tickets" />
+          <StatTile value={String(totals.commits)} label="Commits" color={TILE_ACCENTS[3]} on={tileOn("commit")} onClick={() => tileClick("commit")} title="Show only commits" />
+          <StatTile value={String(totals.prs)} label="Pull requests" color={TILE_ACCENTS[2]} on={tileOn("pr")} onClick={() => tileClick("pr")} title="Show only pull requests" />
+          <StatTile value={String(totals.releases)} label="Releases" sub="UAT → Production" color={TILE_ACCENTS[1]} on={tileOn("release")} onClick={() => tileClick("release")} title="Show only releases" />
+          <StatTile value={String(summary.length)} label="Team members" sub="with work in this view" color={TONES.slate} on={member !== "all"} onClick={() => setMember("all")} title="Show everyone" />
+        </StatGrid>
+      )}
+
+      <Section
+        id={sec("breakup")}
+        title="Team member break-up"
+        note="a ticket counts for everyone who was assigned to it, replied on it or resolved it · GitHub: commits and pull requests in every repo · click a name to show only theirs"
+      >
+      <Card className="mb-5 overflow-hidden">
         {rows === null ? (
           <div className="flex justify-center p-8">
             <Spinner />
@@ -412,35 +453,36 @@ export default function PortalActivityPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-muted">
-                  <th className="px-4 py-2 text-left font-medium">Team member</th>
-                  <th className="px-3 py-2 text-right font-medium">Tickets worked</th>
-                  <th className="px-3 py-2 text-right font-medium">Resolved / closed</th>
-                  <th className="px-3 py-2 text-right font-medium">Still open</th>
-                  <th className="px-3 py-2 text-right font-medium">Commits</th>
-                  <th className="px-3 py-2 text-right font-medium">PRs</th>
-                  <th className="px-4 py-2 text-left font-medium">By portal</th>
+                <tr className={TABLE_HEAD}>
+                  <th className="px-4 py-2 text-left font-semibold">Team member</th>
+                  <th className="px-3 py-2 text-center font-semibold">Tickets worked</th>
+                  <th className={cn("px-3 py-2 text-center font-semibold", TONES.green.accent)}>Resolved / closed</th>
+                  <th className={cn("px-3 py-2 text-center font-semibold", TONES.blue.accent)}>Still open</th>
+                  <th className="px-3 py-2 text-center font-semibold">Commits</th>
+                  <th className="px-3 py-2 text-center font-semibold">PRs</th>
+                  <th className="px-4 py-2 text-left font-semibold">By portal</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {summary.map(([email, s]) => (
-                  <tr key={email} className="hover:bg-surface-2">
-                    <td className="px-4 py-2 font-medium text-foreground">
-                      <button className="hover:underline" onClick={() => setMember(email)}>
-                        {s.name}
+                  <tr key={email} className={cn("hover:bg-surface-2/40", member === email && "bg-accent/40")}>
+                    <td className="px-4 py-2 font-medium">
+                      <button className="hover:underline" onClick={() => setMember(member === email ? "all" : email)} title={member === email ? "Show everyone" : `Show only ${s.name}`}>
+                        <PersonTag name={s.name} />
                       </button>
                     </td>
-                    <td className="px-3 py-2 text-right">{s.tickets.size}</td>
-                    <td className="px-3 py-2 text-right text-green">{s.resolved.size}</td>
-                    <td className="px-3 py-2 text-right text-amber">{s.open.size}</td>
-                    <td className="px-3 py-2 text-right">{s.commits}</td>
-                    <td className="px-3 py-2 text-right">{s.prs}</td>
+                    <td className="px-3 py-2 text-center font-semibold tabular-nums text-foreground">{s.tickets.size}</td>
+                    <td className={cn("px-3 py-2 text-center font-semibold tabular-nums", s.resolved.size ? TONES.green.accent : "text-muted/50")}>
+                      {s.resolved.size}
+                      {s.tickets.size ? <span className="font-normal opacity-70"> ({Math.round((s.resolved.size / s.tickets.size) * 100)}%)</span> : null}
+                    </td>
+                    <td className={cn("px-3 py-2 text-center font-semibold tabular-nums", s.open.size ? TONES.blue.accent : "text-muted/50")}>{s.open.size}</td>
+                    <td className={cn("px-3 py-2 text-center tabular-nums", s.commits ? "text-foreground" : "text-muted/50")}>{s.commits}</td>
+                    <td className={cn("px-3 py-2 text-center tabular-nums", s.prs ? "text-foreground" : "text-muted/50")}>{s.prs}</td>
                     <td className="px-4 py-2">
                       <div className="flex flex-wrap gap-1">
                         {[...s.byPortal.entries()].map(([p, n]) => (
-                          <Badge key={p} tone="slate">
-                            {PORTALS[p] ?? p}: {n}
-                          </Badge>
+                          <ValueTag key={p} value={`${PORTALS[p] ?? p}: ${n}`} />
                         ))}
                       </div>
                     </td>
@@ -452,11 +494,14 @@ export default function PortalActivityPage() {
         )}
       </Card>
 
-      <Card className="mb-5">
-        <CardHeader
-          title="Work items"
-          subtitle={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first`}
-        />
+      </Section>
+
+      <Section
+        id={sec("items")}
+        title="Work items"
+        note={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first`}
+      >
+      <Card className="mb-5 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
           <FilterBar
             canClear={itemStatus !== "all" || itemType !== "all"}
@@ -494,14 +539,14 @@ export default function PortalActivityPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-muted">
-                  <th className="px-4 py-2 text-left font-medium">Ref</th>
-                  <th className="px-3 py-2 text-left font-medium">Title</th>
-                  <th className="px-3 py-2 text-left font-medium">Category</th>
-                  <th className="px-3 py-2 text-left font-medium">Status</th>
-                  <th className="px-3 py-2 text-left font-medium">Worked by</th>
-                  <th className="px-3 py-2 text-left font-medium">Raised</th>
-                  <th className="px-4 py-2 text-left font-medium">Resolved</th>
+                <tr className={TABLE_HEAD}>
+                  <th className="px-4 py-2 text-left font-semibold">Ref</th>
+                  <th className="px-3 py-2 text-left font-semibold">Title</th>
+                  <th className="px-3 py-2 text-left font-semibold">Category</th>
+                  <th className="px-3 py-2 text-left font-semibold">Status</th>
+                  <th className="px-3 py-2 text-left font-semibold">Worked by</th>
+                  <th className="px-3 py-2 text-left font-semibold">Raised</th>
+                  <th className="px-4 py-2 text-left font-semibold">Resolved</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -528,13 +573,12 @@ export default function PortalActivityPage() {
                       {categoryOf(row).sub && <p className="text-[11px] text-muted">{categoryOf(row).sub}</p>}
                     </td>
                     <td className="px-3 py-2">
-                      <Badge tone={statusTone(row.status)}>{row.status.replace(/_/g, " ")}</Badge>
+                      <StatusTag status={sentence(row.status.replace(/_/g, " "))} doneOn={["merged"]} />
                     </td>
                     <td className="px-3 py-2">
                       {people.map((p) => (
-                        <p key={p.name} className="whitespace-nowrap text-xs">
-                          <span className="text-foreground">{p.name}</span>{" "}
-                          <span className="text-muted">({p.roles.join(", ")})</span>
+                        <p key={p.name} className="flex items-center gap-1 whitespace-nowrap py-0.5 text-xs">
+                          <PersonTag name={p.name} /> <span className="text-muted">({p.roles.join(", ")})</span>
                         </p>
                       ))}
                     </td>
@@ -573,6 +617,7 @@ export default function PortalActivityPage() {
           </div>
         )}
       </Card>
+      </Section>
 
       {canSeeSync && status && (
         <SyncPanel status={status} onChanged={loadStatus} />
