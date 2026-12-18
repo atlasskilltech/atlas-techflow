@@ -16,7 +16,9 @@ import { fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
 import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge, SourceBadge } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
+import { SourceTag, StatusTag, TagList } from "@/components/ui/tags";
+import { statusLabel } from "@/lib/log/status-label";
 import { EmptyState } from "@/components/ui/misc";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
@@ -24,7 +26,7 @@ import { LogEntryForm } from "./log-form";
 import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
 import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
-import { hasValue } from "@/lib/log/multi";
+import { hasValue, splitMulti } from "@/lib/log/multi";
 import {
   BLANK,
   dateFields,
@@ -62,15 +64,10 @@ function savedColumnPrefs(key: string): ColumnPrefs {
   }
 }
 
-function StatusPill({ status, done }: { status: string; done: string[] }) {
-  const tone = done.includes(status)
-    ? "bg-green-soft text-green"
-    : status === "In progress" || status === "In review"
-      ? "bg-info-soft text-info"
-      : status === "On hold"
-        ? "bg-amber-soft text-amber"
-        : "bg-surface-2 text-muted";
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{status}</span>;
+/** How a field's values show as tags: people get an initials dot, other dropdowns a coloured pill. */
+function tagKind(field: LogDef["fields"][number]): "person" | "value" | null {
+  if (field.type !== "select") return null;
+  return field.listKey === "members" || field.hrSource === "people" ? "person" : "value";
 }
 
 function cellText(field: LogDef["fields"][number], v: LogValue | undefined, rec?: LogRecord): string {
@@ -311,7 +308,7 @@ export function LogTable({ logKey }: { logKey: string }) {
     for (const v of f.fields[field.key] ?? []) {
       chips.push({
         key: `${field.key}:${v}`,
-        label: `${field.label}: ${v === BLANK ? "(blank)" : v}`,
+        label: `${field.label}: ${v === BLANK ? "(blank)" : field.key === statusKey ? statusLabel(v) : v}`,
         onRemove: () => setFieldValues(field.key, (f.fields[field.key] ?? []).filter((x) => x !== v)),
       });
     }
@@ -441,7 +438,9 @@ export function LogTable({ logKey }: { logKey: string }) {
                 label={field.label}
                 values={f.fields[field.key] ?? []}
                 onChange={(v) => setFieldValues(field.key, v)}
-                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field))}
+                options={fieldOptions(records, log, field.key, { ...f, scope: scoped ? "mine" : "all" }, filterEnv, knownValues(field)).map((o) =>
+                  field.key === statusKey ? { ...o, label: statusLabel(o.value) } : o,
+                )}
                 placeholder="All"
               />
             ))}
@@ -573,7 +572,7 @@ export function LogTable({ logKey }: { logKey: string }) {
                         if (c.kind === "source")
                           return (
                             <td key={c.id} className="px-3 py-2">
-                              <SourceBadge source={rec.source} />
+                              <SourceTag source={rec.source} />
                             </td>
                           );
                         if (c.kind === "derived") {
@@ -600,7 +599,9 @@ export function LogTable({ logKey }: { logKey: string }) {
                             title={f.multiline ? cellText(f, rec[f.key], rec) : undefined}
                           >
                             {f.key === log.statusFlow?.field && rec[f.key] ? (
-                              <StatusPill status={String(rec[f.key])} done={log.statusFlow.doneOn} />
+                              <StatusTag status={String(rec[f.key])} doneOn={log.statusFlow.doneOn} />
+                            ) : tagKind(f) && splitMulti(rec[f.key]).length > 0 ? (
+                              <TagList values={splitMulti(rec[f.key])} kind={tagKind(f)!} />
                             ) : f.key === titleKey && fileCounts[rec.id] ? (
                               <span className="inline-flex max-w-full items-center gap-1.5">
                                 <span className="truncate">{cellText(f, rec[f.key], rec)}</span>
@@ -803,7 +804,7 @@ function LogDetail({
           <div>
             <dt className="text-xs text-muted">Source</dt>
             <dd className="mt-0.5">
-              <SourceBadge source={rec.source} />
+              <SourceTag source={rec.source} />
             </dd>
           </div>
         )}
@@ -814,7 +815,9 @@ function LogDetail({
               <dt className="text-xs text-muted">{f.label}</dt>
               <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">
                 {f.key === log.statusFlow?.field && text ? (
-                  <StatusPill status={text} done={log.statusFlow.doneOn} />
+                  <StatusTag status={text} doneOn={log.statusFlow.doneOn} />
+                ) : tagKind(f) && text ? (
+                  <TagList values={splitMulti(rec[f.key])} kind={tagKind(f)!} wrap />
                 ) : (
                   text || <span className="text-muted">—</span>
                 )}

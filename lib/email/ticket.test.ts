@@ -62,8 +62,8 @@ describe("ticket mail", () => {
       actor: "Faizan Shaikh",
       recipient: { name: "Priya Nair", email: "p@x.edu", role: "requester" },
     });
-    expect(m.subject).toBe("ATLAS TechTrack: Ticket Done — WI-12 — Fix <login> bug");
-    expect(m.text).toContain("moved WI-12 — Fix <login> bug from In progress to Done");
+    expect(m.subject).toBe("ATLAS TechTrack: Ticket Completed — WI-12 — Fix <login> bug");
+    expect(m.text).toContain("moved WI-12 — Fix <login> bug from In progress to Completed");
     expect(m.text).toContain("Resolved at:");
   });
 });

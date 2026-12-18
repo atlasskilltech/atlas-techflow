@@ -241,7 +241,7 @@ const logs: LogDef[] = [
         type: "datetime",
         appOnly: true,
         auto: true,
-        help: "Auto-filled on Done.",
+        help: "Auto-filled on Completed.",
       },
       {
         key: "createdTime",
@@ -254,7 +254,7 @@ const logs: LogDef[] = [
       },
       { key: "storyPoints", label: "Story points", type: "number", min: 0 },
       { key: "committedDate", label: "Committed date", type: "date" },
-      // the date part of "Resolved at", set with it when the status becomes Done
+      // the date part of "Resolved at", set with it when the status becomes Done (shown as Completed)
       { key: "completedDate", label: "Completed date", type: "date", auto: true, hideInTable: true },
       { key: "reworked", label: "Reworked / reopened?", type: "yesno" },
       { key: "stakeholderRating", label: "Stakeholder rating (1-5)", type: "rating", min: 1, max: 5 },
