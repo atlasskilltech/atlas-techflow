@@ -1,7 +1,7 @@
 "use client";
 
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { linksOf } from "@/lib/portalsync/map";
 import { OPEN_RECORD_EVENT, type OpenRecordDetail } from "@/components/layout/right-rail";
 import { ArrowUpDown, Copy, Download, Paperclip, Pencil, Plus,  Trash2, Upload } from "lucide-react";
@@ -37,6 +37,8 @@ import {
 } from "@/lib/log/filter";
 import { ownerFieldOf } from "@/lib/repo/ops";
 import { CsvImport } from "./csv-import";
+import { ColumnsMenu } from "./columns-menu";
+import { parseColumnPrefs, visibleColumns, type ColumnPrefs } from "@/lib/ui/column-prefs";
 
 const PAGE_SIZE = 15;
 
@@ -48,6 +50,15 @@ function savedLogFilters(log: LogDef, key: string): LogFilters {
     return raw ? { ...base, ...(JSON.parse(raw) as Partial<LogFilters>) } : base;
   } catch {
     return base;
+  }
+}
+
+function savedColumnPrefs(key: string): ColumnPrefs {
+  if (typeof window === "undefined") return parseColumnPrefs(null);
+  try {
+    return parseColumnPrefs(localStorage.getItem(key));
+  } catch {
+    return parseColumnPrefs(null);
   }
 }
 
@@ -128,6 +139,31 @@ export function LogTable({ logKey }: { logKey: string }) {
     .sort((a, b) => Number(b.key === statusKey) - Number(a.key === statusKey));
   // Source then follows Status; without a Status column it stays first.
   const sourceAfterStatus = !!log.hasSource && !!statusKey && tableFields[0]?.key === statusKey;
+  // Every column after Actions, in its default order; each viewer may hide and re-order them.
+  type Col = { id: string; label: string } & (
+    | { kind: "source" }
+    | { kind: "field"; field: LogDef["fields"][number] }
+    | { kind: "derived"; d: LogDef["derived"][number] }
+  );
+  const sourceCol: Col[] = log.hasSource ? [{ id: "source", label: "Source", kind: "source" }] : [];
+  const fieldCols: Col[] = tableFields.map((field) => ({ id: `f:${field.key}`, label: field.label, kind: "field", field }));
+  const allColumns: Col[] = [
+    ...(sourceAfterStatus ? [] : sourceCol),
+    ...fieldCols.flatMap((c, i) => (i === 0 && sourceAfterStatus ? [c, ...sourceCol] : [c])),
+    ...log.derived.map((d): Col => ({ id: `d:${d.key}`, label: d.label, kind: "derived", d })),
+  ];
+  const colStoreKey = `tt:log-columns:${config.id}:${logKey}:${user?.id ?? "anon"}`;
+  const [colPrefs, setColPrefs] = useState<ColumnPrefs>(() => savedColumnPrefs(colStoreKey));
+  const saveColPrefs = (next: ColumnPrefs) => {
+    setColPrefs(next);
+    try {
+      localStorage.setItem(colStoreKey, JSON.stringify(next));
+    } catch {
+      /* private mode: the layout just isn't remembered */
+    }
+  };
+  const colById = new Map(allColumns.map((c) => [c.id, c]));
+  const columns = visibleColumns(allColumns.map((c) => c.id), colPrefs).map((id) => colById.get(id)!);
 
   const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
   const [showFilters, setShowFilters] = useState(false);
@@ -374,6 +410,7 @@ export function LogTable({ logKey }: { logKey: string }) {
               aria-label={`Search ${log.label}`}
             />
             <FiltersButton open={showFilters} onToggle={() => setShowFilters((v) => !v)} count={panelCount} />
+            <ColumnsMenu columns={allColumns.map(({ id, label }) => ({ id, label }))} prefs={colPrefs} onChange={saveColPrefs} />
           </div>
           <div className="flex gap-2">
             {canEdit && (
@@ -474,23 +511,24 @@ export function LogTable({ logKey }: { logKey: string }) {
               <thead>
                 <tr className="border-b border-border bg-surface-2">
                   {showActions && <th className="px-3 py-2.5 text-left font-medium text-muted">Actions</th>}
-                  {log.hasSource && !sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                  {tableFields.map((f, i) => (
-                    <Fragment key={f.key}>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
-                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(f.key)}>
-                          {f.label}
-                          <ArrowUpDown className={`h-3 w-3 ${sortKey === f.key ? "text-primary" : "opacity-40"}`} />
+                  {columns.map((c) =>
+                    c.kind === "source" ? (
+                      <th key={c.id} className="px-3 py-2.5 text-left font-medium text-muted">
+                        Source
+                      </th>
+                    ) : c.kind === "field" ? (
+                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted">
+                        <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(c.field.key)}>
+                          {c.label}
+                          <ArrowUpDown className={`h-3 w-3 ${sortKey === c.field.key ? "text-primary" : "opacity-40"}`} />
                         </button>
                       </th>
-                      {i === 0 && sourceAfterStatus && <th className="px-3 py-2.5 text-left font-medium text-muted">Source</th>}
-                    </Fragment>
-                  ))}
-                  {log.derived.map((d) => (
-                    <th key={d.key} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
-                      {d.label}
-                    </th>
-                  ))}
+                    ) : (
+                      <th key={c.id} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-muted/70 italic">
+                        {c.label}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -531,14 +569,33 @@ export function LogTable({ logKey }: { logKey: string }) {
                           )}
                         </td>
                       )}
-                      {log.hasSource && !sourceAfterStatus && (
-                        <td className="px-3 py-2">
-                          <SourceBadge source={rec.source} />
-                        </td>
-                      )}
-                      {tableFields.map((f, i) => (
-                        <Fragment key={f.key}>
+                      {columns.map((c) => {
+                        if (c.kind === "source")
+                          return (
+                            <td key={c.id} className="px-3 py-2">
+                              <SourceBadge source={rec.source} />
+                            </td>
+                          );
+                        if (c.kind === "derived") {
+                          const d = c.d;
+                          return (
+                            <td key={c.id} className="whitespace-nowrap px-3 py-2 text-muted">
+                              {d.render === "flag" ? (
+                                <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
+                              ) : d.render === "hours" ? (
+                                derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
+                              ) : d.render === "date" ? (
+                                fmtDate(derived[d.key] as LogValue) || "—"
+                              ) : (
+                                String(derived[d.key] ?? "—")
+                              )}
+                            </td>
+                          );
+                        }
+                        const f = c.field;
+                        return (
                           <td
+                            key={c.id}
                             className="max-w-[220px] truncate px-3 py-2 text-foreground"
                             title={f.multiline ? cellText(f, rec[f.key], rec) : undefined}
                           >
@@ -562,26 +619,8 @@ export function LogTable({ logKey }: { logKey: string }) {
                               cellText(f, rec[f.key], rec)
                             )}
                           </td>
-                          {i === 0 && sourceAfterStatus && (
-                            <td className="px-3 py-2">
-                              <SourceBadge source={rec.source} />
-                            </td>
-                          )}
-                        </Fragment>
-                      ))}
-                      {log.derived.map((d) => (
-                        <td key={d.key} className="whitespace-nowrap px-3 py-2 text-muted">
-                          {d.render === "flag" ? (
-                            <FlagBadge v={(derived[d.key] as LogValue) ?? null} />
-                          ) : d.render === "hours" ? (
-                            derived[d.key] === null || derived[d.key] === undefined ? "—" : `${derived[d.key]}h`
-                          ) : d.render === "date" ? (
-                            fmtDate(derived[d.key] as LogValue) || "—"
-                          ) : (
-                            String(derived[d.key] ?? "—")
-                          )}
-                        </td>
-                      ))}
+                        );
+                      })}
                     </tr>
                   );
                 })}
