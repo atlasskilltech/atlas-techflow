@@ -3,6 +3,7 @@
  * same (portal sync, procurement and reports all key on it); only its name changes.
  */
 export const STATUS_LABELS: Record<string, string> = {
+  "To do": "Open",
   Done: "Completed",
 };
 

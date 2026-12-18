@@ -16,6 +16,8 @@ import { filterOptions, type ComboOption } from "@/lib/ui/combobox-filter";
 export type { ComboOption };
 
 const PANEL_MAX = 320;
+/** A coloured choice (ComboOption.pill), shaped like the table's status tags. */
+const PILL = "inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-xs font-medium";
 
 export interface ComboManage {
   /** Values the user may edit or delete. */
@@ -105,6 +107,7 @@ export function Combobox({
   const isOn = (v: string) => (multiple ? values.includes(v) : v === value);
   const selected = multiple ? undefined : options.find((o) => o.value === value);
   const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v;
+  const pillOf = (v: string) => options.find((o) => o.value === v)?.pill;
   const shown = useMemo(() => filterOptions(options, query), [options, query]);
 
   const place = useCallback(() => {
@@ -277,14 +280,16 @@ export function Combobox({
         {multiple && values.length > 0 ? (
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {values.slice(0, 2).map((v) => (
-              <span key={v} className="max-w-[9rem] truncate rounded-md bg-primary/15 px-1.5 py-0.5 text-xs font-medium text-primary">
+              <span key={v} className={cn("max-w-[9rem] truncate rounded-md px-1.5 py-0.5 text-xs font-medium", pillOf(v) ? cn("border", pillOf(v)) : "bg-primary/15 text-primary")}>
                 {labelOf(v)}
               </span>
             ))}
             {values.length > 2 ? <span className="shrink-0 text-xs text-muted">+{values.length - 2}</span> : null}
           </span>
         ) : (
-          <span className={cn("min-w-0 flex-1 truncate", !selected && "text-muted")}>{selected ? selected.label : placeholder}</span>
+          <span className={cn("min-w-0 flex-1 truncate", !selected && "text-muted")}>
+            {selected?.pill ? <span className={cn(PILL, selected.pill)}>{selected.label}</span> : selected ? selected.label : placeholder}
+          </span>
         )}
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
@@ -405,7 +410,11 @@ export function Combobox({
                             </span>
                           ) : null}
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate">{o.label}</span>
+                            {o.pill ? (
+                              <span className={cn(PILL, o.pill)}>{o.label}</span>
+                            ) : (
+                              <span className="block truncate">{o.label}</span>
+                            )}
                             {o.hint ? <span className="block truncate text-[11px] font-normal text-muted">{o.hint}</span> : null}
                           </span>
                           {isSel && !multiple ? <Check className="h-4 w-4 shrink-0" /> : null}
