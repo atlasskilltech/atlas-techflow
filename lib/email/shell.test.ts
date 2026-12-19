@@ -63,7 +63,14 @@ describe("email shell: every e-mail kind is branded", () => {
         expect(m.html).toContain("automatic email from <strong>TARA</strong>, the ATLAS TechTrack agent");
         expect(m.html).toContain("Please do not reply");
       }
-      expect(k.ticket.html).not.toContain("tara-96.png");
+      // system mail (tickets, ratings, invites) also carries TARA's avatar, but keeps its own footer line
+      for (const [name, m] of Object.entries(k)) {
+        expect(m.html, name).toMatch(new RegExp(`<img src="${APP}/agents/tara-96\\.png" width="48" height="48" alt="TARA" border="0"`));
+      }
+      for (const m of [k.ticket, k.rating, k.invite]) {
+        expect(m.html).toContain("Sent by ATLAS TechTrack for the Tech Team");
+        expect(m.html).not.toContain("automatic email from <strong>TARA</strong>");
+      }
       expect(k.mission.html).toContain(`href="${APP}/internal/intelligence-os"`);
       expect(k.invite.html).toContain("Asha &lt;Rao&gt;");
       expect(k.waiting.html).toContain("assign &lt;WI-7&gt;");
@@ -81,6 +88,14 @@ describe("email shell: every e-mail kind is branded", () => {
     }
     const r = renderEmail({ ...off, subject: "s", heading: "h", why: "w", agent: true, appUrl: "http://insecure.example" });
     expect(r.html).not.toContain("<img");
+  });
+
+  it("logo: false leaves the header without any image", () => {
+    const r = renderEmail({ ...on, subject: "s", heading: "h", why: "w", logo: false });
+    expect(r.html).not.toContain("<img");
+    expect(r.html).toContain("<strong>ATLAS</strong> SkillTech University");
+    const sys = renderEmail({ ...on, subject: "s", heading: "h", why: "w" });
+    expect(sys.html).toContain(`src="${APP}/agents/tara-96.png"`);
   });
 
   it("markdown becomes real tables, lists and safe links", () => {
