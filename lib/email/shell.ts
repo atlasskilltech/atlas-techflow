@@ -4,11 +4,12 @@
  * invites). Pure — no I/O — so every kind can be rendered and checked in a test.
  *
  * - Header: the ATLAS SkillTech University wordmark as TEXT (never image-only), the
- *   school badges, the portal name ("TechTrack · Tech Team") and the logos as <img>
+ *   school badges, the portal name ("TechTrack · Tech Team") and — on EVERY e-mail,
+ *   system mail included — TARA's avatar beside the TechTrack logo, as <img>
  *   with alt text, width/height and border=0. Logos are hosted PNGs on an absolute
  *   https URL: the TechTrack logo from the brand CDN (BRAND_BASE), TARA's avatar from
  *   the app's public address (APP_URL)/agents/tara-96.png. A base that is not an
- *   https URL gives a text-only header — never a broken image.
+ *   https URL gives a text-only header — never a broken image; `logo: false` opts out.
  * - Footer: portal name, who sent it (TARA for agent mail, else the Tech Team), a link
  *   to the app / the page, why the person got it, and "Do not reply" for agent mail.
  * - Email-safe: tables + inline styles, max-width 640px, one <style> with a
@@ -208,6 +209,8 @@ export interface ShellOptions {
   appUrl?: string;
   /** The brand CDN base (BRAND_BASE) for the TechTrack logo. */
   brandBase?: string;
+  /** `false` = no header images at all (TARA's avatar and the TechTrack logo); the header stays text-only. */
+  logo?: false;
 }
 
 export interface EmailInput extends ShellOptions {
@@ -226,7 +229,7 @@ export interface EmailInput extends ShellOptions {
   cta?: { label: string; href: string };
   /** "You are receiving this because …" */
   why: string;
-  /** Mail written by TARA: avatar in the header, "automatic email from TARA" + "Do not reply" in the footer. */
+  /** Mail written by TARA: "automatic email from TARA" + "Do not reply" in the footer (TARA's avatar is in every header). */
   agent?: boolean;
   /** Say "Do not reply" (defaults to true for agent mail). */
   noReply?: boolean;
@@ -253,12 +256,14 @@ const badge = (t: string, bg: string) =>
 /** The header row: wordmark text, badges, portal name, logos (or text only), heading. */
 export function emailHeaderHtml(input: { heading: string; agent?: boolean } & ShellOptions): string {
   const { app, brand } = defaults(input);
-  const logo = brand
+  const images = input.logo !== false;
+  const logo = images && brand
     ? `<img src="${esc(`${brand}/atlas-techtrack-dark.png`)}" width="150" height="30" alt="ATLAS TechTrack" border="0" style="display:block;height:30px;width:auto;max-width:150px;border:0;outline:none;text-decoration:none">`
     : "";
+  // TARA's avatar heads EVERY TechTrack e-mail — system mail too, not only mail TARA wrote
   const avatar =
-    input.agent && app
-      ? `<img src="${esc(`${app}/agents/tara-96.png`)}" width="48" height="48" alt="TARA, the TechTrack agent" border="0" style="display:block;width:48px;height:48px;border:0;border-radius:24px;outline:none;text-decoration:none">`
+    images && app
+      ? `<img src="${esc(`${app}/agents/tara-96.png`)}" width="48" height="48" alt="TARA" border="0" style="display:block;width:48px;height:48px;border:0;border-radius:24px;outline:none;text-decoration:none">`
       : "";
   const portal = input.agent ? `TechTrack · ${PORTAL_TEAM} · TARA, your TechTrack agent` : `TechTrack · ${PORTAL_TEAM}`;
   return `<tr><td class="tt-head" style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px 24px">
