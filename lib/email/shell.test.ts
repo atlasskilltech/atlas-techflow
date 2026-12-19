@@ -57,19 +57,20 @@ describe("email shell: every e-mail kind is branded", () => {
         expect(m.text, name).toContain("ATLAS TechTrack");
       }
       const k = kinds(on);
-      // agent mail carries TARA's avatar PNG on an absolute URL and the agent footer
-      for (const m of [k.mission, k.watcher, k.waiting]) {
-        expect(m.html).toContain(`src="${APP}/agents/tara-96.png"`);
-        expect(m.html).toContain("automatic email from <strong>TARA</strong>, the ATLAS TechTrack agent");
-        expect(m.html).toContain("Please do not reply");
-      }
-      // system mail (tickets, ratings, invites) also carries TARA's avatar, but keeps its own footer line
-      for (const [name, m] of Object.entries(k)) {
+      // agent-related mail: TARA's avatar PNG AND TARA's name in the header, plus the agent footer
+      for (const [name, m] of Object.entries({ mission: k.mission, watcher: k.watcher, waiting: k.waiting })) {
         expect(m.html, name).toMatch(new RegExp(`<img src="${APP}/agents/tara-96\\.png" width="48" height="48" alt="TARA" border="0"`));
+        expect(m.html, name).toContain("TARA · ATLAS TechTrack · Tech Team");
+        expect(m.html, name).toContain("automatic email from <strong>TARA</strong>, the ATLAS TechTrack agent");
+        expect(m.html, name).toContain("Please do not reply");
       }
-      for (const m of [k.ticket, k.rating, k.invite]) {
-        expect(m.html).toContain("Sent by ATLAS TechTrack for the Tech Team");
-        expect(m.html).not.toContain("automatic email from <strong>TARA</strong>");
+      // system mail (tickets, ratings, invites): portal header only — no avatar, no agent name
+      for (const [name, m] of Object.entries({ ticket: k.ticket, rating: k.rating, invite: k.invite })) {
+        expect(m.html, name).not.toContain("tara-96.png");
+        expect(m.html, name).not.toContain('alt="TARA"');
+        expect(m.html, name).not.toContain("TARA · ATLAS TechTrack");
+        expect(m.html, name).toContain("Sent by ATLAS TechTrack for the Tech Team");
+        expect(m.html, name).not.toContain("automatic email from <strong>TARA</strong>");
       }
       expect(k.mission.html).toContain(`href="${APP}/internal/intelligence-os"`);
       expect(k.invite.html).toContain("Asha &lt;Rao&gt;");
@@ -91,11 +92,23 @@ describe("email shell: every e-mail kind is branded", () => {
   });
 
   it("logo: false leaves the header without any image", () => {
-    const r = renderEmail({ ...on, subject: "s", heading: "h", why: "w", logo: false });
+    const r = renderEmail({ ...on, subject: "s", heading: "h", why: "w", agent: true, logo: false });
     expect(r.html).not.toContain("<img");
     expect(r.html).toContain("<strong>ATLAS</strong> SkillTech University");
-    const sys = renderEmail({ ...on, subject: "s", heading: "h", why: "w" });
-    expect(sys.html).toContain(`src="${APP}/agents/tara-96.png"`);
+  });
+
+  it("agent header only on agent-related staff mail; external mail never gets it", () => {
+    const agentMail = renderEmail({ ...on, subject: "s", heading: "h", why: "w", agent: true });
+    expect(agentMail.html).toContain(`src="${APP}/agents/tara-96.png"`);
+    expect(agentMail.html).toContain("TARA · ATLAS TechTrack");
+    const system = renderEmail({ ...on, subject: "s", heading: "h", why: "w" });
+    expect(system.html).not.toContain("tara-96.png");
+    expect(system.html).not.toContain("TARA");
+    // a student / applicant / requester outside the staff: never TARA, even if agent is passed
+    const external = renderEmail({ ...on, subject: "s", heading: "h", why: "w", agent: true, audience: "external" });
+    expect(external.html).not.toContain("tara-96.png");
+    expect(external.html).not.toContain("TARA");
+    expect(external.html).toContain(`src="${BRAND}/atlas-techtrack-dark.png"`);
   });
 
   it("markdown becomes real tables, lists and safe links", () => {

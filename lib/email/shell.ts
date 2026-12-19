@@ -4,12 +4,15 @@
  * invites). Pure — no I/O — so every kind can be rendered and checked in a test.
  *
  * - Header: the ATLAS SkillTech University wordmark as TEXT (never image-only), the
- *   school badges, the portal name ("TechTrack · Tech Team") and — on EVERY e-mail,
- *   system mail included — TARA's avatar beside the TechTrack logo, as <img>
- *   with alt text, width/height and border=0. Logos are hosted PNGs on an absolute
- *   https URL: the TechTrack logo from the brand CDN (BRAND_BASE), TARA's avatar from
- *   the app's public address (APP_URL)/agents/tara-96.png. A base that is not an
- *   https URL gives a text-only header — never a broken image; `logo: false` opts out.
+ *   school badges, the portal name ("TechTrack · Tech Team") and the TechTrack logo.
+ *   The agent's AVATAR and NAME appear ONLY on agent-related mail (owner rule, Dec
+ *   2026): `agent: true` (TARA's missions / watchers / "waiting for your approval").
+ *   System mail (tickets, ratings, invites) keeps the plain TechTrack header, and
+ *   `audience: "external"` NEVER gets the agent header even if `agent` is passed —
+ *   `agentHeader()` is the one rule. Logos are hosted PNGs on an absolute https URL:
+ *   the TechTrack logo from the brand CDN (BRAND_BASE), TARA's avatar from the app's
+ *   public address (APP_URL)/agents/tara-96.png. A base that is not an https URL
+ *   gives a text-only header — never a broken image; `logo: false` opts out.
  * - Footer: portal name, who sent it (TARA for agent mail, else the Tech Team), a link
  *   to the app / the page, why the person got it, and "Do not reply" for agent mail.
  * - Email-safe: tables + inline styles, max-width 640px, one <style> with a
@@ -211,6 +214,8 @@ export interface ShellOptions {
   brandBase?: string;
   /** `false` = no header images at all (TARA's avatar and the TechTrack logo); the header stays text-only. */
   logo?: false;
+  /** Who reads it. "external" (students, applicants, vendors, anyone outside the staff) never gets the agent header. */
+  audience?: "staff" | "external";
 }
 
 export interface EmailInput extends ShellOptions {
@@ -229,7 +234,7 @@ export interface EmailInput extends ShellOptions {
   cta?: { label: string; href: string };
   /** "You are receiving this because …" */
   why: string;
-  /** Mail written by TARA: "automatic email from TARA" + "Do not reply" in the footer (TARA's avatar is in every header). */
+  /** Agent-related mail written by TARA: TARA's avatar + name in the header, "automatic email from TARA" + "Do not reply" in the footer. */
   agent?: boolean;
   /** Say "Do not reply" (defaults to true for agent mail). */
   noReply?: boolean;
@@ -250,6 +255,11 @@ export function agentAvatarUrl(o: ShellOptions = {}, size: 96 | 192 = 192): stri
   return app ? `${app}/agents/tara-${size}.png` : "";
 }
 
+/** The ONE rule: the agent header (avatar + name) only on agent-related staff mail. */
+export function agentHeader(o: { agent?: boolean; audience?: "staff" | "external" }): boolean {
+  return !!o.agent && o.audience !== "external";
+}
+
 const badge = (t: string, bg: string) =>
   `<span style="display:inline-block;margin-left:4px;padding:3px 7px;border-radius:6px;background:${bg};color:#ffffff;font-size:10px;font-weight:700;line-height:1">${t}</span>`;
 
@@ -260,12 +270,13 @@ export function emailHeaderHtml(input: { heading: string; agent?: boolean } & Sh
   const logo = images && brand
     ? `<img src="${esc(`${brand}/atlas-techtrack-dark.png`)}" width="150" height="30" alt="ATLAS TechTrack" border="0" style="display:block;height:30px;width:auto;max-width:150px;border:0;outline:none;text-decoration:none">`
     : "";
-  // TARA's avatar heads EVERY TechTrack e-mail — system mail too, not only mail TARA wrote
+  const agent = agentHeader(input);
+  // TARA's avatar + name only on agent-related mail — never on system or external mail
   const avatar =
-    images && app
+    agent && images && app
       ? `<img src="${esc(`${app}/agents/tara-96.png`)}" width="48" height="48" alt="TARA" border="0" style="display:block;width:48px;height:48px;border:0;border-radius:24px;outline:none;text-decoration:none">`
       : "";
-  const portal = input.agent ? `TechTrack · ${PORTAL_TEAM} · TARA, your TechTrack agent` : `TechTrack · ${PORTAL_TEAM}`;
+  const portal = agent ? `TARA · ATLAS TechTrack · ${PORTAL_TEAM}` : `TechTrack · ${PORTAL_TEAM}`;
   return `<tr><td class="tt-head" style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px 24px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
     <td style="color:#ffffff;font-size:15px;line-height:1.3"><strong>ATLAS</strong> SkillTech University</td>
@@ -282,11 +293,12 @@ export function emailHeaderHtml(input: { heading: string; agent?: boolean } & Sh
 /** The footer row. */
 export function emailFooterHtml(input: { why?: string; agent?: boolean; noReply?: boolean; link?: string } & ShellOptions): string {
   const { app } = defaults(input);
+  const agent = agentHeader(input);
   const link = input.link && safeHref(input.link) ? input.link : app ? `${app}/` : "";
-  const who = input.agent
+  const who = agent
     ? `This is an automatic email from <strong>TARA</strong>, the ATLAS TechTrack agent.`
     : `Sent by ATLAS TechTrack for the ${PORTAL_TEAM}, ATLAS SkillTech University.`;
-  const noReply = input.noReply ?? !!input.agent;
+  const noReply = input.noReply ?? agent;
   return `<tr><td class="tt-foot" style="padding:16px 24px;background:#f3f4f6;color:#6b7280;font-size:12px;line-height:1.6">
   <div style="color:#374151;font-weight:700">ATLAS TechTrack · ${PORTAL_TEAM}, ATLAS SkillTech University</div>
   <div>${who}</div>

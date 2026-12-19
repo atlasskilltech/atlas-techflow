@@ -59,7 +59,7 @@ export function renderRatingEmail(input: RatingMailInput): { subject: string; ht
   const intro = `Your ${esc(input.portal)} ticket <strong>${esc(input.ref ? `${input.ref} — ${title}` : title)}</strong> has been resolved${by}.`;
   const html = emailDocument(
     subject,
-    `${emailHeaderHtml({ heading: "Your ticket is resolved" })}
+    `${emailHeaderHtml({ heading: "Your ticket is resolved", audience: "external" })}
 <tr><td class="tt-body" style="padding:24px">
   <p style="margin:0 0 12px;color:#111827;font-size:14px">Dear ${first},</p>
   <p style="margin:0;color:#374151;font-size:14px;line-height:1.55">${intro}</p>
