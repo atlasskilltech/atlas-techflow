@@ -3,12 +3,14 @@
  * Env: EMAIL_PROVIDER (must be "sendgrid"), SENDGRID_API_KEY, EMAIL_FROM.
  * Optional: EMAIL_FROM_NAME, APP_URL (for the sign-in link).
  */
+import { renderInviteEmail } from "./agent";
+
 export interface SendResult {
   sent: boolean;
   reason?: string;
 }
 
-async function sendViaSendgrid(to: string, subject: string, text: string): Promise<SendResult> {
+async function sendViaSendgrid(to: string, subject: string, text: string, html?: string): Promise<SendResult> {
   if ((process.env.EMAIL_PROVIDER || "").toLowerCase() !== "sendgrid") {
     return { sent: false, reason: "EMAIL_PROVIDER is not set to 'sendgrid'" };
   }
@@ -28,7 +30,7 @@ async function sendViaSendgrid(to: string, subject: string, text: string): Promi
         personalizations: [{ to: [{ email: to }] }],
         from: { email: from, name: process.env.EMAIL_FROM_NAME || "ATLAS TechTrack" },
         subject,
-        content: [{ type: "text/plain", value: text }],
+        content: [{ type: "text/plain", value: text }, ...(html ? [{ type: "text/html", value: html }] : [])],
       }),
     });
     if (!res.ok) {
@@ -48,6 +50,8 @@ export interface MailMessage {
   html: string;
   text: string;
   replyTo?: string;
+  /** Sender display name (default EMAIL_FROM_NAME, else "ATLAS TechTrack"); the address stays EMAIL_FROM. */
+  fromName?: string;
   /** Files sent with the mail. */
   attachments?: { filename: string; type: string; content: Buffer }[];
 }
@@ -69,7 +73,7 @@ export async function sendMail(m: MailMessage): Promise<SendResult> {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         personalizations: [{ to: [{ email: to }], ...(bcc.length ? { bcc: bcc.map((email) => ({ email })) } : {}) }],
-        from: { email: from, name: process.env.EMAIL_FROM_NAME || "ATLAS TechTrack" },
+        from: { email: from, name: m.fromName || process.env.EMAIL_FROM_NAME || "ATLAS TechTrack" },
         ...(m.replyTo ? { reply_to: { email: m.replyTo } } : {}),
         subject: m.subject,
         content: [
@@ -99,22 +103,8 @@ export async function sendMail(m: MailMessage): Promise<SendResult> {
   }
 }
 
-/** Tell a newly created user they can now sign in with Google. */
+/** Tell a newly created user they can now sign in with Google (branded shell, see ./agent.ts). */
 export async function sendInviteEmail(params: { to: string; name: string; role: string }): Promise<SendResult> {
-  const loginUrl = `${(process.env.APP_URL || "").replace(/\/$/, "")}/login`;
-  const text = [
-    `Hi ${params.name || "there"},`,
-    "",
-    "An account has been created for you on ATLAS TechTrack.",
-    "",
-    `Email: ${params.to}`,
-    `Role:  ${params.role}`,
-    "",
-    process.env.APP_URL
-      ? `Sign in with your Google account (${params.to}): ${loginUrl}`
-      : `Sign in to ATLAS TechTrack with your Google account (${params.to}).`,
-    "",
-    "There is no password — just click \"Continue with Google\".",
-  ].join("\n");
-  return sendViaSendgrid(params.to, "Your ATLAS TechTrack account", text);
+  const mail = renderInviteEmail(params);
+  return sendViaSendgrid(params.to, mail.subject, mail.text, mail.html);
 }
