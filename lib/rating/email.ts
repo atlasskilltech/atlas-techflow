@@ -4,10 +4,7 @@
  * score picked; the rating is saved only when they press Submit there (so a mail
  * scanner opening links can't rate). Pure — unit tested.
  */
-/** Same address as TECH_BCC in lib/email/ticket.ts (not imported: that module imports this one). */
-import { BRAND_GREEN, emailLogoHtml } from "@/lib/brand";
-
-const TECH_BCC = "tech@atlasuniversity.edu.in";
+import { TEXT_FOOTER, emailDocument, emailFooterHtml, emailHeaderHtml } from "@/lib/email/shell";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -60,23 +57,17 @@ export function renderRatingEmail(input: RatingMailInput): { subject: string; ht
   const first = esc(input.name.split(" ")[0] || input.name || "there");
   const by = input.resolvedBy ? ` by <strong>${esc(input.resolvedBy)}</strong>` : "";
   const intro = `Your ${esc(input.portal)} ticket <strong>${esc(input.ref ? `${input.ref} — ${title}` : title)}</strong> has been resolved${by}.`;
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#eef1f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f4;padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px">
-  ${emailLogoHtml()}
-  <div style="margin-top:12px;color:#ffffff;font-size:15px"><strong>ATLAS</strong> SkillTech University · Tech Team</div>
-  <div style="margin-top:10px;color:#ffffff;font-size:22px;font-weight:700;line-height:1.3">Your ticket is resolved</div>
-</td></tr>
-<tr><td style="padding:24px">
+  const html = emailDocument(
+    subject,
+    `${emailHeaderHtml({ heading: "Your ticket is resolved" })}
+<tr><td class="tt-body" style="padding:24px">
   <p style="margin:0 0 12px;color:#111827;font-size:14px">Dear ${first},</p>
   <p style="margin:0;color:#374151;font-size:14px;line-height:1.55">${intro}</p>
   ${ratingBlockHtml(input.link)}
   <p style="margin:18px 0 0;color:#9ca3af;font-size:12px">If the problem is not solved, reply to the ticket in ${esc(input.portal)} and it will be reopened. No rating is needed if you're happy — an unrated ticket counts as resolved.</p>
 </td></tr>
-<tr><td style="padding:14px 24px;background:#f3f4f6;color:#9ca3af;font-size:11px">ATLAS TechTrack · Tech Team, ATLAS SkillTech University · Questions? Write to ${TECH_BCC}</td></tr>
-</table></td></tr></table></body></html>`;
+${emailFooterHtml({ why: `You are receiving this because you raised this ticket in ${input.portal}.` })}`,
+  );
   const text = [
     `Dear ${input.name || "there"},`,
     "",
@@ -85,6 +76,8 @@ export function renderRatingEmail(input: RatingMailInput): { subject: string; ht
     ratingBlockText(input.link),
     "",
     `If the problem is not solved, reply to the ticket in ${input.portal} and it will be reopened.`,
+    "",
+    TEXT_FOOTER,
   ].join("\n");
   return { subject, html, text };
 }

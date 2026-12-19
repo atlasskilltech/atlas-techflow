@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertKey, missionHealth, nextRunAt, scheduleLabel, watcherDecision, DAILY_KEY } from "./missions-core";
+import { alertKey, missionHealth, parseAlertStamp, nextRunAt, scheduleLabel, watcherDecision, DAILY_KEY } from "./missions-core";
 
 describe("TARA missions: schedules", () => {
   it("daily runs at the IST minute, strictly after now", () => {
@@ -26,8 +26,21 @@ describe("TARA missions: the watcher alerts only on a new set of problems", () =
     expect(d.alerts).toHaveLength(1);
     // same problems with a different count: not sent again
     expect(watcherDecision(["IT: 5 open Work Item Log entries are past the committed date."], d.key).alert).toBe(false);
-    expect(watcherDecision(["4 portal tickets are still open."], null)).toEqual({ alert: false, alerts: [], key: null });
+    expect(watcherDecision(["4 portal tickets are still open."], null)).toEqual({ alert: false, alerts: [], key: null, stamp: null });
     expect(alertKey(["a"])).not.toBe(alertKey(["b"]));
+  });
+  it("does not re-send the same alert within 24 h, even after a quiet hour; re-sends after 24 h", () => {
+    const t0 = Date.UTC(2026, 11, 19, 8, 0);
+    const first = watcherDecision(obs, null, t0);
+    expect(first.stamp).toBe(`${first.key}@${t0}`);
+    // an hour later, same problems: quiet, and the stamp is left as it is
+    const again = watcherDecision(obs, first.stamp, t0 + 3600_000);
+    expect(again).toMatchObject({ alert: false, stamp: null });
+    // 25 h later: sent again as a reminder
+    expect(watcherDecision(obs, first.stamp, t0 + 25 * 3600_000).alert).toBe(true);
+    // a different problem: sent at once
+    expect(watcherDecision(["IT: 2 entries have nobody assigned."], first.stamp, t0 + 60_000).alert).toBe(true);
+    expect(parseAlertStamp("4:abc")).toEqual({ key: "4:abc", sentAt: null });
   });
   it("mission health", () => {
     expect(missionHealth([{ key: DAILY_KEY, enabled: true, lastRunAt: "t", lastOk: true }, { key: "x", enabled: false, lastRunAt: null, lastOk: null }])).toEqual({

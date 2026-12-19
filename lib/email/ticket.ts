@@ -4,7 +4,7 @@
  * ticket is raised and when its status changes. Tech gets a BCC copy.
  * renderTicketEmail is pure (unit tested); sending is in ticket-send.ts.
  */
-import { BRAND_GREEN, emailLogoHtml } from "@/lib/brand";
+import { TEXT_FOOTER, ctaHtml, emailDocument, emailFooterHtml, emailHeaderHtml } from "./shell";
 import { timeForDate } from "@/lib/log/created";
 import type { LogRecord, LogValue } from "@/lib/types";
 import { splitMulti } from "@/lib/log/multi";
@@ -157,30 +157,15 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
         k === "Status"
           ? `<span style="display:inline-block;padding:2px 10px;border-radius:999px;background:${color};color:#ffffff;font-size:12px;font-weight:600">${esc(v)}</span>`
           : esc(v);
-      return `<tr><td style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;color:#111827;font-size:13px;font-weight:600;vertical-align:top">${val}</td></tr>`;
+      return `<tr><td class="tt-k" style="padding:6px 16px 6px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;color:#111827;font-size:13px;font-weight:600;vertical-align:top">${val}</td></tr>`;
     })
     .join("");
 
-  const badge = (t: string, bg: string) =>
-    `<span style="display:inline-block;margin-left:4px;padding:3px 7px;border-radius:6px;background:${bg};color:#ffffff;font-size:10px;font-weight:700">${t}</span>`;
-
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#eef1f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f4;padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:${BRAND_GREEN};background-image:linear-gradient(135deg,${BRAND_GREEN},#158a6a);padding:22px 24px 24px">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-    <td style="color:#ffffff;font-size:15px"><strong>ATLAS</strong> SkillTech University</td>
-    <td align="right">${badge("ISDI", "#e12a7b")}${badge("ISME", "#009fe0")}${badge("uGDX", "#ed1a3b")}${badge("LAW", "#CC5500")}</td>
-  </tr></table>
-  <div style="margin-top:16px">${emailLogoHtml()}</div>
-  <div style="margin-top:10px;color:#ffffff;font-size:22px;font-weight:700;line-height:1.3">${esc(heading)}: ${esc(ticketTitle(input.record))}</div>
-</td></tr>
-<tr><td style="padding:24px">
+  const body = `
   <p style="margin:0 0 12px;color:#111827;font-size:14px">Dear ${esc(input.recipient.name.split(" ")[0] || input.recipient.name)},</p>
   <p style="margin:0 0 18px;color:#374151;font-size:14px;line-height:1.55">${intro(input)}</p>
   <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb"><tr><td style="padding:12px 16px">
-    <table role="presentation" cellpadding="0" cellspacing="0">${tableRows}</table>
+    <table role="presentation" cellpadding="0" cellspacing="0" class="tt-facts">${tableRows}</table>
   </td></tr></table>
   ${
     remarks
@@ -189,15 +174,14 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
   }
   ${filesHtml}
   ${input.rateLink ? ratingBlockHtml(input.rateLink) : ""}
-  ${
-    input.link
-      ? `<div style="margin-top:22px"><a href="${esc(input.link)}" style="display:inline-block;padding:11px 20px;border-radius:8px;background:#16a34a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">Open in TechTrack</a></div>`
-      : ""
-  }
-  <p style="margin:22px 0 0;color:#9ca3af;font-size:12px">${roleLine}</p>
-</td></tr>
-<tr><td style="padding:14px 24px;background:#f3f4f6;color:#9ca3af;font-size:11px">ATLAS TechTrack · Tech Team, ATLAS SkillTech University · Questions? Write to ${TECH_BCC}</td></tr>
-</table></td></tr></table></body></html>`;
+  ${ctaHtml(input.link ? { label: "Open in TechTrack", href: input.link } : undefined)}`;
+
+  const html = emailDocument(
+    subject,
+    `${emailHeaderHtml({ heading: `${heading}: ${ticketTitle(input.record)}` })}
+<tr><td class="tt-body" style="padding:24px">${body}</td></tr>
+${emailFooterHtml({ why: roleLine, link: input.link })}`,
+  );
 
   const text = [
     `Dear ${input.recipient.name},`,
@@ -213,6 +197,8 @@ export function renderTicketEmail(input: TicketMailInput): { subject: string; ht
     ...(input.link ? ["", `Open in TechTrack: ${input.link}`] : []),
     "",
     roleLine,
+    "",
+    TEXT_FOOTER,
   ].join("\n");
 
   return { subject, html, text };

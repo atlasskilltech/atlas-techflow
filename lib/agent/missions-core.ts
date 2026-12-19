@@ -88,17 +88,37 @@ export function alertKey(alerts: string[]): string {
   return `${alerts.length}:${(h >>> 0).toString(36)}`;
 }
 
+/** How long the watcher stays quiet about the SAME set of alerts after it last sent them. */
+export const WATCHER_RESEND_MS = 24 * 3600_000;
+
+/** last_alert_key is stored as "<key>@<sent at, ms>"; an older plain "<key>" has no time. Pure. */
+export function parseAlertStamp(stored: string | null | undefined): { key: string | null; sentAt: number | null } {
+  const s = String(stored ?? "").trim();
+  if (!s) return { key: null, sentAt: null };
+  const at = s.lastIndexOf("@");
+  if (at > 0 && /^\d{10,}$/.test(s.slice(at + 1))) return { key: s.slice(0, at), sentAt: Number(s.slice(at + 1)) };
+  return { key: s, sentAt: null };
+}
+
 /**
  * What the hourly watcher alerts on: the brain's observations that need attention.
- * Alerts only when there is something AND it is not the same set as last time. Pure.
+ * Alerts only when there is something AND it is not the same set it sent in the last 24 h
+ * (a quiet hour in between does not make the same alert new again). `stamp` is what to store
+ * in last_alert_key after the run (null = leave it as it is). Pure.
  */
-export function watcherDecision(observations: string[], lastKey: string | null): { alert: boolean; alerts: string[]; key: string | null } {
+export function watcherDecision(
+  observations: string[],
+  lastKey: string | null,
+  now: number = Date.now(),
+): { alert: boolean; alerts: string[]; key: string | null; stamp: string | null } {
   const alerts = observations.filter((o) =>
     /past the committed date|nobody assigned|backlog is growing|one person holds|scorecard is|below target|have a review|SLA|uptime|down right now|breach|stuck/i.test(o),
   );
-  if (!alerts.length) return { alert: false, alerts: [], key: null };
+  if (!alerts.length) return { alert: false, alerts: [], key: null, stamp: null };
   const key = alertKey(alerts);
-  return { alert: key !== lastKey, alerts, key };
+  const last = parseAlertStamp(lastKey);
+  const same = last.key === key && (last.sentAt === null || now - last.sentAt < WATCHER_RESEND_MS);
+  return { alert: !same, alerts, key, stamp: same ? null : `${key}@${now}` };
 }
 
 /** mission_health for the activity status. Pure. */

@@ -8,6 +8,8 @@ import { ensureSchema, getPool } from "@/lib/db/mysql";
 import { findById } from "@/lib/db/users";
 import { notify } from "@/lib/notifications/store";
 import { sendMail } from "@/lib/email/sendgrid";
+import { renderWaitingEmail } from "@/lib/email/agent";
+import { AGENT_FROM_NAME } from "@/lib/email/shell";
 import { record } from "@/lib/intos/activity";
 import type { User } from "@/lib/auth/types";
 import { candidateError, NO_OWNER, parseSetting, personOf, waitingRecipients, type AgentOwnerSetting } from "./owner";
@@ -100,17 +102,14 @@ export function notifyOwnerWaiting(item: { id: string; title: string; workspace?
       const title = `TARA is waiting for your approval`;
       const body = String(item.title ?? "").slice(0, 900);
       await notify(to, { kind: "agent_waiting", workspace: item.workspace ?? "", logKey: item.logKey ?? "agent", recordId: id, title, body, actor: "TARA" });
+      const mail = renderWaitingEmail({ item: body, path: item.workspace ? `/${encodeURIComponent(item.workspace)}/intelligence-os` : "/" });
       for (const email of to) {
-        await sendMail({ to: email, subject: title, text: `${body}\n\nOpen TechTrack to approve or reject it.`, html: `<p>${escapeHtml(body)}</p><p>Open TechTrack to approve or reject it.</p>` }).catch(() => undefined);
+        await sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
       }
     } catch (err) {
       console.error("[agent:owner] notify", err instanceof Error ? err.message : err);
     }
   })();
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 /** For tests: forget the cache. */

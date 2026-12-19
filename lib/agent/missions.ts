@@ -24,6 +24,8 @@ import { isSuperAdmin } from "@/lib/auth/roles";
 import type { User } from "@/lib/auth/types";
 import { notify } from "@/lib/notifications/store";
 import { sendMail } from "@/lib/email/sendgrid";
+import { renderMissionEmail } from "@/lib/email/agent";
+import { AGENT_FROM_NAME } from "@/lib/email/shell";
 import { record } from "@/lib/intos/activity";
 import { runAs } from "@/lib/intos/acting";
 import { buildBrain } from "@/lib/intos/brain";
@@ -259,16 +261,33 @@ async function lastDayMissionWork(): Promise<string[]> {
   }
 }
 
-async function deliver(recipients: string[], workspace: string, subject: string, body: string, recordId: string): Promise<void> {
-  if (!recipients.length) return;
-  await notify(recipients, { kind: "agent_mission", workspace, logKey: "agent", recordId, title: subject.slice(0, 255), body: body.slice(0, 1000), actor: "TARA" });
-  for (const to of recipients) {
-    await sendMail({ to, subject, text: body, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(body)}</pre>` }).catch(() => undefined);
-  }
+/** "Sat, 19 Dec 2026" for a YYYY-MM-DD day. */
+function dayLabel(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+async function deliver(
+  recipients: string[],
+  workspace: string,
+  subject: string,
+  body: string,
+  recordId: string,
+  ctx: { mission: Pick<MissionRow, "name" | "kind">; day: string },
+): Promise<void> {
+  if (!recipients.length) return;
+  await notify(recipients, { kind: "agent_mission", workspace, logKey: "agent", recordId, title: subject.slice(0, 255), body: body.slice(0, 1000), actor: "TARA" });
+  const mail = renderMissionEmail({
+    missionName: ctx.mission.name,
+    kind: ctx.mission.kind,
+    subject,
+    body,
+    dayLabel: dayLabel(ctx.day),
+    path: workspace ? `/${encodeURIComponent(workspace)}/intelligence-os` : "/",
+  });
+  for (const to of recipients) {
+    await sendMail({ to, subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
+  }
 }
 
 async function finish(m: MissionRow, ok: boolean, summary: string, alertKey?: string | null): Promise<void> {
@@ -301,7 +320,7 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
       durationMs: Date.now() - started,
       source: "mission",
       mission: m.name,
-      ...(quiet ? { dedupe: { key: `mission:${m.id}`, signature: `${result.ok}|${result.alertKey ?? ""}` } } : {}),
+      ...(quiet ? { dedupe: { key: `mission:${m.id}`, signature: `${result.ok}|${result.signature ?? result.alertKey ?? ""}` } } : {}),
     });
     return result;
   } catch (err) {
@@ -314,7 +333,7 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
   }
 }
 
-async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null }> {
+async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null; signature?: string }> {
   const { runner, reader, recipients } = await missionPeople();
   if (!runner || !reader) return { ok: false, summary: "Nobody to run as: set TARA's owner, or add an active Super Admin." };
   if (m.kind === "eval") {
@@ -333,10 +352,17 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
 
   if (m.kind === "watcher") {
     const d = watcherDecision(brain.observations, m.lastAlertKey);
-    if (!d.alerts.length) return { ok: true, summary: "Nothing needs attention.", alertKey: null };
+    // nothing to report: no e-mail, and the last alert's stamp is kept, so the same set
+    // coming back within 24 h is not sent again
+    if (!d.alerts.length) return { ok: true, summary: "Nothing needs attention.", signature: "" };
     const summary = `Needs attention:\n${d.alerts.map((a) => `• ${a}`).join("\n")}`;
-    if (d.alert) await deliver(recipients, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`);
-    return { ok: true, summary: d.alert ? summary : `${summary}\n(Same as last time — not sent again.)`, alertKey: d.key };
+    if (d.alert) await deliver(recipients, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`, { mission: m, day });
+    return {
+      ok: true,
+      summary: d.alert ? summary : `${summary}\n(Same as last sent within 24 h — not sent again.)`,
+      ...(d.stamp ? { alertKey: d.stamp } : {}),
+      signature: d.key ?? "",
+    };
   }
 
   const autonomy = await getAutonomy();
@@ -378,6 +404,6 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
     if (work.length) lines.push("", "What missions did by themselves in the last 24 h:", ...work.map((w) => `• ${w}`));
   }
   const summary = lines.join("\n");
-  await deliver(recipients, workspace, `${m.name} — ${day}${numberNote}`, summary, `mission:${m.id}:${day}:${Date.now()}`);
+  await deliver(recipients, workspace, `${m.name} — ${day}${numberNote}`, summary, `mission:${m.id}:${day}:${Date.now()}`, { mission: m, day });
   return { ok, summary };
 }
