@@ -192,6 +192,10 @@ export function manifestFor(key: Pick<IntosKey, "name" | "scopes" | "expiresAt">
       backup: owner?.owner ? publicPerson(owner.backup) : null,
     },
     approvals: { agentOriginated: "owner", personOriginated: "requester" },
+    // Email Log & Block List contract v1: register for signed events, receive the block list
+    events: { register: "/connect", types: ["email.sent"] },
+    emailBlocklist: { push: "/email-blocklist" },
+    emailLog: { event: "email.sent" },
     key: { name: key.name, access: key.scopes.includes("ask") ? "Read + ask" : "Read only", expiresAt: key.expiresAt },
     actions: ACTIONS.filter((a) => key.scopes.includes(a.scope)).map((a) => {
       const { scope, ...rest } = a;
