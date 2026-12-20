@@ -183,6 +183,15 @@ the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
 - TARA's activity (`agent_activity_techtrack`, 7 days, no personal values in titles) records
   every answered question and raised / prepared entry, from the chat and from IntelligenceOS.
 - Rate limit: `INTOS_RATE_PER_MIN` per key (default 120).
+- **Email Log & Block List (contract v1)**: IntelligenceOS registers with `POST /connect`
+  `{ callbackUrl, webhookSecret }` (stored in `agent_settings_techtrack` key `intos_events`, the
+  secret encrypted) and then receives signed `email.sent` events (`x-atlas-signature: sha256=<hex
+  HMAC of the raw body>`) for every e-mail TechTrack sends — batched every ~30 s / 50 rows, no
+  bodies, never blocking a send. It pushes its block list to `POST /email-blocklist`
+  `{ version, blocked: [{ email, reason, by, at }] }` (the IntelligenceOS key, no person needed);
+  the push REPLACES the list (key `email_blocklist`). Every send goes through ONE choke point,
+  `guardedSend` in `lib/email/sendgrid.ts`: blocked addresses are removed from to / bcc (the Tech
+  copy included), and a mail with nobody left is not sent (logged `blocked`). Reads fail open.
 
 Portal-sync settings are listed under [Portal sync](#portal-sync-software-development).
 
