@@ -44,7 +44,7 @@ export function renderMissionEmail(input: MissionMailInput) {
       const href = appLink(input, input.path || "/");
       return href ? { label: "Open TARA in TechTrack", href } : undefined;
     })(),
-    why: "You are receiving this because you are TARA's owner or backup (or a Super Admin when no owner is set).",
+    why: "You are receiving this because you are TARA's owner or backup (or the Tech mailbox when no owner is set).",
   });
 }
 

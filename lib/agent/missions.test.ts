@@ -45,10 +45,15 @@ describe("TARA standing missions: seeds", () => {
 describe("TARA missions: the tick", () => {
   const rows: Record<string, unknown>[] = [];
   const delivered: string[][] = [];
+  const mailed: string[] = [];
+  type Person = { userId: string; email: string; name: string };
+  let ownerSetting: { owner: Person | null; backup: Person | null } = { owner: null, backup: null };
   let claims = 0;
   beforeEach(() => {
     rows.length = 0;
     delivered.length = 0;
+    mailed.length = 0;
+    ownerSetting = { owner: null, backup: null };
     claims = 0;
     vi.resetModules();
     rows.push({
@@ -75,22 +80,38 @@ describe("TARA missions: the tick", () => {
       }),
     }));
     vi.doMock("@/lib/db/users", () => ({
-      listAll: async () => [{ id: "s1", email: "super@x.edu", name: "Super", role: "Super Admin" }],
-      findById: async () => null,
+      listAll: async () => [
+        { id: "s1", email: "super@x.edu", name: "Super", role: "Super Admin" },
+        { id: "o1", email: "owner@x.edu", name: "Owner", role: "Admin" },
+      ],
+      findById: async (id: string) => (id === "o1" ? { id: "o1", email: "owner@x.edu", name: "Owner", role: "Admin" } : null),
     }));
     vi.doMock("@/lib/db/team-types", () => ({ defaultTypeId: async () => "internal", allConfigs: async () => [], resolveConfig: async () => null }));
-    vi.doMock("./owner-store", () => ({ getAgentOwner: async () => ({ owner: null, backup: null }), notifyOwnerWaiting: () => undefined }));
+    vi.doMock("./owner-store", () => ({ getAgentOwner: async () => ownerSetting, notifyOwnerWaiting: () => undefined }));
     vi.doMock("@/lib/intos/brain", () => ({ buildBrain: async () => ({ observations: ["IT: 3 open Work Item Log entries are past the committed date."] }) }));
     vi.doMock("@/lib/notifications/store", () => ({ notify: async (to: string[]) => void delivered.push(to) }));
-    vi.doMock("@/lib/email/sendgrid", () => ({ sendMail: async () => ({ sent: false }) }));
+    vi.doMock("@/lib/email/sendgrid", () => ({ sendMail: async (m: { to: string }) => (mailed.push(m.to), { sent: false }) }));
     vi.doMock("@/lib/intos/activity", () => ({ record: () => undefined }));
   });
 
-  it("claims a due mission once across two processes, and the watcher alerts the Super Admins when there is no owner", async () => {
+  it("claims a due mission once across two processes; no owner: the bell goes to the Super Admins, the e-mail ONLY to the Tech mailbox", async () => {
     const { tickMissions } = await import("./missions");
     const now = new Date("2026-12-18T10:06:00Z");
     const [a, b] = await Promise.all([tickMissions(now), tickMissions(now)]);
     expect(a + b).toBe(1);
-    expect(delivered).toEqual([["super@x.edu"]]);
+    expect(delivered).toEqual([["super@x.edu"]]); // in-app bell, unchanged
+    expect(mailed).toEqual(["tech@atlasuniversity.edu.in"]); // never a Super Admin by role
+  });
+
+  it("owner + backup set: the e-mail goes to exactly them, a Super Admin who is neither gets nothing", async () => {
+    ownerSetting = {
+      owner: { userId: "o1", email: "owner@x.edu", name: "Owner" },
+      backup: { userId: "b1", email: "backup@x.edu", name: "Backup" },
+    };
+    const { tickMissions } = await import("./missions");
+    await tickMissions(new Date("2026-12-18T10:06:00Z"));
+    expect(mailed).toEqual(["owner@x.edu", "backup@x.edu"]);
+    expect(mailed).not.toContain("super@x.edu");
+    expect(mailed).not.toContain("tech@atlasuniversity.edu.in");
   });
 });

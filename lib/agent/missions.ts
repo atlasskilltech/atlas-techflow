@@ -12,7 +12,8 @@
  * - Each card it prepares is auto-run (kinds in autoRunKinds) or waits for the owner (notifyOwnerWaiting).
  *   Every outcome is recorded (agent_proposals_techtrack + activity, source "mission"); a failure is
  *   recorded and never thrown out of the sweep.
- * - The report goes to the owner + backup (no owner: the Super Admins) in-app and by e-mail.
+ * - The report goes to the owner + backup in-app and by e-mail. With no owner the in-app bell goes to the
+ *   Super Admins and the e-mail to the Tech mailbox ONLY — never to the Super Admins (owner rule, Dec 2026).
  */
 import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
@@ -35,7 +36,7 @@ import { portalTickets, visiblePortalTickets } from "./portal-tickets";
 import { verifyAction } from "./action-token";
 import { executeAction } from "./execute";
 import { getAgentOwner, notifyOwnerWaiting } from "./owner-store";
-import { waitingRecipients } from "./owner";
+import { agentEmailRecipients, waitingRecipients } from "./owner";
 import { getAutonomy } from "./autonomy-store";
 import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy";
 import { insertProposal } from "./proposals";
@@ -158,7 +159,7 @@ export async function tickMissions(now = new Date()): Promise<number> {
 }
 
 /** Who runs, who reads, and who is told. */
-export async function missionPeople(): Promise<{ runner: User | null; reader: User | null; recipients: string[] }> {
+export async function missionPeople(): Promise<{ runner: User | null; reader: User | null; recipients: string[]; mailTo: string[] }> {
   const setting = await getAgentOwner();
   const users = await listAll().catch(() => [] as User[]);
   const supers = users.filter((u) => isActiveUser(u) && isSuperAdmin(u.role));
@@ -168,7 +169,7 @@ export async function missionPeople(): Promise<{ runner: User | null; reader: Us
     if (u && isActiveUser(u)) owner = u;
   }
   const runner = owner ?? supers[0] ?? null;
-  return { runner, reader: supers[0] ?? runner, recipients: waitingRecipients(setting, supers.map((u) => u.email)) };
+  return { runner, reader: supers[0] ?? runner, recipients: waitingRecipients(setting, supers.map((u) => u.email)), mailTo: agentEmailRecipients(setting) };
 }
 
 /** A Request for the work a mission does with no browser behind it (runAs gives the identity). */
@@ -268,15 +269,15 @@ function dayLabel(day: string): string {
 }
 
 async function deliver(
-  recipients: string[],
+  recipients: { bell: string[]; mail: string[] },
   workspace: string,
   subject: string,
   body: string,
   recordId: string,
   ctx: { mission: Pick<MissionRow, "name" | "kind">; day: string },
 ): Promise<void> {
-  if (!recipients.length) return;
-  await notify(recipients, { kind: "agent_mission", workspace, logKey: "agent", recordId, title: subject.slice(0, 255), body: body.slice(0, 1000), actor: "TARA" });
+  if (!recipients.bell.length && !recipients.mail.length) return;
+  await notify(recipients.bell, { kind: "agent_mission", workspace, logKey: "agent", recordId, title: subject.slice(0, 255), body: body.slice(0, 1000), actor: "TARA" });
   const mail = renderMissionEmail({
     missionName: ctx.mission.name,
     kind: ctx.mission.kind,
@@ -285,7 +286,7 @@ async function deliver(
     dayLabel: dayLabel(ctx.day),
     path: workspace ? `/${encodeURIComponent(workspace)}/intelligence-os` : "/",
   });
-  for (const to of recipients) {
+  for (const to of recipients.mail) {
     await sendMail({ to, subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
   }
 }
@@ -334,7 +335,8 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
 }
 
 async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null; signature?: string }> {
-  const { runner, reader, recipients } = await missionPeople();
+  const { runner, reader, recipients, mailTo } = await missionPeople();
+  const audience = { bell: recipients, mail: mailTo };
   if (!runner || !reader) return { ok: false, summary: "Nobody to run as: set TARA's owner, or add an active Super Admin." };
   if (m.kind === "eval") {
     // golden questions against stubbed tools: nothing reads or writes the database; the score is kept
@@ -356,7 +358,7 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
     // coming back within 24 h is not sent again
     if (!d.alerts.length) return { ok: true, summary: "Nothing needs attention.", signature: "" };
     const summary = `Needs attention:\n${d.alerts.map((a) => `• ${a}`).join("\n")}`;
-    if (d.alert) await deliver(recipients, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`, { mission: m, day });
+    if (d.alert) await deliver(audience, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`, { mission: m, day });
     return {
       ok: true,
       summary: d.alert ? summary : `${summary}\n(Same as last sent within 24 h — not sent again.)`,
@@ -404,6 +406,6 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
     if (work.length) lines.push("", "What missions did by themselves in the last 24 h:", ...work.map((w) => `• ${w}`));
   }
   const summary = lines.join("\n");
-  await deliver(recipients, workspace, `${m.name} — ${day}${numberNote}`, summary, `mission:${m.id}:${day}:${Date.now()}`, { mission: m, day });
+  await deliver(audience, workspace, `${m.name} — ${day}${numberNote}`, summary, `mission:${m.id}:${day}:${Date.now()}`, { mission: m, day });
   return { ok, summary };
 }
