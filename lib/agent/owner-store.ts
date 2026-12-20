@@ -12,7 +12,7 @@ import { renderWaitingEmail } from "@/lib/email/agent";
 import { AGENT_FROM_NAME } from "@/lib/email/shell";
 import { record } from "@/lib/intos/activity";
 import type { User } from "@/lib/auth/types";
-import { candidateError, NO_OWNER, parseSetting, personOf, waitingRecipients, type AgentOwnerSetting } from "./owner";
+import { candidateError, NO_OWNER, parseSetting, personOf, waitingRecipients, agentEmailRecipients, type AgentOwnerSetting } from "./owner";
 
 const KEY = "agent_owner";
 const CACHE_MS = 30_000;
@@ -83,7 +83,8 @@ const announced = new Set<string>();
 /**
  * Tell the owner (and backup) an agent-originated item is waiting — once per item,
  * detached and best-effort: it never throws and never delays the run.
- * With no owner set, the fallback addresses (e.g. the routine's creator) are told, as before.
+ * In-app bells: owner + backup, else the fallback addresses (as before).
+ * E-mail: owner + backup, else the Tech mailbox only — never the Super Admins (agentEmailRecipients).
  */
 export function notifyOwnerWaiting(item: { id: string; title: string; workspace?: string; logKey?: string }, fallback: string[] = []): void {
   const id = String(item.id ?? "");
@@ -91,8 +92,10 @@ export function notifyOwnerWaiting(item: { id: string; title: string; workspace?
   announced.add(id);
   void (async () => {
     try {
-      const to = waitingRecipients(await getAgentOwner(), fallback);
-      if (!to.length) return;
+      const setting = await getAgentOwner();
+      const to = waitingRecipients(setting, fallback);
+      const mailTo = agentEmailRecipients(setting);
+      if (!to.length && !mailTo.length) return;
       await ensureSchema();
       const [seen] = await getPool().query<RowDataPacket[]>(
         "SELECT 1 FROM notifications_techtrack WHERE kind = 'agent_waiting' AND record_id = ? LIMIT 1",
@@ -103,7 +106,7 @@ export function notifyOwnerWaiting(item: { id: string; title: string; workspace?
       const body = String(item.title ?? "").slice(0, 900);
       await notify(to, { kind: "agent_waiting", workspace: item.workspace ?? "", logKey: item.logKey ?? "agent", recordId: id, title, body, actor: "TARA" });
       const mail = renderWaitingEmail({ item: body, path: item.workspace ? `/${encodeURIComponent(item.workspace)}/intelligence-os` : "/" });
-      for (const email of to) {
+      for (const email of mailTo) {
         await sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
       }
     } catch (err) {

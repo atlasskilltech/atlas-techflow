@@ -11,6 +11,7 @@
  */
 import { isActiveUser } from "@/lib/auth/active";
 import { isSuperAdmin } from "@/lib/auth/roles";
+import { SUPPORT_EMAIL } from "@/lib/email/shell";
 import type { User } from "@/lib/auth/types";
 
 /** Who the owner / backup is, as stored. */
@@ -92,7 +93,22 @@ export function canDecide(
   return { ok: false, error: "Only the person who set this up or a Super Admin can decide this." };
 }
 
-/** Who gets told an agent-originated item is waiting: owner + backup, else the fallback. Pure. */
+/** The portal's Tech mailbox: where agent e-mail goes when TARA has no owner (env AGENT_TECH_EMAIL overrides). */
+export function agentTechMailbox(): string {
+  const v = String(process.env.AGENT_TECH_EMAIL ?? "").trim().toLowerCase();
+  return v.includes("@") ? v : SUPPORT_EMAIL;
+}
+
+/**
+ * Who gets an agent-related E-MAIL (mission / watcher / daily-analysis reports, "waiting for you").
+ * Owner rule (Dec 2026): owner + backup when set; with no owner, the Tech mailbox ONLY — never the
+ * Super Admins by role. A Super Admin who is neither owner nor backup gets no copy. Pure.
+ */
+export function agentEmailRecipients(setting: AgentOwnerSetting): string[] {
+  return waitingRecipients(setting, [agentTechMailbox()]);
+}
+
+/** Who gets told an agent-originated item is waiting IN-APP (bells): owner + backup, else the fallback. Pure. */
 export function waitingRecipients(setting: AgentOwnerSetting, fallback: string[] = []): string[] {
   const list = setting.owner ? [setting.owner.email, setting.backup?.email ?? ""] : fallback;
   return [...new Set(list.map((e) => String(e ?? "").trim().toLowerCase()).filter((e) => e.includes("@")))];

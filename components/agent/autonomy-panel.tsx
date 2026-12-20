@@ -283,7 +283,7 @@ function MissionsCard() {
 
   return (
     <Card>
-      <CardHeader title={`${AGENT_NAME}'s missions`} subtitle="Work she does by herself on a schedule. Reports go to her owner and backup (no owner: the Super Admins), in TechTrack and by e-mail." />
+      <CardHeader title={`${AGENT_NAME}'s missions`} subtitle="Work she does by herself on a schedule. Reports go to her owner and backup, in TechTrack and by e-mail (no owner: e-mail to the Tech mailbox only)." />
       <CardBody>
         {error ? <p className="text-sm text-red">{error}</p> : null}
         {!missions ? (

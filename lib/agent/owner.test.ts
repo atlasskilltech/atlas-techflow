@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { candidateError, canDecide, parseSetting, waitingRecipients, NO_OWNER, type AgentOwnerSetting } from "./owner";
+import { agentEmailRecipients, candidateError, canDecide, parseSetting, waitingRecipients, NO_OWNER, type AgentOwnerSetting } from "./owner";
 
 const ENV = { GOOGLE_ALLOWED_DOMAIN: "atlas.edu" };
 const OWNER: AgentOwnerSetting = {
@@ -52,6 +52,12 @@ describe("TARA's owner: who approves what", () => {
   it("tells the owner and backup, or the old fallback when there is no owner", () => {
     expect(waitingRecipients(OWNER, ["creator@atlas.edu"])).toEqual(["owner@atlas.edu", "backup@atlas.edu"]);
     expect(waitingRecipients(NO_OWNER, ["Creator@atlas.edu"])).toEqual(["creator@atlas.edu"]);
+  });
+
+  it("agent e-mail: owner + backup, else the Tech mailbox only — never a Super Admin by role", () => {
+    expect(agentEmailRecipients(OWNER)).toEqual(["owner@atlas.edu", "backup@atlas.edu"]);
+    expect(agentEmailRecipients(NO_OWNER)).toEqual(["tech@atlasuniversity.edu.in"]);
+    expect(agentEmailRecipients({ owner: OWNER.owner, backup: null })).toEqual(["owner@atlas.edu"]);
   });
 
   it("reads a stored value safely", () => {
