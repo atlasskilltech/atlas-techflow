@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Save, UserRound, UserCheck } from "lucide-react";
+import { Download, Save, UserRound, UserCheck, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
-import { scoreSubject } from "@/lib/kpi/engine";
+import { areaRollup, scoreSubject } from "@/lib/kpi/engine";
 import { contextMetrics } from "@/lib/kpi/context";
 import { toDate, fmtPct } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -20,7 +20,7 @@ import { ATTAIN_COLOR, RATING_COLOR, Section, StatGrid, StatTile, TABLE_HEAD } f
 import { PersonTag } from "@/components/ui/tags";
 import { TONES } from "@/lib/ui/tag-colors";
 import { cn } from "@/lib/utils";
-import type { CellResult, KpiStatus, Review } from "@/lib/types";
+import type { KpiStatus, Member, Review } from "@/lib/types";
 
 /** The KPI statuses as tiles, in order, with their colour. */
 const STATUS_TILES: { status: KpiStatus; label: string; color: (typeof ATTAIN_COLOR)["green"] }[] = [
@@ -76,9 +76,58 @@ export default function ScorecardPage() {
   const [statusOnly, setStatusOnly] = useState<KpiStatus | null>(null);
   const sec = (name: string) => `scorecard-${name}:${config.id}:${user?.id ?? "anon"}`;
 
+  // Export: this person, or everyone on the roster (an overview + one sheet each), for the chosen period.
+  const [exporting, setExporting] = useState<"one" | "all" | null>(null);
+  const exportScorecards = async (which: "one" | "all") => {
+    const members: Member[] = which === "one" ? (member ? [member] : []) : state.roster;
+    if (!members.length) return;
+    setExporting(which);
+    try {
+      const { downloadScorecardExcel } = await import("@/lib/export/scorecard");
+      await downloadScorecardExcel(
+        {
+          config,
+          state,
+          members,
+          period: { start: toDate(sc.start) ?? now, end: toDate(sc.end) ?? now },
+          periodKey: { start: sc.start, end: sc.end },
+          reviewer: sc.reviewer,
+          now,
+        },
+        which === "one" ? members[0].name : "All_members",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the scorecard.");
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div>
-      <PageHeader title="Individual Scorecard" description="A full per-member scorecard with context metrics and review notes." />
+      <PageHeader
+        title="Individual Scorecard"
+        description="A full per-member scorecard with context metrics and review notes."
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void exportScorecards("all")}
+              disabled={!!exporting || state.roster.length === 0}
+              title="Every team member's scorecard for this period: an overview, then one sheet each (Excel)"
+            >
+              <Users className="h-4 w-4" /> {exporting === "all" ? "Exporting…" : "Export all members"}
+            </Button>
+            <Button
+              onClick={() => void exportScorecards("one")}
+              disabled={!!exporting || !member}
+              title={member ? `${member.name}'s scorecard for this period (Excel)` : "Pick a team member first"}
+            >
+              <Download className="h-4 w-4" /> {exporting === "one" ? "Exporting…" : "Export"}
+            </Button>
+          </div>
+        }
+      />
 
       {/* Selectors */}
       <Card className="mb-5">
@@ -332,18 +381,4 @@ function ReviewNotes({
       </CardBody>
     </Card>
   );
-}
-
-function areaRollup(cells: CellResult[]): { attain: number | null; weight: number } {
-  let weightedSum = 0;
-  let weightWithData = 0;
-  let totalWeight = 0;
-  for (const c of cells) {
-    totalWeight += c.weight;
-    if (c.attainment !== null) {
-      weightedSum += c.attainment * c.weight;
-      weightWithData += c.weight;
-    }
-  }
-  return { attain: weightWithData === 0 ? null : weightedSum / weightWithData, weight: totalWeight };
 }

@@ -170,6 +170,21 @@ export function teamScore(
   return scoreSubject(wsConfig, state, null, null, period, now);
 }
 
+/** Weighted attainment of a group of KPIs (cells with no data are left out). */
+export function areaRollup(cells: CellResult[]): { attain: number | null; weight: number } {
+  let weightedSum = 0;
+  let weightWithData = 0;
+  let totalWeight = 0;
+  for (const c of cells) {
+    totalWeight += c.weight;
+    if (c.attainment !== null) {
+      weightedSum += c.attainment * c.weight;
+      weightWithData += c.weight;
+    }
+  }
+  return { attain: weightWithData === 0 ? null : weightedSum / weightWithData, weight: totalWeight };
+}
+
 /** Parse a workspace PeriodState into Date objects. */
 export function periodFromState(start: string, end: string): Period {
   const s = toDate(start) ?? todayFn();
