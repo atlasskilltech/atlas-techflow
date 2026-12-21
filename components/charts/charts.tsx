@@ -30,11 +30,34 @@ export interface TrendPoint {
   score: number | null;
 }
 
-/** Team / individual productivity-score line over months (score as %). */
-export function ScoreTrendChart({ data, height = 240 }: { data: TrendPoint[]; height?: number }) {
+/**
+ * Team / individual productivity-score line over months (score as %).
+ * `onPointClick`: called with the index of the month clicked (anywhere in its column) that has a score.
+ */
+export function ScoreTrendChart({
+  data,
+  height = 240,
+  onPointClick,
+}: {
+  data: TrendPoint[];
+  height?: number;
+  onPointClick?: (index: number) => void;
+}) {
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
+      <LineChart
+        data={data}
+        margin={{ top: 8, right: 12, bottom: 4, left: -16 }}
+        onClick={
+          onPointClick
+            ? (st) => {
+                const i = Number(st.activeTooltipIndex ?? st.activeIndex);
+                if (Number.isInteger(i) && data[i] && data[i].score !== null) onPointClick(i);
+              }
+            : undefined
+        }
+        style={onPointClick ? { cursor: "pointer" } : undefined}
+      >
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} />
         <YAxis

@@ -138,3 +138,62 @@ export function logActiveCount(f: LogFilters): number {
     (f.redOnly ? 1 : 0)
   );
 }
+
+// ── Filters carried in a link (the Dashboard's drill-downs) ─────────────────
+
+/** The query keys a link to a log page may carry to open it filtered. */
+const QUERY_KEYS = ["date", "from", "to", "red", "q"] as const;
+
+export interface LogFilterQuery {
+  /** the date field the range is on (defaults to the log's main date). */
+  date?: string;
+  /** YYYY-MM-DD, inclusive. */
+  from?: string;
+  to?: string;
+  /** only the red rows (overdue / past SLA / late / reworked). */
+  red?: boolean;
+  q?: string;
+}
+
+/** `?date=…&from=…&to=…&red=1&q=…` for a link that opens a log filtered. */
+export function logFilterQuery(q: LogFilterQuery): string {
+  const p = new URLSearchParams();
+  if (q.date) p.set("date", q.date);
+  if (q.from) p.set("from", q.from);
+  if (q.to) p.set("to", q.to);
+  if (q.red) p.set("red", "1");
+  if (q.q) p.set("q", q.q);
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+/** Whether a URL's query asks for filters (so the saved ones are set aside). */
+export function hasLogFilterQuery(params: URLSearchParams): boolean {
+  return QUERY_KEYS.some((k) => params.has(k));
+}
+
+/** The filters a link asks for, over a clean slate; null when it asks for none. An unknown date field is ignored. */
+export function filtersFromQuery(params: URLSearchParams, log: LogDef): LogFilters | null {
+  if (!hasLogFilterQuery(params)) return null;
+  const f = emptyLogFilters(log);
+  const date = params.get("date");
+  if (date && dateFields(log).some((x) => x.key === date)) f.dateField = date;
+  const iso = /^\d{4}-\d\d-\d\d$/;
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  if (iso.test(from) || iso.test(to)) {
+    f.datePreset = "custom";
+    f.from = iso.test(from) ? from : "";
+    f.to = iso.test(to) ? to : "";
+  }
+  if (params.get("red") === "1") f.redOnly = true;
+  f.q = params.get("q") ?? "";
+  return f;
+}
+
+/** Drops the filter keys from a query (after they were applied), keeping anything else. */
+export function withoutLogFilterQuery(params: URLSearchParams): URLSearchParams {
+  const p = new URLSearchParams(params);
+  for (const k of QUERY_KEYS) p.delete(k);
+  return p;
+}

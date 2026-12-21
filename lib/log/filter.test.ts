@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { internalConfig } from "@/lib/config/internal";
 import type { LogRecord } from "@/lib/types";
-import { BLANK, emptyLogFilters, fieldOptions, filterableFields, filterLog, logActiveCount } from "./filter";
+import {
+  BLANK,
+  emptyLogFilters,
+  fieldOptions,
+  filterableFields,
+  filterLog,
+  filtersFromQuery,
+  logActiveCount,
+  logFilterQuery,
+  withoutLogFilterQuery,
+} from "./filter";
 
 const log = internalConfig.logs.find((l) => l.key === "workItems")!;
 const now = new Date("2026-12-16T10:00:00");
@@ -43,5 +53,27 @@ describe("log filters", () => {
     expect(opts.find((o) => o.value === "CRM")?.count).toBe(1);
     expect(opts.find((o) => o.value === "HRMS")?.count).toBe(1);
     expect(logActiveCount({ ...f, redOnly: true })).toBe(2);
+  });
+});
+
+describe("filters carried in a link", () => {
+  const log = internalConfig.logs.find((l) => l.key === "bugs")!;
+
+  it("round-trips a period on a date field and red rows", () => {
+    const q = logFilterQuery({ date: "resolvedAt", from: "2026-11-22", to: "2026-12-21", red: true });
+    const f = filtersFromQuery(new URLSearchParams(q), log)!;
+    expect(f.dateField).toBe("resolvedAt");
+    expect(f).toMatchObject({ datePreset: "custom", from: "2026-11-22", to: "2026-12-21", redOnly: true, q: "" });
+  });
+
+  it("asks for nothing without filter keys, and ignores an unknown date field", () => {
+    expect(filtersFromQuery(new URLSearchParams("open=abc"), log)).toBeNull();
+    const f = filtersFromQuery(new URLSearchParams("date=nope&from=bad"), log)!;
+    expect(f.dateField).toBe(log.dateKey);
+    expect(f.datePreset).toBe("any");
+  });
+
+  it("drops only the filter keys from a query", () => {
+    expect(withoutLogFilterQuery(new URLSearchParams("red=1&open=x&from=2026-01-01")).toString()).toBe("open=x");
   });
 });
