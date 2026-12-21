@@ -11,6 +11,7 @@ import { ATTAIN_COLOR, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/su
 import { PersonTag } from "@/components/ui/tags";
 import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
 import { cn } from "@/lib/utils";
+import { kpiReach } from "@/lib/kpi/settings";
 
 export default function ActualsPage() {
   const { config, state, now, setPeriod } = useWorkspace();
@@ -18,6 +19,12 @@ export default function ActualsPage() {
   const rows = useMemo(() => scoreAllMembers(config, state, period, now), [config, state, period, now]);
   const team = useMemo(() => teamScore(config, state, period, now), [config, state, period, now]);
   const st = state.config.statusThresholds;
+  // KPIs switched on for the whole team or for at least one role (KPI Targets & Settings).
+  const kpis = useMemo(
+    () => config.kpis.map((k) => ({ k, reach: kpiReach(state.config, k.id, config.roleGroups) })).filter((x) => x.reach.team || x.reach.individual),
+    [config, state.config],
+  );
+  const reachOf = useMemo(() => new Map(kpis.map((x) => [x.k.id, x.reach])), [kpis]);
   // whole-team KPIs against whole-team targets, by tone
   const tones = useMemo(() => {
     const n = { green: 0, amber: 0, red: 0, muted: 0 };
@@ -33,7 +40,7 @@ export default function ActualsPage() {
         action={<DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />}
       />
       <StatGrid count={5} className="mb-4">
-        <StatTile value={String(rows.length)} label="Team members" sub={`${config.kpis.length} KPIs each`} color={TILE_ACCENTS[0]} />
+        <StatTile value={String(rows.length)} label="Team members" sub={`${kpis.length} KPIs`} color={TILE_ACCENTS[0]} />
         <StatTile value={String(tones.green)} label="KPIs on target" sub={`whole team ≥ ${Math.round(st.green * 100)}% of target`} color={ATTAIN_COLOR.green} />
         <StatTile value={String(tones.amber)} label="KPIs to watch" sub={`≥ ${Math.round(st.amber * 100)}% of target`} color={ATTAIN_COLOR.amber} />
         <StatTile value={String(tones.red)} label="KPIs below target" sub={`under ${Math.round(st.amber * 100)}% of target`} color={ATTAIN_COLOR.red} />
@@ -51,9 +58,12 @@ export default function ActualsPage() {
                   <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2.5 text-left font-semibold">
                     Team member
                   </th>
-                  {config.kpis.map((k) => (
+                  {kpis.map(({ k, reach }) => (
                     <th key={k.id} className="min-w-[88px] px-2 py-2.5 text-center font-semibold" title={k.name}>
                       {k.shortName}
+                      <span className="block text-[9px] font-medium normal-case tracking-normal text-muted">
+                        {reach.individual && reach.team ? "Individual · Team" : reach.team ? "Team" : "Individual"}
+                      </span>
                     </th>
                   ))}
                 </tr>
@@ -61,9 +71,9 @@ export default function ActualsPage() {
                   <th className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-left font-medium text-muted">
                     Whole-team target
                   </th>
-                  {config.kpis.map((k) => (
+                  {kpis.map(({ k, reach }) => (
                     <th key={k.id} className="px-2 py-1.5 text-center font-medium text-primary">
-                      {formatTarget(k.unit, state.config.targets[k.id].wholeTeam)}
+                      {reach.team ? formatTarget(k.unit, state.config.targets[k.id]?.wholeTeam ?? 0) : <span className="text-muted">—</span>}
                     </th>
                   ))}
                 </tr>
@@ -75,9 +85,13 @@ export default function ActualsPage() {
                       <PersonTag name={row.member.name} className="font-medium" />
                       <div className="pl-[26px] text-[11px] text-muted">{row.member.title || row.member.roleGroup}</div>
                     </td>
-                    {row.cells.map((cell) => {
+                    {row.cells.filter((c) => reachOf.has(c.kpiId)).map((cell) => {
                       const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
-                      return (
+                      return cell.status === "Not applicable" ? (
+                        <td key={cell.kpiId} className="px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted/60" title="Not switched on for this person's role">
+                          N/A
+                        </td>
+                      ) : (
                         <td key={cell.kpiId} className="px-2 py-2 text-center tabular-nums text-foreground">
                           {formatActual(kpi.unit, cell.actual)}
                         </td>
@@ -91,7 +105,7 @@ export default function ActualsPage() {
                       <span className={cn("h-2 w-2 rounded-full", TONES.green.solid)} /> Whole team
                     </span>
                   </td>
-                  {team.cells.map((cell) => {
+                  {team.cells.filter((c) => reachOf.has(c.kpiId)).map((cell) => {
                     const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
                     const tone = cell.status === "Not applicable" ? "muted" : attainTone(cell.attainment, st);
                     return (

@@ -155,7 +155,7 @@ export default function DashboardPage() {
       {/* KPI attainment cards */}
       <Section id={sec("kpis")} title="KPI attainment" note="whole team against whole-team targets">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {team.cells.map((cell) => {
+          {team.cells.filter((c) => c.status !== "Not applicable").map((cell) => {
             const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
             const tone = attainTone(cell.attainment, st);
             return (
@@ -263,7 +263,7 @@ export default function DashboardPage() {
 
       <div className="mt-6 flex items-center gap-2 text-xs text-muted">
         <Users className="h-3.5 w-3.5" />
-        {state.roster.length} team members · {config.kpis.length} KPIs ·{" "}
+        {state.roster.length} team members · {team.cells.filter((c) => c.status !== "Not applicable").length} team KPIs ·{" "}
         <Link href={`/${config.id}/matrix`} className="text-primary hover:underline">
           Open the productivity matrix
         </Link>

@@ -25,11 +25,15 @@ import { employeeAssignees } from "@/lib/log/owners";
 import { emptyState } from "@/lib/seed/seed";
 import { can } from "@/lib/auth";
 import { uid } from "@/lib/utils";
+import { withKpiSettings } from "@/lib/kpi/settings";
 import { useAuth } from "@/components/providers/auth";
 import { useToast } from "@/components/ui/toast";
 
 interface Store {
+  /** The team type with the KPIs renamed / added on KPI Targets & Settings (what every view shows). */
   config: WorkspaceConfig;
+  /** The team type as defined, before those KPI changes. */
+  baseConfig: WorkspaceConfig;
   state: WorkspaceState;
   now: Date;
   /** The roster entry linked to the signed-in user's email (null if not on the roster). */
@@ -348,7 +352,8 @@ export function WorkspaceStoreProvider({
     };
 
     return {
-      config,
+      config: withKpiSettings(config, state.config),
+      baseConfig: config,
       state,
       now,
       myMember,

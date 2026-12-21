@@ -15,6 +15,7 @@ import { attainTone, type AttainTone } from "@/components/kpi/format";
 import { ATTAIN_COLOR, RATING_COLOR, StatGrid, StatTile } from "@/components/ui/summary";
 import { TILE_ACCENTS, colorFor } from "@/lib/ui/tag-colors";
 import type { Rating } from "@/lib/types";
+import { individualKpis } from "@/lib/kpi/settings";
 
 type SortKey = "roster" | "score-desc" | "score-asc" | "name";
 
@@ -39,6 +40,9 @@ export default function MatrixPage() {
   const st = state.config.statusThresholds;
   const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
   const rows = useMemo(() => scoreAllMembers(config, state, period, now), [config, state, period, now]);
+  // Only KPIs switched on for at least one role (KPI Targets & Settings).
+  const kpis = useMemo(() => individualKpis(config, state.config), [config, state.config]);
+  const shown = useMemo(() => new Set(kpis.map((k) => k.id)), [kpis]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("roster");
   const [ratingOnly, setRatingOnly] = useState<Rating | null>(null);
@@ -163,7 +167,7 @@ export default function MatrixPage() {
                   <th className="sticky left-0 top-0 z-30 min-w-[240px] border-b border-r border-border bg-surface-2 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">
                     Team member
                   </th>
-                  {config.kpis.map((k) => (
+                  {kpis.map((k) => (
                     <th
                       key={k.id}
                       title={k.name}
@@ -204,7 +208,7 @@ export default function MatrixPage() {
                           </div>
                         </div>
                       </td>
-                      {row.cells.map((cell) => {
+                      {row.cells.filter((c) => shown.has(c.kpiId)).map((cell) => {
                         const kpi = config.kpis.find((k) => k.id === cell.kpiId);
                         const na = cell.status === "Not applicable";
                         const noData = !na && cell.attainment === null;

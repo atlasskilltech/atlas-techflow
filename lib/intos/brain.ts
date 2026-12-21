@@ -23,6 +23,7 @@ import type { RowDataPacket } from "mysql2";
 import { AGENT_NAME, AGENT_MEANING } from "@/lib/agent/persona";
 import type { User } from "@/lib/auth/types";
 import type { LogDef, LogRecord, WorkspaceConfig } from "@/lib/types";
+import { withKpiSettings } from "@/lib/kpi/settings";
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -205,8 +206,9 @@ function ymdShift(day: string, days: number): string {
 }
 
 /** The team scorecard for the team type's current period (the KPI engine's own answer). */
-function kpiPicture(cfg: WorkspaceConfig, state: NonNullable<Awaited<ReturnType<typeof loadWorkspace>>>): KpiPicture | null {
+function kpiPicture(baseCfg: WorkspaceConfig, state: NonNullable<Awaited<ReturnType<typeof loadWorkspace>>>): KpiPicture | null {
   try {
+    const cfg = withKpiSettings(baseCfg, state.config);
     const period = periodFromState(state.period.start, state.period.end);
     const t = teamScore(cfg, state, period, new Date());
     const name = (id: string) => cfg.kpis.find((k) => k.id === id)?.shortName ?? id;

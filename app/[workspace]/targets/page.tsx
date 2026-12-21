@@ -2,14 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
+import { Download, Plus, RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { SLA_FALLBACK_HOURS, storyPointDefaults, turnaroundDays } from "@/lib/kpi/derive";
 import { WORKSPACES } from "@/lib/config";
 import Link from "next/link";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
-import type { ConfigState, KpiTargets } from "@/lib/types";
+import type { ConfigState, ExtraKpi, KpiTargets } from "@/lib/types";
+import { individualKpis, withKpiSettings } from "@/lib/kpi/settings";
+import { toggleWeight } from "@/lib/kpi/weights";
+import { KpiEditor, type KpiScope } from "@/components/targets/kpi-editor";
+import { downloadTargetsExcel } from "@/lib/export/targets";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Switch } from "@/components/ui/field";
@@ -21,16 +25,16 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 
 export default function TargetsPage() {
-  const { config, state, updateConfig, resetDemo } = useWorkspace();
+  const { baseConfig, state, updateConfig, resetDemo } = useWorkspace();
   const { user } = useAuth();
   const confirm = useConfirm();
   const router = useRouter();
   const toast = useToast();
   const canEdit = can(user?.role, "editTargets");
-  const hasSla = Object.keys(config.defaultSlaHours).length > 0;
+  const hasSla = Object.keys(baseConfig.defaultSlaHours).length > 0;
   // The list the SLA hours belong to (Bug severity / Ticket priority) and the hours used when one is blank.
-  const slaListKey = config.logs.flatMap((l) => l.fields).find((f) => f.key === config.slaField)?.listKey ?? config.slaField;
-  const slaFallback = SLA_FALLBACK_HOURS[config.slaField] ?? 72;
+  const slaListKey = baseConfig.logs.flatMap((l) => l.fields).find((f) => f.key === baseConfig.slaField)?.listKey ?? baseConfig.slaField;
+  const slaFallback = SLA_FALLBACK_HOURS[baseConfig.slaField] ?? 72;
   const canReset = can(user?.role, "resetDemo");
   const saved = state.config;
 
@@ -40,9 +44,11 @@ export default function TargetsPage() {
     turnaroundDays: Record<string, number>;
     platformOwners: Record<string, string>;
     memberNa: Record<string, string[]>;
+    kpiNames: Record<string, string>;
+    extraKpis: ExtraKpi[];
   };
   // Only team types with a Work Item Log that has story points (Software Development) get defaults.
-  const hasStoryPoints = !!config.defaultStoryPoints;
+  const hasStoryPoints = !!baseConfig.defaultStoryPoints;
   const toDraft = (c: ConfigState): Draft => ({
     targets: c.targets,
     weights: c.weights,
@@ -50,10 +56,12 @@ export default function TargetsPage() {
     ratingThresholds: c.ratingThresholds,
     statusThresholds: c.statusThresholds,
     lists: c.lists,
-    storyPointDefaults: storyPointDefaults(config, c) ?? {},
-    turnaroundDays: turnaroundDays(config, c) ?? {},
+    storyPointDefaults: storyPointDefaults(baseConfig, c) ?? {},
+    turnaroundDays: turnaroundDays(baseConfig, c) ?? {},
     platformOwners: c.platformOwners ?? {},
     memberNa: c.memberNa ?? {},
+    kpiNames: c.kpiNames ?? {},
+    extraKpis: c.extraKpis ?? [],
   });
   const toPatch = (d: Draft): Partial<ConfigState> => ({
     targets: d.targets,
@@ -63,6 +71,8 @@ export default function TargetsPage() {
     statusThresholds: d.statusThresholds,
     lists: d.lists,
     memberNa: d.memberNa,
+    kpiNames: d.kpiNames,
+    extraKpis: d.extraKpis,
     ...(hasStoryPoints
       ? { storyPointDefaults: d.storyPointDefaults, turnaroundDays: d.turnaroundDays, platformOwners: d.platformOwners }
       : {}),
@@ -72,6 +82,9 @@ export default function TargetsPage() {
   const [saving, setSaving] = useState(false);
   const dirty = JSON.stringify(toPatch(draft)) !== savedPatch;
   const cfg = draft;
+  // The team type with the KPIs renamed / added in the draft: what this page shows.
+  const config = useMemo(() => withKpiSettings(baseConfig, draft), [baseConfig, draft]);
+  const [editor, setEditor] = useState<{ editing: ExtraKpi | null } | null>(null);
 
   // Pick up a fresh copy from the server (another tab, a reload) while there is nothing unsaved.
   const [seen, setSeen] = useState(savedPatch);
@@ -133,6 +146,96 @@ export default function TargetsPage() {
     });
   };
 
+  /** Rename a KPI (blank, or its own name = no override). */
+  const renameKpi = (kpiId: string, name: string) => {
+    setDraft((d) => {
+      const extra = d.extraKpis.find((k) => k.id === kpiId);
+      if (extra) {
+        if (!name) return d;
+        return { ...d, extraKpis: d.extraKpis.map((k) => (k.id === kpiId ? { ...k, name } : k)) };
+      }
+      const own = baseConfig.kpis.find((k) => k.id === kpiId)?.shortName;
+      const kpiNames = { ...d.kpiNames };
+      if (!name || name === own) delete kpiNames[kpiId];
+      else kpiNames[kpiId] = name;
+      return { ...d, kpiNames };
+    });
+  };
+
+  /** Every column: whole team, then each role. */
+  const columns = ["wholeTeam", ...baseConfig.roleGroups];
+  const colWeights = (d: Draft, col: string, ids: string[]) =>
+    Object.fromEntries(ids.map((id) => [id, col === "wholeTeam" ? (d.weights[id]?.wholeTeam ?? 0) : (d.weights[id]?.byRole[col] ?? 0)]));
+  /** Write one column's weights into the weights grid. */
+  const putWeights = (weights: Draft["weights"], col: string, w: Record<string, number>) => {
+    for (const [id, v] of Object.entries(w)) {
+      const cur = weights[id] ?? { wholeTeam: 0, byRole: {} };
+      weights[id] = col === "wholeTeam" ? { ...cur, wholeTeam: v } : { ...cur, byRole: { ...cur.byRole, [col]: v } };
+    }
+  };
+
+  /** Add a KPI, switched on (with an equal share of the weight) for the whole team and / or every role. */
+  const addKpi = (k: ExtraKpi, scope: KpiScope) => {
+    setDraft((d) => {
+      const ids = [...config.kpis.map((x) => x.id), k.id];
+      const weights = { ...d.weights, [k.id]: { wholeTeam: 0, byRole: {} } };
+      for (const col of columns) {
+        const on = col === "wholeTeam" ? scope !== "individual" : scope !== "team";
+        const current = colWeights({ ...d, weights }, col, ids);
+        putWeights(weights, col, on ? toggleWeight(current, k.id, true) : { [k.id]: 0 });
+      }
+      const targets = {
+        ...d.targets,
+        [k.id]: { wholeTeam: k.target, byRole: Object.fromEntries(baseConfig.roleGroups.map((rg) => [rg, k.target])) },
+      };
+      return { ...d, extraKpis: [...d.extraKpis, k], targets, weights };
+    });
+  };
+
+  /** Remove an added KPI: its weight is shared out over the KPIs still on. */
+  const removeKpi = async (kpiId: string) => {
+    const name = config.kpis.find((k) => k.id === kpiId)?.shortName ?? "this KPI";
+    const ok = await confirm({
+      title: `Remove “${name}”?`,
+      message: "It disappears from every view and its weight is shared out over the other KPIs. Nothing logged is deleted. Applies when you press Save.",
+      confirmLabel: "Remove KPI",
+      danger: true,
+    });
+    if (!ok) return;
+    setDraft((d) => {
+      const ids = config.kpis.map((x) => x.id);
+      const weights = { ...d.weights };
+      for (const col of columns) {
+        const current = colWeights(d, col, ids);
+        if (current[kpiId] > 0) putWeights(weights, col, toggleWeight(current, kpiId, false));
+      }
+      delete weights[kpiId];
+      const targets = { ...d.targets };
+      delete targets[kpiId];
+      const kpiNames = { ...d.kpiNames };
+      delete kpiNames[kpiId];
+      const memberNa = Object.fromEntries(
+        Object.entries(d.memberNa)
+          .map(([m, list]) => [m, list.filter((x) => x !== kpiId)] as const)
+          .filter(([, list]) => list.length > 0),
+      );
+      return { ...d, extraKpis: d.extraKpis.filter((k) => k.id !== kpiId), weights, targets, kpiNames, memberNa };
+    });
+  };
+
+  const [exporting, setExporting] = useState(false);
+  const exportTargets = async () => {
+    setExporting(true);
+    try {
+      await downloadTargetsExcel(config, { targets: cfg.targets, weights: cfg.weights });
+      if (dirty) toast.success("Exported, including your unsaved changes.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the targets.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const setRoleWeights = (col: string, weights: Record<string, number>) => {
     setDraft((d) => {
       const all = { ...d.weights };
@@ -168,7 +271,19 @@ export default function TargetsPage() {
       <Card className="mb-6 overflow-hidden">
         <CardHeader
           title="Targets & weights by role"
-          subtitle="Pick a role on the left, then set each KPI's monthly target and its weight in the score. Weights for a role must total 100%."
+          subtitle="Pick a role on the left, then set each KPI's monthly target and its weight in the score. Weights for a role must total 100%. Click the pencil to rename a KPI; Individual KPIs show in the Productivity Matrix, Team Actuals and Scorecard, Team KPIs on the Dashboard."
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={exportTargets} disabled={exporting} title="Download the targets and weights for the whole team and every role (Excel)">
+                <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export"}
+              </Button>
+              {canEdit && (
+                <Button size="sm" onClick={() => setEditor({ editing: null })}>
+                  <Plus className="h-4 w-4" /> Add KPI
+                </Button>
+              )}
+            </div>
+          }
         />
         <RoleTargets
           config={config}
@@ -176,7 +291,26 @@ export default function TargetsPage() {
           canEdit={canEdit}
           onCell={setCell}
           onWeights={setRoleWeights}
+          onRename={renameKpi}
+          onEditAdded={(id) => setEditor({ editing: cfg.extraKpis.find((k) => k.id === id) ?? null })}
+          onRemoveAdded={(id) => void removeKpi(id)}
         />
+        {editor && (
+          <KpiEditor
+            key={editor.editing?.id ?? "new"}
+            open
+            config={config}
+            lists={cfg.lists}
+            editing={editor.editing}
+            onClose={() => setEditor(null)}
+            onSave={(k, scope) => {
+              if (editor.editing) setDraft((d) => ({ ...d, extraKpis: d.extraKpis.map((x) => (x.id === k.id ? k : x)) }));
+              else addKpi(k, scope);
+              setEditor(null);
+              toast.success(editor.editing ? "KPI changed — press Save to apply." : `“${k.name}” added — press Save to apply.`);
+            }}
+          />
+        )}
         <AllRolesGlance config={config} grids={{ targets: cfg.targets, weights: cfg.weights }} />
       </Card>
 
@@ -199,14 +333,22 @@ export default function TargetsPage() {
               </li>
             )}
             <li>
-              <strong className="text-foreground">Name, what it counts, or adding / removing a KPI</strong>:{" "}
+              <strong className="text-foreground">Name</strong>: click the pencil next to a KPI in the table above. The new name shows
+              everywhere (Dashboard, Productivity Matrix, Team Actuals, Scorecard, Trends, exports).
+            </li>
+            <li>
+              <strong className="text-foreground">Add a KPI</strong> for individuals or the team: press <em>Add KPI</em> above.
+              It is counted from a log you choose; KPIs added here can be changed or removed with Edit / the bin.
+            </li>
+            <li>
+              <strong className="text-foreground">What a built-in KPI counts</strong>:{" "}
               {Object.hasOwn(WORKSPACES, config.id) ? (
                 <>
-                  {config.name} is a built-in team type, so its formulas are fixed. In{" "}
+                  {config.name} is a built-in team type, so its own formulas are fixed. In{" "}
                   <Link href={`/${config.id}/team-types`} className="text-primary hover:underline">
                     Team Types
                   </Link>
-                  , duplicate it to get an editable copy where every KPI can be renamed, changed, added or removed.
+                  , duplicate it to get an editable copy where every KPI can be changed or removed.
                 </>
               ) : (
                 <>
@@ -313,7 +455,7 @@ export default function TargetsPage() {
               <thead className="bg-surface-2/60 text-[11px] text-muted">
                 <tr>
                   <th className="sticky left-0 z-10 min-w-[200px] bg-surface-2 px-4 py-2 text-left font-medium">Team member</th>
-                  {config.kpis.map((k) => (
+                  {individualKpis(config, cfg).map((k) => (
                     <th key={k.id} className="min-w-[96px] px-2 py-2 text-center font-medium leading-snug" title={k.name}>
                       {k.shortName}
                     </th>
@@ -329,7 +471,7 @@ export default function TargetsPage() {
                         <span className="block font-medium text-foreground">{m.name}</span>
                         <span className="block text-[11px] text-muted">{m.roleGroup}</span>
                       </td>
-                      {config.kpis.map((k) => {
+                      {individualKpis(config, cfg).map((k) => {
                         const byRole = (cfg.weights[k.id]?.byRole[m.roleGroup] ?? 0) === 0;
                         return (
                           <td key={k.id} className="px-2 py-1.5 text-center"><div className="flex justify-center">
