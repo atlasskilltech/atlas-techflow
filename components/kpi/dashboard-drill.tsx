@@ -12,7 +12,7 @@ import { ArrowRight, ExternalLink } from "lucide-react";
 import type { CellResult, LogRecord, LogValue, MemberScore, Rating, WorkspaceConfig, WorkspaceState } from "@/lib/types";
 import { inPeriod } from "@/lib/kpi/calc";
 import { deriveFields, storyPointDefaults, type DeriveEnv } from "@/lib/kpi/derive";
-import type { Period } from "@/lib/kpi/engine";
+import { periodFromState, teamScore, type Period } from "@/lib/kpi/engine";
 import { describeRecord } from "@/lib/log/describe";
 import { logFilterQuery } from "@/lib/log/filter";
 import { cn, fmtDate, fmtDateTime, fmtNum, fmtPct, toDate, today } from "@/lib/utils";
@@ -23,12 +23,19 @@ import { EmptyState } from "@/components/ui/misc";
 import { TABLE_HEAD } from "@/components/ui/summary";
 import { attainBg, attainTone, formatActual, formatTarget } from "./format";
 
+/** A month picked on the trend chart, instead of the Dashboard's period (YYYY-MM-DD). */
+export interface DrillMonth {
+  start: string;
+  end: string;
+  label: string;
+}
+
 export type Drill =
-  | { kind: "team" }
+  | { kind: "team"; month?: DrillMonth }
   /** "scored": everyone on the roster, with or without a score. */
   | { kind: "members"; rating: Rating | "scored" }
   | { kind: "red" }
-  | { kind: "kpi"; kpiId: string };
+  | { kind: "kpi"; kpiId: string; month?: DrillMonth };
 
 export interface RedRow {
   logKey: string;
@@ -50,8 +57,8 @@ export function DashboardDrill({
   onClose,
   config,
   state,
-  period,
-  team,
+  period: dashPeriod,
+  team: dashTeam,
   members,
   redRows,
   now,
@@ -67,8 +74,27 @@ export function DashboardDrill({
   redRows: RedRow[];
   now: Date;
 }) {
-  const range = `${fmtDate(period.start)} – ${fmtDate(period.end)}`;
+  const { setPeriod } = useWorkspace();
   if (!drill) return null;
+  // a month from the trend chart is scored on its own; otherwise the Dashboard's period
+  const month = drill.kind === "team" || drill.kind === "kpi" ? drill.month : undefined;
+  const period = month ? periodFromState(month.start, month.end) : dashPeriod;
+  const team = month ? teamScore(config, state, period, now) : dashTeam;
+  const startIso = month ? month.start : state.period.start;
+  const endIso = month ? month.end : state.period.end;
+  const range = month ? month.label : `${fmtDate(period.start)} – ${fmtDate(period.end)}`;
+  const showMonth = month ? (
+    <button
+      type="button"
+      className={cn(linkCls, "mr-auto")}
+      onClick={() => {
+        setPeriod({ start: month.start, end: month.end });
+        onClose();
+      }}
+    >
+      Show {month.label} on the Dashboard
+    </button>
+  ) : null;
 
   if (drill.kind === "team") {
     return (
@@ -76,15 +102,18 @@ export function DashboardDrill({
         open
         onClose={onClose}
         size="xl"
-        title={`Team score — ${team.score === null ? "no data" : fmtPct(team.score, 0)}`}
+        title={`Team score${month ? `, ${month.label}` : ""} — ${team.score === null ? "no data" : fmtPct(team.score, 0)}`}
         subtitle={`${range} · each KPI's attainment, weighted. Click a KPI to see its entries.`}
         footer={
-          <Link href={`/${config.id}/matrix`} className={linkCls} onClick={onClose}>
-            Open the productivity matrix <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <>
+            {showMonth}
+            <Link href={`/${config.id}/matrix`} className={linkCls} onClick={onClose}>
+              Open the productivity matrix <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </>
         }
       >
-        <TeamBreakdown config={config} state={state} cells={team.cells} onPick={(kpiId) => onChange({ kind: "kpi", kpiId })} />
+        <TeamBreakdown config={config} state={state} cells={team.cells} onPick={(kpiId) => onChange({ kind: "kpi", kpiId, month })} />
       </Modal>
     );
   }
@@ -131,18 +160,16 @@ export function DashboardDrill({
   const log = src ? config.logs.find((l) => l.key === src.log) : undefined;
   const st = state.config.statusThresholds;
   const tone = attainTone(cell.attainment, st);
-  const startIso = state.period.start;
-  const endIso = state.period.end;
   return (
     <Modal
       open
       onClose={onClose}
       size="xl"
-      title={kpi.shortName}
+      title={month ? `${kpi.shortName}, ${month.label}` : kpi.shortName}
       subtitle={`${kpi.measure} · ${range}`}
       footer={
         <>
-          <button type="button" className={cn(linkCls, "mr-auto")} onClick={() => onChange({ kind: "team" })}>
+          <button type="button" className={cn(linkCls, "mr-auto")} onClick={() => onChange({ kind: "team", month })}>
             ← All team KPIs
           </button>
           {log && src ? (

@@ -8,7 +8,7 @@ import { periodFromState, scoreAllMembers, teamScore } from "@/lib/kpi/engine";
 import { trendSeries } from "@/lib/kpi/periods";
 import { isRedRow } from "@/lib/kpi/derive";
 import { describeRecord } from "@/lib/log/describe";
-import { today, fmtDate, fmtPct } from "@/lib/utils";
+import { today, fmtDate, fmtPct, toDateInput } from "@/lib/utils";
 import type { Rating } from "@/lib/types";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { RatingBadge, SourceBadge, ratingTone } from "@/components/ui/badge";
@@ -52,6 +52,8 @@ export default function DashboardPage() {
       trendSeries(config, state, { roleGroup: null, memberName: null }, state.trendFirstMonth, now).map((m) => ({
         label: m.label,
         score: m.score,
+        start: toDateInput(m.monthStart),
+        end: toDateInput(m.monthEnd),
       })),
     [config, state, now],
   );
@@ -175,10 +177,16 @@ export default function DashboardPage() {
 
           {/* Trend */}
           <Card className="lg:col-span-2">
-            <CardHeader title="Team score — 12 months" subtitle="Whole-team KPIs vs whole-team targets; complete months only" />
+            <CardHeader title="Team score — 12 months" subtitle="Whole-team KPIs vs whole-team targets; complete months only · click a month for its breakdown" />
             <CardBody>
               {trend.some((t) => t.score !== null) ? (
-                <ScoreTrendChart data={trend} />
+                <ScoreTrendChart
+                  data={trend}
+                  onPointClick={(i) => {
+                    const m = trend[i];
+                    setDrill({ kind: "team", month: { start: m.start, end: m.end, label: m.label } });
+                  }}
+                />
               ) : (
                 <EmptyState title="No completed months yet" message="Scores appear once a month is complete." />
               )}
