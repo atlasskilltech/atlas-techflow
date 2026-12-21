@@ -35,7 +35,7 @@ function toRow(r: RowDataPacket): SurveyRow | null {
   const def = parse<SurveyDef | null>(r.definition, null);
   if (!def) return null;
   return {
-    def,
+    def: { ...def, owners: def.owners ?? {} },
     responses: Number(r.n ?? 0),
     analysis: parse<AiSurveyInsights | null>(r.analysis, null),
     analysedAt: r.analysed_at ? new Date(r.analysed_at).toISOString() : null,

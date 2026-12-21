@@ -3,7 +3,8 @@
  *
  * A survey is built from SECTIONS that are put together for each respondent:
  *   1. About you        — department, function, role level, how often they use the portals
- *   2. Portals you use  — they tick the portals they use
+ *   2. Portals you use  — they tick the portals they use. A PORTAL OWNER (set in
+ *      Build, checked against HRMS) skips this: they rate their own portals only.
  *   3. One section per ticked portal — the "per portal" questions, {portal} filled in
  *   4. Overall          — questions about the portals as a whole
  *
@@ -50,6 +51,14 @@ export interface SurveyQuestion {
 
 export type SurveyStatus = "draft" | "open" | "closed";
 
+/** Someone responsible for a portal. Name, department and designation come from HRMS. */
+export interface PortalOwner {
+  email: string;
+  name: string;
+  department: string;
+  designation: string;
+}
+
 export interface SurveyDef {
   id: string;
   workspace: string;
@@ -58,6 +67,8 @@ export interface SurveyDef {
   status: SurveyStatus;
   /** The portals / platforms the survey covers. */
   portals: string[];
+  /** Portal → its owner(s). An owner rates their own portal(s) only. */
+  owners: Record<string, PortalOwner[]>;
   questions: SurveyQuestion[];
   /** Respondent's name and e-mail are not asked for (department and function still are). */
   anonymous: boolean;
@@ -172,6 +183,7 @@ export function newSurvey(p: { id: string; workspace: string; createdBy: string;
       "Help us measure how the ATLAS portals have improved your work: the time they save, the costs they cut and the insights they give. It takes about 5 minutes per portal. Your answers shape what the Tech Team builds next.",
     status: "draft",
     portals: [...DEFAULT_PORTALS],
+    owners: {},
     questions: SUGGESTED_QUESTIONS.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined })),
     anonymous: false,
     hourlyCost: DEFAULT_HOURLY_COST,
@@ -226,6 +238,7 @@ export function cleanDef(raw: Partial<SurveyDef>, base: SurveyDef): SurveyDef {
       options: type === "choice" ? list(q?.options, 80, 20) : undefined,
     });
   }
+  const portals = raw.portals ? list(raw.portals, 80, 40) : base.portals;
   const status: SurveyStatus = raw.status === "open" || raw.status === "closed" || raw.status === "draft" ? raw.status : base.status;
   const cost = Number(raw.hourlyCost ?? base.hourlyCost);
   return {
@@ -233,13 +246,78 @@ export function cleanDef(raw: Partial<SurveyDef>, base: SurveyDef): SurveyDef {
     title: clip(raw.title ?? base.title, 160) || base.title,
     intro: String(raw.intro ?? base.intro).trim().slice(0, 2000),
     status,
-    portals: raw.portals ? list(raw.portals, 80, 40) : base.portals,
+    portals,
+    owners: cleanOwners(raw.owners ?? base.owners, portals),
     questions: questions.slice(0, 40),
     anonymous: raw.anonymous === undefined ? base.anonymous : !!raw.anonymous,
     hourlyCost: Number.isFinite(cost) && cost >= 0 ? Math.round(cost) : base.hourlyCost,
     departments: raw.departments ? list(raw.departments, 120, 200) : base.departments,
     functions: raw.functions ? list(raw.functions, 80, 40) : base.functions,
   };
+}
+
+export const MAX_OWNERS = 10;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Owners of the survey's portals only, valid and distinct e-mails, at most MAX_OWNERS each. */
+export function cleanOwners(raw: unknown, portals: string[]): Record<string, PortalOwner[]> {
+  const out: Record<string, PortalOwner[]> = {};
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  for (const p of portals) {
+    const list = Array.isArray(src[p]) ? (src[p] as Partial<PortalOwner>[]) : [];
+    const seen = new Set<string>();
+    const owners: PortalOwner[] = [];
+    for (const o of list) {
+      const email = clip(o?.email, 200).toLowerCase();
+      if (!EMAIL_RE.test(email) || seen.has(email)) continue;
+      seen.add(email);
+      owners.push({ email, name: clip(o?.name, 120), department: clip(o?.department, 120), designation: clip(o?.designation, 120) });
+    }
+    if (owners.length) out[p] = owners.slice(0, MAX_OWNERS);
+  }
+  return out;
+}
+
+/** The portals this e-mail owns, in the survey's order. */
+export function ownedPortals(def: Pick<SurveyDef, "portals" | "owners">, email: string): string[] {
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!e) return [];
+  return def.portals.filter((p) => (def.owners?.[p] ?? []).some((o) => o.email === e));
+}
+
+/** Every owner once, with the portals they own (for the e-mail to owners). */
+export function ownerList(def: Pick<SurveyDef, "portals" | "owners">): (PortalOwner & { portals: string[] })[] {
+  const by = new Map<string, PortalOwner & { portals: string[] }>();
+  for (const p of def.portals) {
+    for (const o of def.owners?.[p] ?? []) {
+      const cur = by.get(o.email);
+      if (cur) cur.portals.push(p);
+      else by.set(o.email, { ...o, portals: [p] });
+    }
+  }
+  return [...by.values()];
+}
+
+/** A role level (About you) from an HRMS designation, or "" when it isn't clear. */
+export function levelFromDesignation(designation: string): string {
+  const d = ` ${String(designation ?? "").toLowerCase()} `;
+  if (/\b(dean|director|head|hod|vice|chancellor|registrar|president|chief|cxo|ceo|coo|cfo|principal)\b/.test(d)) return LEVELS[0];
+  if (/\b(manager|lead|incharge|in-charge|coordinator)\b/.test(d)) return LEVELS[1];
+  if (/\b(assistant|associate|intern|trainee)\b/.test(d) && !/professor/.test(d)) return LEVELS[3];
+  if (/\b(executive|officer|analyst|engineer|developer|specialist|consultant)\b/.test(d)) return LEVELS[2];
+  if (/\b(professor|faculty|lecturer)\b/.test(d)) return LEVELS[4];
+  return "";
+}
+
+/** The function (About you) that matches a department's name, or "". */
+export function functionForDepartment(functions: string[], department: string): string {
+  const words = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !["services", "department", "office"].includes(w));
+  const dept = department.trim().toLowerCase();
+  if (!dept) return "";
+  const exact = functions.find((f) => f.toLowerCase() === dept);
+  if (exact) return exact;
+  const dw = new Set(words(department));
+  return functions.find((f) => words(f).some((w) => dw.has(w))) ?? "";
 }
 
 /** A readable problem that stops the survey from opening, or null. */
@@ -285,6 +363,8 @@ function cleanAnswer(q: SurveyQuestion, v: unknown): AnswerValue | undefined {
 export function cleanResponse(
   def: SurveyDef,
   raw: { respondent?: Partial<Respondent>; portals?: unknown; perPortal?: unknown; overall?: unknown },
+  /** Who is answering (the invitation's e-mail, else the one typed), even in an anonymous survey: owners rate their own portals only. */
+  identity = "",
 ): { response: Omit<SurveyResponse, "id" | "surveyId" | "submittedAt"> } | { error: string } {
   const r = raw.respondent ?? {};
   const respondent: Respondent = {
@@ -297,7 +377,8 @@ export function cleanResponse(
   };
   if (!respondent.department) return { error: "Choose your department." };
   if (respondent.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(respondent.email)) return { error: "Check your e-mail address." };
-  const portals = def.portals.filter((p) => Array.isArray(raw.portals) && raw.portals.includes(p));
+  const owned = ownedPortals(def, identity || clip(r.email, 200));
+  const portals = owned.length ? owned : def.portals.filter((p) => Array.isArray(raw.portals) && raw.portals.includes(p));
   const per = def.questions.filter((q) => q.perPortal);
   if (per.length && !portals.length) return { error: "Tick at least one portal you use." };
 

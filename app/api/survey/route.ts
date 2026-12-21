@@ -1,7 +1,8 @@
 /**
  * POST /api/survey — a stakeholder's answers, from the survey link. No sign-in:
  * the signed link is the permission. An invitation link (it names the person)
- * keeps one response per person; answering again replaces it.
+ * keeps one response per person; answering again replaces it. A portal owner's
+ * answers are kept to the portal(s) they own.
  */
 import type { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -24,7 +25,8 @@ export async function POST(req: NextRequest) {
     if (row.def.status !== "open") return json({ error: "This survey is not taking answers right now." }, 400);
     const raw = (body ?? {}) as Parameters<typeof cleanResponse>[1];
     if (target.email && !row.def.anonymous) raw.respondent = { ...(raw.respondent ?? {}), email: target.email };
-    const out = cleanResponse(row.def, raw);
+    // a portal owner rates their own portal(s) only: the invitation's e-mail decides, else the one typed
+    const out = cleanResponse(row.def, raw, target.email);
     if ("error" in out) return json({ error: out.error }, 400);
     await saveResponse({
       ...out.response,

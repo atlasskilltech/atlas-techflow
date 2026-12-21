@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { surveyApi, type SurveyBundle } from "@/components/survey/api";
 import { SurveyBuilder } from "@/components/survey/builder";
 import { SurveyReport } from "@/components/survey/report";
-import { surveyProblem, type SurveyDef, type SurveyStatus } from "@/lib/survey/def";
+import { ownerList, surveyProblem, type SurveyDef, type SurveyStatus } from "@/lib/survey/def";
 import { responseHours } from "@/lib/survey/analysis";
 
 type Tab = "report" | "build" | "share" | "responses";
@@ -207,7 +207,7 @@ export default function SurveyPage() {
         />
       )}
       {active === "build" && <SurveyBuilder survey={draft} onChange={setDraft} locked={data.responses.length > 0} />}
-      {active === "share" && <Share bundle={data} onOpen={() => void setStatus("open")} />}
+      {active === "share" && <Share bundle={data} onOpen={() => void setStatus("open")} onBuild={() => setTab("build")} />}
       {active === "responses" && (
         <Responses
           bundle={data}
@@ -236,9 +236,38 @@ export default function SurveyPage() {
   );
 }
 
-function Share({ bundle, onOpen }: { bundle: SurveyBundle; onOpen: () => void }) {
+function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () => void; onBuild: () => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const s = bundle.survey;
+  const owners = ownerList(s);
+  const answered = new Set(bundle.ownersAnswered ?? []);
+  const waiting = owners.filter((o) => !answered.has(o.email));
+  const [mailing, setMailing] = useState<string | null>(null); // "all" or an owner's e-mail
+
+  const mailOwners = async (one?: (typeof owners)[number]) => {
+    const list = one ? [one] : waiting;
+    if (!list.length) return;
+    const ok = await confirm({
+      title: one ? `E-mail ${one.name || one.email}?` : `E-mail ${list.length} portal owner${list.length === 1 ? "" : "s"}?`,
+      message: one
+        ? `${one.email} gets their personal link to rate ${one.portals.join(", ")}, from the Tech mailbox.`
+        : `Each owner gets their personal link to rate their own portal(s), from the Tech mailbox.${answered.size ? ` ${answered.size} who already answered ${answered.size === 1 ? "is" : "are"} skipped.` : ""}`,
+      confirmLabel: "Send",
+    });
+    if (!ok) return;
+    setMailing(one ? one.email : "all");
+    try {
+      const r = await surveyApi.emailOwners(s.id, one ? [one.email] : undefined);
+      if (r.note && !r.sent) toast.success(r.note);
+      else if (r.failed) toast.error(`Sent ${r.sent}; ${r.failed} could not be sent (${r.failedEmails.slice(0, 3).join(", ")}${r.failed > 3 ? "…" : ""}).`);
+      else toast.success(`E-mailed ${r.sent} portal owner${r.sent === 1 ? "" : "s"}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not e-mail the portal owners.");
+    } finally {
+      setMailing(null);
+    }
+  };
   const [depts, setDepts] = useState<string[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [emails, setEmails] = useState("");
@@ -307,8 +336,79 @@ function Share({ bundle, onOpen }: { bundle: SurveyBundle; onOpen: () => void })
                 <ExternalLink className="h-3.5 w-3.5" /> Preview
               </Button>
             </a>
+            <Button
+              size="sm"
+              onClick={() => void mailOwners()}
+              disabled={mailing !== null || s.status !== "open" || !waiting.length}
+              title={
+                s.status !== "open"
+                  ? "Open the survey first"
+                  : !owners.length
+                    ? "Add portal owners in Build"
+                    : !waiting.length
+                      ? "Every portal owner has answered"
+                      : "Each owner gets their personal link from the Tech mailbox"
+              }
+            >
+              <Mail className="h-3.5 w-3.5" /> {mailing === "all" ? "Sending…" : `E-mail portal owners${waiting.length ? ` (${waiting.length})` : ""}`}
+            </Button>
           </div>
         </CardBody>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title={`Portal owners (${owners.length})`}
+          subtitle="Owners get a personal link: their details come from HRMS and they rate their own portal(s) only. Sent from the Tech mailbox."
+        />
+        {!owners.length ? (
+          <CardBody>
+            <p className="text-sm text-muted">
+              No owners yet.{" "}
+              <button type="button" className="font-medium text-primary hover:underline" onClick={onBuild}>
+                Add them in Build
+              </button>
+              , next to each portal.
+            </p>
+          </CardBody>
+        ) : (
+          <div className="scroll-thin overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className={cn(TABLE_HEAD, "text-left")}>
+                  <th className="px-3 py-2 font-semibold">Owner</th>
+                  <th className="px-3 py-2 font-semibold">Department</th>
+                  <th className="px-3 py-2 font-semibold">Portals</th>
+                  <th className="px-3 py-2 font-semibold">Status</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {owners.map((o) => {
+                  const done = answered.has(o.email);
+                  return (
+                    <tr key={o.email} className="border-t border-border">
+                      <td className="px-3 py-2">
+                        <div className="text-foreground">{o.name || o.email}</div>
+                        <div className="text-[11px] text-muted">{[o.designation, o.email].filter(Boolean).join(" · ")}</div>
+                      </td>
+                      <td className="px-3 py-2 text-muted">{o.department || "—"}</td>
+                      <td className="px-3 py-2 text-xs text-foreground">{o.portals.join(", ")}</td>
+                      <td className="px-3 py-2">
+                        <Badge tone={done ? "green" : "neutral"}>{done ? "Answered" : "Not yet"}</Badge>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <Button size="sm" variant="ghost" onClick={() => void mailOwners(o)} disabled={mailing !== null || s.status !== "open"}>
+                          <Mail className="h-3.5 w-3.5" /> {mailing === o.email ? "Sending…" : done ? "Send again" : "Send"}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
       <Card>

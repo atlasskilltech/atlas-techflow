@@ -105,6 +105,18 @@ export function emailsOf(dir: HrDirectory, names: string[], departments: string[
   return out;
 }
 
+/** The person HRMS holds under this e-mail (any of their addresses), with their department, or null. */
+export function personByEmail(dir: HrDirectory, email: string): { name: string; email: string; department: string; designation: string } | null {
+  const e = cleanEmail(email);
+  if (!e) return null;
+  for (const [department, list] of Object.entries(dir.people)) {
+    for (const p of list) {
+      if (p.email === e || (p.emails ?? []).includes(e)) return { name: p.name, email: e, department, designation: p.designation ?? "" };
+    }
+  }
+  return null;
+}
+
 /** Group raw rows into the directory shape (pure — unit tested). */
 export function buildDirectory(
   depts: { id: number; name: string }[],

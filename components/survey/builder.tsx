@@ -17,6 +17,7 @@ import {
   type SurveyDef,
   type SurveyQuestion,
 } from "@/lib/survey/def";
+import { PortalsEditor } from "./portals-editor";
 
 /** A list of short names: chips with × and reorder, plus a box to add more. */
 function ChipList({ items, onChange, placeholder, disabled }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; disabled?: boolean }) {
@@ -140,9 +141,12 @@ export function SurveyBuilder({ survey, onChange, locked }: { survey: SurveyDef;
       </Card>
 
       <Card>
-        <CardHeader title={`Portals / platforms (${survey.portals.length})`} subtitle="Respondents tick the ones they use; each gets its own section." />
+        <CardHeader
+          title={`Portals / platforms (${survey.portals.length})`}
+          subtitle="Respondents tick the ones they use; each gets its own section. A portal's owner(s) skip that: their details come from HRMS and they rate their own portal only."
+        />
         <CardBody>
-          <ChipList items={survey.portals} onChange={(portals) => set({ portals })} placeholder="Add a portal, e.g. ATLAS LMS" />
+          <PortalsEditor survey={survey} onChange={set} />
         </CardBody>
       </Card>
 
