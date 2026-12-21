@@ -167,7 +167,7 @@ export default function IntelligenceOsPage() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [name, setName] = useState("IntelligenceOS");
-  const [scopes, setScopes] = useState<string[]>(["read", "ask"]);
+  const [scopes, setScopes] = useState<string[]>(["read", "ask", "approve"]);
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [plain, setPlain] = useState("");

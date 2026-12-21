@@ -481,6 +481,9 @@ CREATE TABLE IF NOT EXISTS agent_missions_techtrack (
 -- Changes TARA prepared by herself (origin agent — a mission) and what became of them:
 -- pending (waiting for her owner), done (approved, or auto-run), cancelled, expired, failed.
 -- Never deleted: expiry only sets status = expired.
+-- dedupe_key: the same fix on the same record(s) (a person's rejection is not proposed again for 14 days);
+-- decision_note: what the person wrote when deciding (a reject note is what TARA learns from);
+-- meta: the IntelligenceOS Approvals labels (audience, evidence, preview) fixed when it was proposed.
 CREATE TABLE IF NOT EXISTS agent_proposals_techtrack (
   id            VARCHAR(64)   NOT NULL,
   origin        VARCHAR(8)    NOT NULL,
@@ -499,7 +502,11 @@ CREATE TABLE IF NOT EXISTS agent_proposals_techtrack (
   decided_by    VARCHAR(255)  NULL,
   decided_as    VARCHAR(16)   NULL,
   note          VARCHAR(500)  NULL,
+  dedupe_key    VARCHAR(200)  NULL,
+  decision_note VARCHAR(500)  NULL,
+  meta          MEDIUMTEXT    NULL,
   PRIMARY KEY (id),
   KEY idx_agent_proposals_status (status, expires_at),
-  KEY idx_agent_proposals_time (created_at)
+  KEY idx_agent_proposals_time (created_at),
+  KEY idx_agent_proposals_dedupe (dedupe_key, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

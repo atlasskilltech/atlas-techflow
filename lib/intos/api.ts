@@ -12,6 +12,7 @@ import { isActiveUser } from "@/lib/auth/active";
 import type { User } from "@/lib/auth/types";
 import { findKey, type IntosKey, type Scope } from "./keys";
 import { publicPerson, type AgentOwnerSetting } from "@/lib/agent/owner";
+import { EVENTS } from "./events";
 
 export const SPEC = "atlas-agent-api/1";
 const RATE_PER_MIN = Math.max(10, Number(process.env.INTOS_RATE_PER_MIN) || 120);
@@ -172,6 +173,44 @@ export const ACTIONS: ManifestAction[] = [
       { name: "to", in: "query", type: "string", description: "YYYY-MM-DD" },
     ],
   },
+  // IntelligenceOS Approvals (AGENT_API_SPEC §2d). Human-only on the IntelligenceOS side.
+  {
+    id: "list_pending_actions",
+    name: "Pending TARA changes",
+    description:
+      "The changes TARA prepared by herself (her missions) that are still waiting, which the named person may decide (TARA's owner, backup or a Super Admin). A ticket raised in chat is saved straight away and is never listed.",
+    method: "GET",
+    path: "/actions/pending",
+    risk: "read",
+    scope: "approve",
+    params: [{ name: "limit", in: "query", type: "integer", description: "Max rows (default 200, max 200)." }],
+  },
+  {
+    id: "approve_action",
+    name: "Approve a TARA change",
+    description: "Approve one waiting change AS the named person: it is saved through the same route and role rules as the forms. 403 if they may not decide it, 409 if it is no longer waiting.",
+    method: "POST",
+    path: "/actions/{actionId}/approve",
+    risk: "write",
+    scope: "approve",
+    params: [
+      { name: "actionId", in: "path", type: "string", required: true, description: "The proposal id." },
+      { name: "note", in: "body", type: "string", description: "Why (kept with the decision)." },
+    ],
+  },
+  {
+    id: "reject_action",
+    name: "Reject a TARA change",
+    description: "Reject one waiting change AS the named person. The note is kept and TARA does not propose the same fix again for 14 days.",
+    method: "POST",
+    path: "/actions/{actionId}/reject",
+    risk: "write",
+    scope: "approve",
+    params: [
+      { name: "actionId", in: "path", type: "string", required: true, description: "The proposal id." },
+      { name: "note", in: "body", type: "string", description: "Why (TARA learns from it)." },
+    ],
+  },
 ];
 
 /**
@@ -193,10 +232,14 @@ export function manifestFor(key: Pick<IntosKey, "name" | "scopes" | "expiresAt">
     },
     approvals: { agentOriginated: "owner", personOriginated: "requester" },
     // Email Log & Block List contract v1: register for signed events, receive the block list
-    events: { register: "/connect", types: ["email.sent"] },
+    events: { register: "/connect", types: [...EVENTS] },
     emailBlocklist: { push: "/email-blocklist" },
     emailLog: { event: "email.sent" },
-    key: { name: key.name, access: key.scopes.includes("ask") ? "Read + ask" : "Read only", expiresAt: key.expiresAt },
+    key: {
+      name: key.name,
+      access: [key.scopes.includes("ask") ? "Read + ask" : "Read only", ...(key.scopes.includes("approve") ? ["approvals"] : [])].join(" + "),
+      expiresAt: key.expiresAt,
+    },
     actions: ACTIONS.filter((a) => key.scopes.includes(a.scope)).map((a) => {
       const { scope, ...rest } = a;
       void scope;

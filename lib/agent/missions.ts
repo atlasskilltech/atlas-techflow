@@ -39,7 +39,8 @@ import { getAgentOwner, notifyOwnerWaiting } from "./owner-store";
 import { agentEmailRecipients, waitingRecipients } from "./owner";
 import { getAutonomy } from "./autonomy-store";
 import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy";
-import { insertProposal } from "./proposals";
+import { insertProposal, proposalBlock, proposeChange } from "./proposals";
+import { dedupeKeyFor } from "./proposal-wire";
 import { nextRunAt, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
 import type { AgentCard } from "./types";
 import { aiKey } from "./openai";
@@ -181,20 +182,29 @@ function missionRequest(): Request {
 export interface CardOutcome {
   title: string;
   kind: string;
-  outcome: "saved" | "waiting" | "failed";
+  outcome: "saved" | "waiting" | "failed" | "skipped";
   note?: string;
 }
 
 /**
  * Auto-run or send to the owner each card a mission prepared. One failure never stops the rest. Exported for tests.
+ * A fix that is already waiting, or that a person rejected in the last 14 days (same dedupe key), is skipped.
  */
 export async function applyMissionCards(
   cards: AgentCard[],
   opts: { runner: User; mission: { id: string; name: string }; autonomy: AutonomySetting; recipients: string[]; workspace: string },
-  deps: { execute?: typeof executeAction; insert?: typeof insertProposal; notifyOwner?: typeof notifyOwnerWaiting } = {},
+  deps: {
+    execute?: typeof executeAction;
+    insert?: typeof insertProposal;
+    propose?: typeof proposeChange;
+    block?: typeof proposalBlock;
+    notifyOwner?: typeof notifyOwnerWaiting;
+  } = {},
 ): Promise<CardOutcome[]> {
   const execute = deps.execute ?? executeAction;
   const insert = deps.insert ?? insertProposal;
+  const propose = deps.propose ?? proposeChange;
+  const block = deps.block ?? proposalBlock;
   const notifyOwner = deps.notifyOwner ?? notifyOwnerWaiting;
   const out: CardOutcome[] = [];
   for (const card of cards.slice(0, Math.max(0, opts.autonomy.maxProposalsPerRun))) {
@@ -210,7 +220,13 @@ export async function applyMissionCards(
       }
       const action = checked.action;
       const kind = kindOf(action);
+      const dedupeKey = dedupeKeyFor(action, card.title);
       if (routeFor(kind, opts.autonomy) === "auto") {
+        const b = await block(dedupeKey);
+        if (b) {
+          out.push({ title: card.title, kind: card.kind, outcome: "skipped", note: b.reason === "rejected" ? `rejected by a person lately${b.note ? `: ${b.note}` : ""}` : "already waiting" });
+          continue;
+        }
         const r = await runAs(opts.runner.id, () => execute(missionRequest(), opts.runner, action)).catch((err: unknown) => ({
           ok: false as const,
           error: err instanceof Error ? err.message : "Could not save.",
@@ -236,7 +252,13 @@ export async function applyMissionCards(
         });
         out.push({ title: card.title, kind: card.kind, outcome: r.ok ? "saved" : "failed", ...(r.ok ? {} : { note: r.error }) });
       } else {
-        const id = await insert({ status: "pending", card: { ...card, origin: "agent" }, action, mission: opts.mission, runAsUserId: opts.runner.id });
+        const r = await propose({ card: { ...card, origin: "agent" }, action, mission: opts.mission, runAsUserId: opts.runner.id, dedupeKey, meta: { origin: "mission" } });
+        if ("skipped" in r) {
+          const b = r.skipped;
+          out.push({ title: card.title, kind: card.kind, outcome: "skipped", note: b.reason === "rejected" ? `rejected by a person lately${b.note ? `: ${b.note}` : ""}` : "already waiting" });
+          continue;
+        }
+        const id = r.id;
         record({ kind: "proposal", state: "waiting", title: `Waiting for the owner: ${card.title}`, role: opts.runner.role, userId: opts.runner.id, source: "mission", mission: opts.mission.name });
         notifyOwner({ id, title: `${opts.mission.name}: ${card.title}`, workspace: card.workspace || opts.workspace, logKey: "agent" }, opts.recipients);
         out.push({ title: card.title, kind: card.kind, outcome: "waiting" });
@@ -401,6 +423,8 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
   if (saved.length) lines.push("", "Done by itself:", ...saved.map((o) => `• ${o.title}`));
   if (waiting.length) lines.push("", "Waiting for your approval (IntelligenceOS page in TechTrack):", ...waiting.map((o) => `• ${o.title}`));
   if (failed.length) lines.push("", "Could not do:", ...failed.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
+  const skipped = outcomes.filter((o) => o.outcome === "skipped");
+  if (skipped.length) lines.push("", "Not proposed again:", ...skipped.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
   if (m.kind === "analysis") {
     const work = await lastDayMissionWork();
     if (work.length) lines.push("", "What missions did by themselves in the last 24 h:", ...work.map((w) => `• ${w}`));

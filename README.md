@@ -170,9 +170,11 @@ the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
 | `tara_memory` | `GET /memory` | read | Team types, logs, fields, dropdown values (no personal values) and TARA's rules |
 | `tara_activity` | `GET /activity` | read | Status, today's counts, recent activity (Admins: org view; others: their own) |
 | `search_work_items` / `count_work_items` | `GET /work-items`, `/work-items/count` | read | TARA's own search / count tools |
+| `list_pending_actions` | `GET /actions/pending` | approve | What TARA's missions prepared by herself and still waits, that the named person may decide |
+| `approve_action` / `reject_action` | `POST /actions/{actionId}/approve` · `/reject` `{ note? }` | approve | Decide one AS the named person (owner / backup / Super Admin); 403 / 409 / 404 |
 
 - **Keys**: a Super Admin creates them on **Manage → IntelligenceOS** (`atl_…`, shown once, only
-  the sha256 kept; scopes `read` and `ask`; optional expiry; revoke at once). Then in
+  the sha256 kept; scopes `read`, `ask` and `approve`; optional expiry; revoke at once). Then in
   IntelligenceOS → Connectors → Connect project pick **ATLAS TechTrack · TARA** and paste it.
 - **Always a person**: every call except `/manifest` and `/health` must carry
   `X-IntelligenceOS-User` (403 `USER_REQUIRED` otherwise; unknown e-mail → plain 403). The work
@@ -183,6 +185,16 @@ the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
 - TARA's activity (`agent_activity_techtrack`, 7 days, no personal values in titles) records
   every answered question and raised / prepared entry, from the chat and from IntelligenceOS.
 - Rate limit: `INTOS_RATE_PER_MIN` per key (default 120).
+- **Approvals (IntelligenceOS §2d)**: only `agent_proposals_techtrack` rows are proposals — the
+  changes a mission prepared by itself that wait for TARA's owner (a ticket raised in chat is saved
+  at once; a chat card is the asker's own Confirm; neither is listed). IntelligenceOS lists them and
+  decides them through `decideProposal` — the same path as the IntelligenceOS page in TechTrack —
+  AS the named person. Signed `action.proposed` / `action.decided` events go out (detached) when a
+  proposal is created, decided (here or there), expired or done. Labels (`lib/agent/proposal-wire.ts`):
+  new entry `task`, assignee-only change `assign`, status change `stage`, other change `update`,
+  delete `delete`; `external` + not reversible when the entry is pushed to a connected portal;
+  `count` 1. A reject note is kept (`decision_note`); the same fix (`dedupe_key`) is not proposed
+  again while one waits or for 14 days after a person rejected it.
 - **Email Log & Block List (contract v1)**: IntelligenceOS registers with `POST /connect`
   `{ callbackUrl, webhookSecret }` (stored in `agent_settings_techtrack` key `intos_events`, the
   secret encrypted) and then receives signed `email.sent` events (`x-atlas-signature: sha256=<hex
