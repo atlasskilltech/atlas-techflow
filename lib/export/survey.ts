@@ -695,6 +695,98 @@ export async function downloadPortalsExcel(def: SurveyDef, opts: { unsaved?: boo
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), portalsFilename(def));
 }
 
+/**
+ * "Export questions" on the Questions editor (Build): every question as on
+ * screen (unsaved changes included), with its settings; then the survey as a
+ * respondent sees it, section by section, with each portal's name filled in.
+ */
+export function buildQuestionsWorkbook(def: SurveyDef, opts: { unsaved?: boolean } = {}, now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const per = def.questions.filter((q) => q.perPortal);
+  const once = def.questions.filter((q) => !q.perPortal);
+  const typeLabel = (t: string) => QUESTION_TYPES.find((x) => x.type === t)?.label ?? t;
+  const dimLabel = (d: string) => DIMENSIONS.find((x) => x.key === d)?.label ?? d;
+
+  const ws = wb.addWorksheet("Questions", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(
+    ws,
+    `${def.title}: questions`,
+    `${per.length} asked for every portal · ${once.length} asked once (Overall) · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
+  );
+  header(ws.addRow(["#", "Asked", "Question", "Type", "Measures", "Required", "Help text", "Options", "Id"]));
+  const add = (q: SurveyDef["questions"][number], n: number) => {
+    const row = ws.addRow([
+      n,
+      q.perPortal ? "For every portal" : "Once (Overall)",
+      q.text,
+      typeLabel(q.type),
+      dimLabel(q.dimension),
+      q.required ? "Yes" : "No",
+      q.help ?? "",
+      (q.options ?? []).join(", "),
+      q.id,
+    ]);
+    for (const c of [3, 7, 8]) row.getCell(c).alignment = { wrapText: true, vertical: "top" };
+  };
+  per.forEach((q, i) => add(q, i + 1));
+  once.forEach((q, i) => add(q, i + 1));
+  widths(ws, [5, 16, 60, 20, 18, 9, 36, 40, 16]);
+
+  const v = wb.addWorksheet("As respondents see it");
+  title(v, "As respondents see it", "About you, then the portals they tick, one section each, then Overall. A portal owner skips “Portals you use” and gets their own portal(s) only.");
+  const section = (name: string) => {
+    v.addRow([]);
+    const r = v.addRow([name]);
+    r.font = { bold: true, size: 12, color: { argb: "FF0F766E" } };
+  };
+  const line = (n: number | string, text: string, extra: string) => {
+    const r = v.addRow([n, text, extra]);
+    r.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    r.getCell(3).font = { color: GREY };
+  };
+  section("About you");
+  for (const [i, f] of [
+    def.anonymous ? null : "Your name",
+    def.anonymous ? null : "E-mail",
+    "Department (required)",
+    "Function / area of work",
+    "Your role level",
+    "How often do you use the portals?",
+  ]
+    .filter((x): x is string => !!x)
+    .entries())
+    line(i + 1, f, "");
+  if (per.length) {
+    section("Portals you use");
+    line("", "Which portals / platforms do you use? (tick every one)", def.portals.join(", "));
+    for (const portal of def.portals) {
+      section(portal);
+      per.forEach((q, i) => line(i + 1, `${questionText(q, portal)}${q.required ? " *" : ""}`, [typeLabel(q.type), q.options?.join(", ")].filter(Boolean).join(" · ")));
+    }
+  }
+  if (once.length) {
+    section("Overall");
+    once.forEach((q, i) => line(i + 1, `${questionText(q)}${q.required ? " *" : ""}`, [typeLabel(q.type), q.options?.join(", ")].filter(Boolean).join(" · ")));
+  }
+  v.addRow([]);
+  v.addRow(["", "* required"]).getCell(2).font = { italic: true, color: GREY };
+  widths(v, [5, 80, 50]);
+  return wb;
+}
+
+export function questionsFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Questions_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadQuestionsExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildQuestionsWorkbook(def, opts).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), questionsFilename(def));
+}
+
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
   return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;
