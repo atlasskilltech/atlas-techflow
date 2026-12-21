@@ -6,6 +6,7 @@
  * "ATLAS TechTrack · TARA", paste the key and connect. The key is shown once.
  */
 import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { Copy, KeyRound, Plus, Trash2, UserCheck } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -162,6 +163,12 @@ async function copy(text: string): Promise<boolean> {
 
 export default function IntelligenceOsPage() {
   const { user } = useAuth();
+  const router = useRouter();
+  const params = useParams();
+  // the old deep link to a waiting proposal (?proposal=<id>) opens Waiting for you on TARA's page
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("proposal")) router.replace(`/${encodeURIComponent(String(params.workspace))}/agent?open=waiting`);
+  }, [router, params.workspace]);
   const toast = useToast();
   const confirm = useConfirm();
   const [data, setData] = useState<Payload | null>(null);
@@ -265,7 +272,7 @@ export default function IntelligenceOsPage() {
 
       <AgentAutonomyPanel />
 
-      <Card>
+      <Card id="keys">
         <CardHeader title="Create a key" subtitle="Shown once. Only a hash of it is kept." />
         <CardBody className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">

@@ -14,7 +14,8 @@ export interface AppNotification {
 }
 
 /** Where a notification leads: the log, with the entry opened (TARA's own notices: her page). */
-export function notificationHref(n: Pick<AppNotification, "workspace" | "logKey" | "recordId">): string {
-  if (n.logKey === "agent") return `/${encodeURIComponent(n.workspace || "internal")}/intelligence-os`;
+export function notificationHref(n: Pick<AppNotification, "workspace" | "logKey" | "recordId"> & { kind?: string }): string {
+  // TARA's own notices open her page: a change waiting for a decision opens Waiting for you
+  if (n.logKey === "agent") return `/${encodeURIComponent(n.workspace || "internal")}/agent${n.kind === "agent_waiting" ? "?open=waiting" : ""}`;
   return `/${encodeURIComponent(n.workspace)}/logs/${encodeURIComponent(n.logKey)}?open=${encodeURIComponent(n.recordId)}`;
 }

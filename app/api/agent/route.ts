@@ -4,6 +4,9 @@
  * The conversation is read from and saved to the person's own chat
  * (lib/agent/chats.ts); a missing / foreign chatId starts a new chat.
  * Answers { chatId, reply, proposals, options }. Any signed-in user; scoped to them.
+ * A new ticket is a card the person confirms (POST /api/agent/confirm), like every other change —
+ * unless they chose "Just do it" on TARA's page AND the page policy lets their role (then it is
+ * saved straight away, through the same route and role rules as the forms).
  */
 import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth/guard";
@@ -14,6 +17,7 @@ import { appendMessage, createChat, knownAnswers, loadMessages, ownsChat } from 
 import { executeAction } from "@/lib/agent/execute";
 import { cleanImages, type AgentMessage } from "@/lib/agent/types";
 import { recordTurn } from "@/lib/intos/activity";
+import { justDoIt } from "@/lib/agent/page/adapter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,8 +55,8 @@ export async function POST(req: NextRequest) {
       portalTickets,
       voice: via === "voice",
       pendingCards: history.flatMap((m) => m.cards ?? []).filter((c) => !c.state),
-      // a new ticket is saved straight away, through the same route (and role rules) as the forms
-      save: (a) => executeAction(req, me, a),
+      // a new ticket waits for Confirm, unless Just do it is on for this person (and their role may)
+      ...((await justDoIt(me)) ? { save: (a: Parameters<typeof executeAction>[2]) => executeAction(req, me, a) } : {}),
       known: knownAnswers(history),
     });
     recordTurn(me, out, { kind: "ask", ms: Date.now() - started }); // TARA's live activity (IntelligenceOS)

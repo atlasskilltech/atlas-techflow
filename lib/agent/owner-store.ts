@@ -105,7 +105,7 @@ export function notifyOwnerWaiting(item: { id: string; title: string; workspace?
       const title = `TARA is waiting for your approval`;
       const body = String(item.title ?? "").slice(0, 900);
       await notify(to, { kind: "agent_waiting", workspace: item.workspace ?? "", logKey: item.logKey ?? "agent", recordId: id, title, body, actor: "TARA" });
-      const mail = renderWaitingEmail({ item: body, path: item.workspace ? `/${encodeURIComponent(item.workspace)}/intelligence-os` : "/" });
+      const mail = renderWaitingEmail({ item: body, path: item.workspace ? `/${encodeURIComponent(item.workspace)}/agent?open=waiting` : "/" });
       for (const email of mailTo) {
         await sendMail({ to: email, subject: mail.subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
       }

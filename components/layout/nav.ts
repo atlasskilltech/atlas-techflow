@@ -1,5 +1,6 @@
 import {
   Blocks,
+  Bot,
   BrainCircuit,
   ClipboardList,
   Ticket,
@@ -19,6 +20,7 @@ import {
 import type { WorkspaceConfig } from "@/lib/types";
 import type { Role } from "@/lib/auth/types";
 import { isAdmin, isSuperAdmin } from "@/lib/auth/roles";
+import { AGENT_NAME } from "@/lib/agent/persona";
 
 export interface NavItem {
   label: string;
@@ -40,6 +42,8 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
     {
       items: [
         { label: "Dashboard", href: `${base}/dashboard`, icon: LayoutDashboard },
+        // TARA's full page (ATLAS Agent Page Standard) — every role
+        { label: AGENT_NAME, href: `${base}/agent`, icon: Bot },
         { label: "Productivity Matrix", href: `${base}/matrix`, icon: Grid3x3 },
         { label: "Team Actuals", href: `${base}/actuals`, icon: Table2 },
         { label: "Individual Scorecard", href: `${base}/scorecard`, icon: UserCheck },

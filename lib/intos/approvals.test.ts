@@ -122,7 +122,7 @@ describe("TARA Approvals: proposing", () => {
       evidence: "3 open entries have nobody assigned",
       preview: { changes: [{ record: "Old bug", field: "Assigned to", from: "—", to: "Faizan Shaikh" }] },
     });
-    expect(String(a.url)).toMatch(/^https:\/\/techtrack\.test\/internal\/intelligence-os\?proposal=/);
+    expect(String(a.url)).toBe("https://techtrack.test/internal/agent?open=waiting");
     expect(String(a.dedupeKey)).toMatch(/^update_entry:internal:workItems:w1:/);
   });
 

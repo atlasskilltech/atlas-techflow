@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { AGENT_NAME } from "@/lib/agent/persona";
 import { scheduleLabel, type MissionView } from "@/lib/agent/missions-core";
 import { fmtDate } from "@/lib/utils";
+import { PagePolicyCard } from "./page-policy-card";
 
 interface KindView {
   id: string;
@@ -326,6 +327,7 @@ export function AgentAutonomyPanel() {
       <ProposalsCard />
       <MissionsCard />
       <AutonomyCard />
+      <PagePolicyCard />
     </>
   );
 }

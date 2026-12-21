@@ -31,14 +31,15 @@ export async function ownsChat(userId: string, chatId: string): Promise<boolean>
   return rows.length > 0;
 }
 
-export async function createChat(userId: string, title: string): Promise<string> {
+export async function createChat(userId: string, title: string, kind: "agent" | "chat" = "agent"): Promise<string> {
   await ensureSchema();
   const id = randomUUID();
   const now = new Date();
-  await getPool().query("INSERT INTO agent_chats_techtrack (id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [
+  await getPool().query("INSERT INTO agent_chats_techtrack (id, user_id, title, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [
     id,
     userId,
     titleFrom(title),
+    kind,
     now,
     now,
   ]);
@@ -54,9 +55,78 @@ export async function listChats(userId: string, limit = 40): Promise<AgentChatSu
   return rows.map((r) => ({ id: String(r.id), title: String(r.title), updatedAt: new Date(r.updated_at).toISOString() }));
 }
 
+/** A saved chat as the agent page lists it (History). */
+export interface ChatListItem {
+  id: string;
+  title: string;
+  kind: "agent" | "chat";
+  pinned: boolean;
+  at: string;
+  count: number;
+  userId: string;
+}
+
+/**
+ * Chats for the agent page's History, pinned first, newest first. `userId` null = everyone's
+ * (an Admin's "All users" view — the caller checks the role). Optional kind / title search.
+ */
+export async function listChatsFor(opts: { userId: string | null; kind?: "agent" | "chat" | null; q?: string; limit?: number }): Promise<ChatListItem[]> {
+  await ensureSchema();
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (opts.userId) {
+    where.push("c.user_id = ?");
+    args.push(opts.userId);
+  }
+  if (opts.kind) {
+    where.push("c.kind = ?");
+    args.push(opts.kind);
+  }
+  const q = String(opts.q ?? "").trim().slice(0, 80);
+  if (q) {
+    where.push("c.title LIKE ?");
+    args.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+  }
+  args.push(Math.min(200, Math.max(1, opts.limit ?? 60)));
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT c.id, c.user_id, c.title, c.kind, c.pinned, c.updated_at, (SELECT COUNT(*) FROM agent_messages_techtrack m WHERE m.chat_id = c.id) AS n
+       FROM agent_chats_techtrack c ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY c.pinned DESC, c.updated_at DESC LIMIT ?`,
+    args,
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    title: String(r.title),
+    kind: r.kind === "chat" ? "chat" : "agent",
+    pinned: !!Number(r.pinned ?? 0),
+    at: new Date(r.updated_at).toISOString(),
+    count: Number(r.n ?? 0),
+    userId: String(r.user_id),
+  }));
+}
+
+/** Who a chat belongs to and its title / kind, or null. Any chat — the caller decides who may read it. */
+export async function chatInfo(chatId: string): Promise<{ id: string; userId: string; title: string; kind: "agent" | "chat"; pinned: boolean } | null> {
+  await ensureSchema();
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT id, user_id, title, kind, pinned FROM agent_chats_techtrack WHERE id = ? LIMIT 1", [chatId]);
+  const r = rows[0];
+  return r ? { id: String(r.id), userId: String(r.user_id), title: String(r.title), kind: r.kind === "chat" ? "chat" : "agent", pinned: !!Number(r.pinned ?? 0) } : null;
+}
+
+/** Pin or unpin one of the person's own chats. */
+export async function setPinned(userId: string, chatId: string, pinned: boolean): Promise<boolean> {
+  await ensureSchema();
+  const [res] = await getPool().query("UPDATE agent_chats_techtrack SET pinned = ? WHERE id = ? AND user_id = ?", [pinned ? 1 : 0, chatId, userId]);
+  return ((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+}
+
 /** The last MAX_LOAD messages, oldest first (empty when the chat is not theirs). */
 export async function loadMessages(userId: string, chatId: string): Promise<AgentMessage[]> {
   if (!(await ownsChat(userId, chatId))) return [];
+  return readMessages(chatId);
+}
+
+/** The messages of any chat (an Admin reading someone else's chat, read-only — the caller checks). */
+export async function readMessages(chatId: string): Promise<AgentMessage[]> {
   await ensureSchema();
   const [rows] = await getPool().query<RowDataPacket[]>(
     `SELECT * FROM (SELECT id, role, content, images, cards, notes, links, via, created_at FROM agent_messages_techtrack
