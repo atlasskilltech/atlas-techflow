@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownWideNarrow, TriangleAlert, TrendingDown, Users, Gauge, Database } from "lucide-react";
+import { ArrowDownWideNarrow, TriangleAlert, TrendingDown, Users, Gauge, Database, Download } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { periodFromState, scoreAllMembers } from "@/lib/kpi/engine";
 import { cn, fmtPct } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { RatingBadge } from "@/components/ui/badge";
 import { initialsOf } from "@/components/ui/avatar";
@@ -93,12 +95,47 @@ export default function MatrixPage() {
     return list;
   }, [rows, query, sort, ratingOnly]);
 
+  // Export: the matrix as shown (the filtered list, in its order, and the KPIs on for individuals).
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const exportMatrix = async () => {
+    setExporting(true);
+    try {
+      const { downloadMatrixExcel } = await import("@/lib/export/matrix");
+      const filters = [query.trim() && `Search: ${query.trim()}`, ratingOnly && `Rating: ${ratingOnly}`].filter(Boolean).join(" · ");
+      await downloadMatrixExcel({
+        config,
+        rows: visible,
+        kpis,
+        period,
+        thresholds: st,
+        filterNote: filters ? `Filtered (${filters}): ${visible.length} of ${rows.length} members` : undefined,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the matrix.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Productivity Matrix"
         description="KPI attainment per member against their role targets (% of target, capped at 100%)."
-        action={<DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />
+            <Button
+              variant="outline"
+              onClick={() => void exportMatrix()}
+              disabled={exporting || visible.length === 0}
+              title="Download the matrix for this period as shown (Excel): attainment, and actual vs target"
+            >
+              <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export"}
+            </Button>
+          </div>
+        }
       />
 
       {weightWarnings.length > 0 && (
