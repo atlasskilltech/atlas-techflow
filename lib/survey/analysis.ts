@@ -274,3 +274,14 @@ export function questionLabel(def: SurveyDef, id: string): string {
   const q = def.questions.find((x) => x.id === id);
   return q ? questionText(q) : id;
 }
+
+/** Hours saved a week by one response, across the portals they answered for. */
+export function responseHours(def: SurveyDef, r: SurveyResponse): number {
+  const hoursQ = def.questions.filter((q) => q.perPortal && q.type === "hours");
+  let t = 0;
+  for (const p of r.portals) for (const q of hoursQ) {
+    const v = r.perPortal[p]?.[q.id];
+    if (typeof v === "number") t += v;
+  }
+  return t;
+}
