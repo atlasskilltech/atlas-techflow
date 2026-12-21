@@ -12,6 +12,11 @@
  * - Each card it prepares is auto-run (kinds in autoRunKinds) or waits for the owner (notifyOwnerWaiting).
  *   Every outcome is recorded (agent_proposals_techtrack + activity, source "mission"); a failure is
  *   recorded and never thrown out of the sweep.
+ * - The hourly watcher only reads and alerts; where the fix is clear (an open entry with nobody
+ *   assigned whose platform has a Platform owner) it PROPOSES it (./watcher-fixes.ts) — always
+ *   waiting for a person, whatever the autonomy setting; never the same fix twice while one waits,
+ *   never again for 14 days after a person rejected it. Turning the watcher off stops it.
+ * - The daily analysis is told what people rejected lately, with their notes, before it proposes.
  * - The report goes to the owner + backup in-app and by e-mail. With no owner the in-app bell goes to the
  *   Super Admins and the e-mail to the Tech mailbox ONLY — never to the Super Admins (owner rule, Dec 2026).
  */
@@ -19,7 +24,8 @@ import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
 import { findById, listAll } from "@/lib/db/users";
-import { defaultTypeId } from "@/lib/db/team-types";
+import { allConfigs, defaultTypeId } from "@/lib/db/team-types";
+import { loadWorkspace } from "@/lib/db/workspace";
 import { isActiveUser } from "@/lib/auth/active";
 import { isSuperAdmin } from "@/lib/auth/roles";
 import type { User } from "@/lib/auth/types";
@@ -39,7 +45,9 @@ import { getAgentOwner, notifyOwnerWaiting } from "./owner-store";
 import { agentEmailRecipients, waitingRecipients } from "./owner";
 import { getAutonomy } from "./autonomy-store";
 import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy";
-import { insertProposal } from "./proposals";
+import { insertProposal, proposalBlock, proposeChange, recentRejections } from "./proposals";
+import { assignOwnerFixes } from "./watcher-fixes";
+import { dedupeKeyFor } from "./proposal-wire";
 import { nextRunAt, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
 import type { AgentCard } from "./types";
 import { aiKey } from "./openai";
@@ -181,20 +189,29 @@ function missionRequest(): Request {
 export interface CardOutcome {
   title: string;
   kind: string;
-  outcome: "saved" | "waiting" | "failed";
+  outcome: "saved" | "waiting" | "failed" | "skipped";
   note?: string;
 }
 
 /**
  * Auto-run or send to the owner each card a mission prepared. One failure never stops the rest. Exported for tests.
+ * A fix that is already waiting, or that a person rejected in the last 14 days (same dedupe key), is skipped.
  */
 export async function applyMissionCards(
   cards: AgentCard[],
   opts: { runner: User; mission: { id: string; name: string }; autonomy: AutonomySetting; recipients: string[]; workspace: string },
-  deps: { execute?: typeof executeAction; insert?: typeof insertProposal; notifyOwner?: typeof notifyOwnerWaiting } = {},
+  deps: {
+    execute?: typeof executeAction;
+    insert?: typeof insertProposal;
+    propose?: typeof proposeChange;
+    block?: typeof proposalBlock;
+    notifyOwner?: typeof notifyOwnerWaiting;
+  } = {},
 ): Promise<CardOutcome[]> {
   const execute = deps.execute ?? executeAction;
   const insert = deps.insert ?? insertProposal;
+  const propose = deps.propose ?? proposeChange;
+  const block = deps.block ?? proposalBlock;
   const notifyOwner = deps.notifyOwner ?? notifyOwnerWaiting;
   const out: CardOutcome[] = [];
   for (const card of cards.slice(0, Math.max(0, opts.autonomy.maxProposalsPerRun))) {
@@ -210,7 +227,13 @@ export async function applyMissionCards(
       }
       const action = checked.action;
       const kind = kindOf(action);
+      const dedupeKey = dedupeKeyFor(action, card.title);
       if (routeFor(kind, opts.autonomy) === "auto") {
+        const b = await block(dedupeKey);
+        if (b) {
+          out.push({ title: card.title, kind: card.kind, outcome: "skipped", note: b.reason === "rejected" ? `rejected by a person lately${b.note ? `: ${b.note}` : ""}` : "already waiting" });
+          continue;
+        }
         const r = await runAs(opts.runner.id, () => execute(missionRequest(), opts.runner, action)).catch((err: unknown) => ({
           ok: false as const,
           error: err instanceof Error ? err.message : "Could not save.",
@@ -236,7 +259,13 @@ export async function applyMissionCards(
         });
         out.push({ title: card.title, kind: card.kind, outcome: r.ok ? "saved" : "failed", ...(r.ok ? {} : { note: r.error }) });
       } else {
-        const id = await insert({ status: "pending", card: { ...card, origin: "agent" }, action, mission: opts.mission, runAsUserId: opts.runner.id });
+        const r = await propose({ card: { ...card, origin: "agent" }, action, mission: opts.mission, runAsUserId: opts.runner.id, dedupeKey, meta: { origin: "mission" } });
+        if ("skipped" in r) {
+          const b = r.skipped;
+          out.push({ title: card.title, kind: card.kind, outcome: "skipped", note: b.reason === "rejected" ? `rejected by a person lately${b.note ? `: ${b.note}` : ""}` : "already waiting" });
+          continue;
+        }
+        const id = r.id;
         record({ kind: "proposal", state: "waiting", title: `Waiting for the owner: ${card.title}`, role: opts.runner.role, userId: opts.runner.id, source: "mission", mission: opts.mission.name });
         notifyOwner({ id, title: `${opts.mission.name}: ${card.title}`, workspace: card.workspace || opts.workspace, logKey: "agent" }, opts.recipients);
         out.push({ title: card.title, kind: card.kind, outcome: "waiting" });
@@ -247,6 +276,61 @@ export async function applyMissionCards(
     }
   }
   return out;
+}
+
+/**
+ * The hourly watcher's fixes: read-only detection → one PROPOSAL per entry (never a direct write).
+ * One "waiting" bell / e-mail per run for everything it proposed. Never throws. Exported for tests.
+ */
+export async function proposeWatcherFixes(
+  opts: { runner: User; mission: { id: string; name: string }; recipients: string[]; workspace: string; max: number },
+  deps: {
+    configs?: () => Promise<Awaited<ReturnType<typeof allConfigs>>>;
+    load?: typeof loadWorkspace;
+    propose?: typeof proposeChange;
+    notifyOwner?: typeof notifyOwnerWaiting;
+  } = {},
+): Promise<{ proposed: { id: string; title: string }[]; skipped: { title: string; note: string }[] }> {
+  const propose = deps.propose ?? proposeChange;
+  const notifyOwner = deps.notifyOwner ?? notifyOwnerWaiting;
+  const proposed: { id: string; title: string }[] = [];
+  const skipped: { title: string; note: string }[] = [];
+  try {
+    for (const cfg of await (deps.configs ?? allConfigs)()) {
+      if (proposed.length >= opts.max) break;
+      const state = await (deps.load ?? loadWorkspace)(cfg.id).catch(() => null);
+      if (!state) continue;
+      for (const fix of assignOwnerFixes(cfg, { records: state.records, roster: state.roster }, opts.max - proposed.length)) {
+        try {
+          const r = await propose({ card: fix.card, action: fix.action, mission: opts.mission, runAsUserId: opts.runner.id, dedupeKey: fix.dedupeKey, meta: fix.meta, source: "watcher" });
+          if ("id" in r) proposed.push({ id: r.id, title: fix.card.title });
+          else if (r.skipped.reason === "rejected") skipped.push({ title: fix.card.title, note: `rejected by a person lately${r.skipped.note ? `: ${r.skipped.note}` : ""}` });
+        } catch (err) {
+          console.error("[agent:missions] watcher fix", err);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[agent:missions] watcher fixes", err instanceof Error ? err.message : err);
+  }
+  if (proposed.length) {
+    record({ kind: "proposal", state: "waiting", title: `Waiting for the owner: ${proposed.length} assignment(s) proposed by the watcher`, count: proposed.length, role: opts.runner.role, userId: opts.runner.id, source: "mission", mission: opts.mission.name });
+    notifyOwner(
+      { id: `watcher-fixes:${proposed[0].id}`, title: `${opts.mission.name}: ${proposed.length} fix(es) waiting — ${proposed.map((p) => p.title).join("; ")}`.slice(0, 900), workspace: opts.workspace, logKey: "agent" },
+      opts.recipients,
+    );
+  }
+  return { proposed, skipped };
+}
+
+/** What people rejected lately, as prompt context for a mission that proposes (empty when none). */
+async function rejectionContext(): Promise<string> {
+  const list = await recentRejections({ days: 14, limit: 15 }).catch(() => []);
+  if (!list.length) return "";
+  return [
+    "RECENTLY REJECTED BY PEOPLE (last 14 days) — do not propose these again, and learn from the reasons:",
+    ...list.map((r) => `- ${r.title}${r.note ? ` — "${r.note}"` : " (no reason given)"}`),
+  ].join("\n");
 }
 
 /** What missions did by themselves in the last 24 h (for the daily summary). */
@@ -354,21 +438,30 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
 
   if (m.kind === "watcher") {
     const d = watcherDecision(brain.observations, m.lastAlertKey);
+    // the clear fixes become proposals (waiting for a person), announced on their own
+    const autonomy = await getAutonomy();
+    const fixes = await proposeWatcherFixes({ runner, mission: { id: m.id, name: m.name }, recipients, workspace, max: autonomy.maxProposalsPerRun });
+    const fixLines = [
+      ...(fixes.proposed.length ? ["", "Proposed (waiting for your approval):", ...fixes.proposed.map((p) => `• ${p.title}`)] : []),
+      ...(fixes.skipped.length ? ["", "Not proposed again:", ...fixes.skipped.map((p) => `• ${p.title} — ${p.note}`)] : []),
+    ].join("\n");
+    const fixSig = fixes.proposed.length ? `|proposed:${fixes.proposed.length}` : "";
     // nothing to report: no e-mail, and the last alert's stamp is kept, so the same set
     // coming back within 24 h is not sent again
-    if (!d.alerts.length) return { ok: true, summary: "Nothing needs attention.", signature: "" };
+    if (!d.alerts.length) return { ok: true, summary: `Nothing needs attention.${fixLines ? `\n${fixLines}` : ""}`, signature: fixSig };
     const summary = `Needs attention:\n${d.alerts.map((a) => `• ${a}`).join("\n")}`;
-    if (d.alert) await deliver(audience, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, summary, `mission:${m.id}:${d.key}`, { mission: m, day });
+    if (d.alert) await deliver(audience, workspace, `${m.name}: ${d.alerts.length} thing(s) need attention`, `${summary}${fixLines ? `\n${fixLines}` : ""}`, `mission:${m.id}:${d.key}`, { mission: m, day });
     return {
       ok: true,
-      summary: d.alert ? summary : `${summary}\n(Same as last sent within 24 h — not sent again.)`,
+      summary: `${d.alert ? summary : `${summary}\n(Same as last sent within 24 h — not sent again.)`}${fixLines ? `\n${fixLines}` : ""}`,
       ...(d.stamp ? { alertKey: d.stamp } : {}),
-      signature: d.key ?? "",
+      signature: `${d.key ?? ""}${fixSig}`,
     };
   }
 
   const autonomy = await getAutonomy();
   const prompt = m.prompt || m.name;
+  const learned = await rejectionContext();
   let reply = "";
   let cards: AgentCard[] = [];
   let ok = true;
@@ -382,7 +475,7 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
         portalTickets: (a) => runAs(reader.id, () => portalTickets(a)),
         mission: { name: m.name, maxProposals: autonomy.maxProposalsPerRun, readAll: true },
         evidence: [JSON.stringify(brain)],
-        extraContext: `BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`,
+        extraContext: [`BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`, learned].filter(Boolean).join("\n\n"),
       }),
     );
     reply = out.reply;
@@ -401,6 +494,8 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
   if (saved.length) lines.push("", "Done by itself:", ...saved.map((o) => `• ${o.title}`));
   if (waiting.length) lines.push("", "Waiting for your approval (IntelligenceOS page in TechTrack):", ...waiting.map((o) => `• ${o.title}`));
   if (failed.length) lines.push("", "Could not do:", ...failed.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
+  const skipped = outcomes.filter((o) => o.outcome === "skipped");
+  if (skipped.length) lines.push("", "Not proposed again:", ...skipped.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
   if (m.kind === "analysis") {
     const work = await lastDayMissionWork();
     if (work.length) lines.push("", "What missions did by themselves in the last 24 h:", ...work.map((w) => `• ${w}`));

@@ -5,6 +5,8 @@
  * is stored. Scopes:
  *   read — tara_brain, tara_memory, tara_activity, search / count work items
  *   ask  — ask_tara (TARA answers and raises tickets AS the named person)
+ *   approve — IntelligenceOS Approvals: list, approve and reject the changes TARA prepared by
+ *          herself, AS the named person (only TARA's owner, backup or a Super Admin may decide)
  * Keys never carry delete, password or bulk-export rights. Admins manage them on
  * the IntelligenceOS page (/[workspace]/intelligence-os).
  */
@@ -12,12 +14,13 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool } from "@/lib/db/mysql";
 
-export const SCOPES = ["read", "ask"] as const;
+export const SCOPES = ["read", "ask", "approve"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 export const SCOPE_INFO: Record<Scope, string> = {
   read: "Read: TARA's brain, memory and activity, and search / count work items",
   ask: "Ask TARA: she answers and raises tickets as the named person",
+  approve: "Approvals: list, approve and reject the changes TARA prepared by herself, as the named person (her owner's rules apply)",
 };
 
 export interface IntosKey {
