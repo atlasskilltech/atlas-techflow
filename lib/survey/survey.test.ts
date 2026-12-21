@@ -21,7 +21,7 @@ import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildOwnersWorkbook, buildResponsesWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
+import { buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -455,5 +455,26 @@ describe("report export before any answers", () => {
       ["ATLAS CRM", "Asha Rao"],
       ["Procurement", "No owner yet"],
     ]);
+  });
+});
+
+describe("build tab export", () => {
+  it("has the settings, then the questions, portals and owners", async () => {
+    const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+    const d = { ...def, portals: ["ATLAS CRM", "Procurement"], owners: { "ATLAS CRM": [asha] }, anonymous: true, hourlyCost: 500 };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildSetupWorkbook(d, { unsaved: true }, new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const names: string[] = [];
+    back.eachSheet((ws) => names.push(ws.name));
+    expect(names).toEqual(["Settings", "Survey setup"]);
+    const ws = back.getWorksheet("Settings")!;
+    expect(String(ws.getCell("A2").value)).toContain("includes changes not saved yet");
+    const kv: Record<string, unknown> = {};
+    ws.eachRow((r, n) => n > 4 && (kv[String(r.getCell(1).value)] = r.getCell(2).value));
+    expect(kv["Cost of one man-hour (₹)"]).toBe(500);
+    expect(String(kv["Anonymous"])).toMatch(/^Yes/);
+    expect(kv["Portal owners"]).toBe(1);
+    expect(kv["Portals with no owner"]).toBe("Procurement");
+    expect(kv["Questions asked for every portal"]).toBe(10);
   });
 });

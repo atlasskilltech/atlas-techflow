@@ -113,6 +113,18 @@ export default function SurveyPage() {
     }
   };
 
+  const exportSetup = async () => {
+    setExporting(true);
+    try {
+      const { downloadSetupExcel } = await import("@/lib/export/survey");
+      await downloadSetupExcel(draft, { unsaved: dirty });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the survey.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportReport = async () => {
     setExporting(true);
     try {
@@ -194,7 +206,15 @@ export default function SurveyPage() {
           </Button>
         )}
         {active === "build" && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void exportSetup()}
+              disabled={exporting}
+              title={dirty ? "The survey as on screen, changes not saved yet included" : "Settings, questions, portals and owners, as an Excel file"}
+            >
+              <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export"}
+            </Button>
             <Button variant="outline" onClick={() => setDraft(saved)} disabled={!dirty || saving}>
               <Undo2 className="h-4 w-4" /> Discard
             </Button>
