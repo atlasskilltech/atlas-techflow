@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.1.1";
+  var VERSION = "1.2.0";
 
   // ------------------------------------------------------------------ helpers
   function h(tag, attrs) {
@@ -149,6 +149,29 @@
     var S = { boot: null, chatId: null, title: "", messages: [], files: [], report: false, talk: false, listening: false, speaking: false, readOnly: false, history: { scope: "mine", kind: "all", q: "", user: "" } };
     var R = {}; // DOM refs
     var N = function () { return (S.boot && S.boot.agent.name) || "Agent"; };
+    // What the person opened or hid (rail, each section, suggestions, What I noticed), kept per page.
+    var LKEY = "atlas-agent-ui:layout:" + opts.base;
+    var L = (function () { try { return JSON.parse(global.localStorage.getItem(LKEY)) || {}; } catch (e) { return {}; } })();
+    L.secs = L.secs || {};
+    function saveLayout() { try { global.localStorage.setItem(LKEY, JSON.stringify(L)); } catch (e) { /* private mode */ } }
+    function narrow() { return opts.embed || (global.matchMedia && global.matchMedia("(max-width: 900px)").matches); }
+    function toggleRail() {
+      if (narrow()) { root.classList.toggle("aui-rail-open"); return; }
+      L.railHidden = !L.railHidden; saveLayout(); paintLayout();
+    }
+    function paintLayout() {
+      root.classList.toggle("aui-rail-hidden", !!L.railHidden && !narrow());
+      if (R.railBtn) { var shown = narrow() ? root.classList.contains("aui-rail-open") : !L.railHidden; R.railBtn.setAttribute("aria-expanded", String(shown)); R.railBtn.title = shown ? "Hide side panel" : "Show side panel"; R.railBtn.setAttribute("aria-label", R.railBtn.title); }
+      if (R.suggest) { R.suggest.hidden = !!L.suggestHidden; R.suggestBtn.textContent = L.suggestHidden ? "Show suggestions ▸" : "Hide suggestions ▾"; R.suggestBtn.setAttribute("aria-expanded", String(!L.suggestHidden)); }
+      if (R.noticed) R.noticed.classList.toggle("aui-collapsed", !!L.noticedHidden);
+    }
+    // The page fills the window below wherever the portal puts it, so the composer is always on screen.
+    function fit() {
+      if (opts.embed || opts.fit === false || !root.isConnected) return;
+      var top = root.getBoundingClientRect().top + (global.scrollY || 0);
+      root.style.minHeight = "420px";
+      root.style.height = Math.max(420, global.innerHeight - top - (opts.fitBottom == null ? 12 : opts.fitBottom)) + "px";
+    }
 
     clear(root);
     root.classList.add("aui");
@@ -256,7 +279,7 @@
       R.usage = h("span", { class: "aui-usage" });
       var links = b.links || {};
       return h("header", { class: "aui-head" },
-        h("button", { class: "aui-icon aui-rail-toggle", type: "button", "aria-label": "Show side panel", text: "☰", onclick: function () { root.classList.toggle("aui-rail-open"); } }),
+        (R.railBtn = h("button", { class: "aui-icon aui-rail-toggle", type: "button", "aria-label": "Hide side panel", "aria-expanded": "true", text: "☰", onclick: toggleRail })),
         h("img", { class: "aui-avatar", src: a.avatar || "", alt: "" }),
         h("div", { class: "aui-who" },
           h("div", { class: "aui-name-row" }, h("span", { class: "aui-name", text: a.name }), a.meaning ? h("span", { class: "aui-meaning", text: a.meaning }) : null),
@@ -329,12 +352,17 @@
     function section(id, title, opts2) {
       var count = h("span", { class: "aui-count" });
       var body = h("div", { class: "aui-sec-body" });
+      var fold = h("button", { class: "aui-fold", type: "button" });
+      function paint() { var shut = !!L.secs[id]; sec.classList.toggle("aui-collapsed", shut); body.hidden = shut; fold.textContent = shut ? "▸" : "▾"; fold.setAttribute("aria-expanded", String(!shut)); fold.setAttribute("aria-label", (shut ? "Show " : "Hide ") + title); fold.title = shut ? "Show" : "Hide"; }
+      fold.onclick = function () { L.secs[id] = !L.secs[id]; saveLayout(); paint(); };
       var sec = h("section", { class: "aui-sec", "data-sec": id },
         h("div", { class: "aui-sec-head" },
+          fold,
           h("button", { class: "aui-sec-title", type: "button", text: title, onclick: opts2.open }), count,
           opts2.extra || null,
           h("button", { class: "aui-link", type: "button", text: "Open", onclick: opts2.open })),
         body);
+      paint();
       return { el: sec, count: count, body: body };
     }
     function buildRail() {
@@ -650,8 +678,10 @@
       R.welcome = h("div", { class: "aui-welcome" },
         h("h2", { class: "aui-greet", text: greeting(b.user.firstName) + " I'm " + b.agent.name + "." }),
         h("p", { class: "aui-muted", text: "Ask in your own words — or tell me what to do. " + (b.modes.act === "do" ? "Just do it is on: safe changes go ahead; anything risky still asks you." : "I ask you before I change anything.") }),
+        ((b.cards || []).length || (b.starters || []).length) ? (R.suggestBtn = h("button", { class: "aui-link aui-suggest-toggle", type: "button", onclick: function () { L.suggestHidden = !L.suggestHidden; saveLayout(); paintLayout(); } })) : null,
+        (R.suggest = h("div", { class: "aui-suggest" },
         (b.cards || []).length ? h("div", { class: "aui-cards" }, b.cards.map(function (c) { return h("button", { class: "aui-card", type: "button", onclick: function () { if (c.prompt) send(c.prompt); else { if (c.fill) R.input.value = String(c.fill); R.input.focus(); } } }, h("span", { class: "aui-card-icon", text: c.icon || "✦" }), h("strong", { text: c.title }), h("span", { class: "aui-muted aui-small", text: c.text || "" })); })) : null,
-        (b.starters || []).length ? h("div", { class: "aui-chips" }, b.starters.map(function (s) { return h("button", { class: "aui-chip", type: "button", text: s, onclick: function () { send(s); } }); })) : null,
+        (b.starters || []).length ? h("div", { class: "aui-chips" }, b.starters.map(function (s) { return h("button", { class: "aui-chip", type: "button", text: s, onclick: function () { send(s); } }); })) : null)),
         R.noticed);
       R.main = h("main", { class: "aui-main" }, R.welcome, R.log);
       R.main.addEventListener("dragover", function (e) { e.preventDefault(); R.main.classList.add("aui-drop"); });
@@ -666,7 +696,9 @@
       clear(T).appendChild(h("p", { class: "aui-muted aui-small", text: refresh ? "Re-reading…" : "Looking…" }));
       return api.get("/noticed" + (refresh ? "?refresh=1" : "")).then(function (r) {
         clear(T);
-        T.appendChild(h("div", { class: "aui-row aui-noticed-head" }, h("h3", { text: "What I noticed" }), h("span", { class: "aui-muted aui-small aui-grow", text: r.asOf ? "as of " + when(r.asOf) : "" }),
+        T.appendChild(h("div", { class: "aui-row aui-noticed-head" },
+          target ? null : h("button", { class: "aui-fold", type: "button", "aria-label": L.noticedHidden ? "Show What I noticed" : "Hide What I noticed", "aria-expanded": String(!L.noticedHidden), text: L.noticedHidden ? "▸" : "▾", onclick: function (e) { L.noticedHidden = !L.noticedHidden; saveLayout(); paintLayout(); e.target.textContent = L.noticedHidden ? "▸" : "▾"; e.target.setAttribute("aria-expanded", String(!L.noticedHidden)); e.target.setAttribute("aria-label", (L.noticedHidden ? "Show" : "Hide") + " What I noticed"); } }),
+          h("h3", { text: "What I noticed" }), h("span", { class: "aui-muted aui-small aui-grow", text: r.asOf ? "as of " + when(r.asOf) : "" }),
           h("button", { class: "aui-link", type: "button", text: "↻ Re-read", onclick: function () { loadNoticed(true, T); } })));
         if (!(r.items || []).length) return T.appendChild(h("p", { class: "aui-muted aui-small", text: "Nothing needs attention right now." }));
         var ul = h("ul", { class: "aui-list" });
@@ -936,6 +968,10 @@
       if (b.notice && b.notice.text) root.appendChild(h("div", { class: "aui-notice aui-notice-" + (b.notice.tone === "warn" || b.notice.tone === "error" ? b.notice.tone : "info"), role: "status", text: String(b.notice.text) }));
       root.appendChild(h("div", { class: "aui-body" }, buildRail(), h("div", { class: "aui-center" }, buildMain(), buildComposer())));
       paintStatus(b.status); paintUsage(b.usage);
+      paintLayout(); fit();
+      var onResize = function () { fit(); paintLayout(); };
+      global.addEventListener("resize", onResize);
+      if (global.requestAnimationFrame) global.requestAnimationFrame(fit);
       loadHistory(); refreshWaiting(); refreshInbox(); refreshMissions(); refreshAutomations(); refreshActivity(); loadNoticed(false);
       document.addEventListener("keydown", onKey);
       var poll = setInterval(function () { if (!document.hidden) { refreshUsage(); refreshWaiting(); refreshInbox(); } }, 60000);
@@ -952,7 +988,8 @@
         send: send, newChat: newChat, openChat: openChat, openWaiting: openWaiting,
         listen: listen, openNoticed: openNoticed,
         openInbox: openInbox, openMissions: openMissions, openMemory: openMemory, openHistory: openHistory, openActivity: openActivity, openAutomations: openAutomations,
-        destroy: function () { clearInterval(poll); document.removeEventListener("keydown", onKey); stopSpeaking(); clear(root); },
+        fit: fit,
+        destroy: function () { clearInterval(poll); document.removeEventListener("keydown", onKey); global.removeEventListener("resize", onResize); stopSpeaking(); clear(root); },
       };
     }).catch(function (e) {
       clear(root).appendChild(h("div", { class: "aui-fatal" }, h("strong", { text: "The agent page could not load." }), h("p", { text: e.message })));
