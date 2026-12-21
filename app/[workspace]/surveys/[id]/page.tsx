@@ -42,6 +42,7 @@ export default function SurveyPage() {
   const [draft, setDraft] = useState<SurveyDef | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [analysing, setAnalysing] = useState(false);
 
@@ -113,11 +114,14 @@ export default function SurveyPage() {
   };
 
   const exportReport = async () => {
+    setExporting(true);
     try {
       const { downloadSurveyExcel } = await import("@/lib/export/survey");
       await downloadSurveyExcel(saved, data.responses, data.analysis);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not export the report.");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -184,6 +188,11 @@ export default function SurveyPage() {
             </button>
           ))}
         </div>
+        {active === "report" && (
+          <Button variant="outline" onClick={() => void exportReport()} disabled={exporting} title="The report, every response and the survey's setup, as an Excel file">
+            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export report"}
+          </Button>
+        )}
         {active === "build" && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setDraft(saved)} disabled={!dirty || saving}>
@@ -204,7 +213,6 @@ export default function SurveyPage() {
           analysedAt={data.analysedAt}
           analysing={analysing}
           onAnalyse={() => void analyse()}
-          onExport={() => void exportReport()}
           sec={sec}
         />
       )}
