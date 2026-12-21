@@ -40,6 +40,9 @@ const MAX_ROWS = 40;
 
 export type Proposal = AgentCard;
 
+/** The tools that change data (refused in Chat mode). */
+export const CHANGE_TOOLS = ["create_ticket", "propose_update_entry", "propose_delete_entry"] as const;
+
 export interface AgentReply {
   reply: string;
   proposals: Proposal[];
@@ -52,6 +55,8 @@ export interface AgentReply {
   /** Number check (Agent Autonomy Standard v1, Phase 4): figures checked, and those not found in the tool results. */
   numbersChecked?: number;
   unsupported?: string[];
+  /** Chat mode only: the person asked for a change, which needs Agent mode. */
+  switchToAgent?: boolean;
 }
 
 interface Ctx {
@@ -75,6 +80,10 @@ interface Ctx {
   links: AgentLink[];
   /** Set when a mission runs TARA by herself (Agent Autonomy Standard v1): her cards are agent-originated. */
   mission?: MissionContext;
+  /** Chat mode (the agent page's Chat | Agent): answers only — a change tool is refused and asks for Agent mode. */
+  chatOnly?: boolean;
+  /** Set when a change was asked for in Chat mode. */
+  switchToAgent?: boolean;
 }
 
 /** A mission running TARA: its name, the cap on proposals, and whether it reads the whole database. */
@@ -906,12 +915,14 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
     `Raising a ticket / work item (always in the team type they are on now: ${ctx.workspaces.find((w) => w.id === ctx.current)?.name ?? ctx.current ?? "their team"}, its ticket / work-item log — never another team type):`,
     "- Work like AILA raising a support ticket: from what they describe, YOU decide the details and raise it. Don't interview them. If all they said is \"raise a ticket\", ask once, in one line, what the issue or request is.",
     "- You decide: the title (Work item: short and specific, the system first, e.g. \"CRM: lead export fails for B.Des leads\"), Remarks (Issue / Expected / Details, in their words and from any screenshot), Work type (a bug → Bug fix, something new → Feature, a change → Enhancement, a question or access → Support), and the Platform when they name the system (CRM, WATI, Canva …). Requested by is the person themself (the app finds them and their department in HRMS) unless they say it is for someone else — then pass that person.",
-    "- Call create_ticket as soon as you have the issue. Never ask for the title, the work type, the requester (unless it is for someone else and they didn't say who) or a confirmation.",
+    "- Call create_ticket as soon as you have the issue. Never ask for the title, the work type, the requester (unless it is for someone else and they didn't say who) or a confirmation in words (the card has the Confirm button).",
     "- create_ticket answers askAgain only for what it really can't work out (usually the Platform). Ask just that one, in one line, with ask_question buttons (for Platform: the platforms from get_form, best guess first).",
     "- After an answer to that question, call match_answer with exactly what they typed (field platform / department / requested_by; for requested_by also the department). match → call create_ticket again with it straight away. askWhich / closest → ask_question with those and ask \"Which one?\" in one line.",
     "- Spelling mistakes, short forms and first names are fine (\"humn resorce\", \"HR\", \"karan\").",
     "- The app sets the date, status To do and Assigned to = the person themself. They can edit it all later.",
-    "- The ticket is SAVED straight away — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them).",
+    ...(ctx.save
+      ? ["- The ticket is SAVED straight away (this person chose Just do it) — no Confirm. Then reply in one line, e.g. \"✅ Ticket has been created successfully — you can now edit it as per your requirement.\" Don't list the details (the card shows them)."]
+      : ["- The ticket is shown as a card and is NOT saved until the person presses Confirm. Then reply in one line, e.g. \"🎫 Here is the ticket — check it and press Confirm to raise it.\" Don't list the details (the card shows them)."]),
     "- If create_ticket answers askAgain, ask only that one field (with ask_question).",
     ...(Object.keys(known).length
       ? [
@@ -924,6 +935,9 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
     "- \"My open / pending work items / tickets\": call search_entries with mine:true and open:true (open = every status that is not done: To do, In progress, In review, On hold …), AND portal_tickets with open:true. Never say there are none unless BOTH came back empty. Never filter by status \"open\" — no work item has that status.",
     "- When you list entries, give each one's title and status in one short line (newest first, at most 10, then \"and N more\"). The app shows a clickable link to every entry found under your reply, so don't paste URLs or ids; you can say \"tap one to open it\".",
     "- Answer only from the tools. Never invent entries, numbers, names or choices. Every number you give must come from a tool result.",
+    ...(ctx.chatOnly
+      ? ["- CHAT MODE: the person chose Chat — you only answer and never change anything. If they ask you to raise, change or delete something, call the tool anyway (the app answers that it needs Agent mode) and say in one line that this needs Agent mode."]
+      : []),
     ...(canReadDatabase(ctx)
       ? ["- For figures no other tool gives (scorecards, reviews, uptime, portal ticket counts, sync state …), read the tables with techtrack_database (start with op tables / schema)."]
       : []),
@@ -932,7 +946,9 @@ function systemPrompt(ctx: Ctx, voice: boolean, known: Record<string, string> = 
           "",
           `MISSION MODE — you are running the mission "${ctx.mission.name}" by yourself; nobody is chatting with you.`,
           "- Act only on what the mission asks. Never act on people or team types outside your scope.",
-          `- You MAY prepare changes with create_ticket / propose_update_entry / propose_delete_entry (at most ${ctx.mission.maxProposals} in this run). Prepare one only when the data clearly calls for it. Don't ask questions: there is nobody to answer — skip anything you can't work out.`,
+          ctx.mission.maxProposals > 0
+            ? `- You MAY prepare changes with create_ticket / propose_update_entry / propose_delete_entry (at most ${ctx.mission.maxProposals} in this run). Prepare one only when the data clearly calls for it. Don't ask questions: there is nobody to answer — skip anything you can't work out.`
+            : "- This mission may NOT prepare changes: only read and report. Don't ask questions: there is nobody to answer.",
           "- Your final reply is the report: plain text, short lines, no questions back.",
         ]
       : []),
@@ -966,6 +982,8 @@ export async function runAgent(input: {
   known?: Record<string, string>;
   /** Set when a mission runs TARA (agent-originated cards, a proposal cap, optional read-all scope). */
   mission?: MissionContext;
+  /** Chat mode: answers only; a change tool is refused (the reply offers Agent mode). */
+  chatOnly?: boolean;
   /** Extra system context (a mission's brain snapshot). */
   extraContext?: string;
   /** Data the turn may quote besides its tool results (a mission's brain), for the number check. */
@@ -980,7 +998,8 @@ export async function runAgent(input: {
     mission: input.mission,
     proposals: [],
     pending: (input.pendingCards ?? []).map(cardKey),
-    save: input.save,
+    save: input.chatOnly ? undefined : input.save,
+    chatOnly: !!input.chatOnly && !input.mission,
     facts: {},
     links: [],
     said: input.history
@@ -998,6 +1017,15 @@ export async function runAgent(input: {
     return out;
   };
   for (const [name, fnOverride] of Object.entries(input.toolOverrides ?? {})) tools[name] = (_c, a) => fnOverride(a);
+  if (ctx.chatOnly) {
+    // Chat never changes data: the change tools answer that Agent mode is needed (the page offers the switch)
+    for (const name of CHANGE_TOOLS) {
+      tools[name] = async (c) => {
+        c.switchToAgent = true;
+        return { error: "Chat mode: nothing can be changed here. Tell the person in one line that this needs Agent mode (they can switch with one tap)." };
+      };
+    }
+  }
   const defs = Object.entries(TOOLS)
     .filter(([name]) => name !== "techtrack_database" || canReadDatabase(ctx) || input.toolOverrides?.techtrack_database)
     .map(([, t]) => t.def);
@@ -1051,6 +1079,7 @@ export async function runAgent(input: {
         ...(ctx.links.length ? { links: ctx.links } : {}),
         numbersChecked: final.numbersChecked,
         unsupported: final.unsupported,
+        ...(ctx.switchToAgent ? { switchToAgent: true } : {}),
       };
     }
     for (const call of msg.tool_calls) {

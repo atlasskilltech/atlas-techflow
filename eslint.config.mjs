@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // the shared agent page kit, copied unchanged from IntelligenceOS (never edited here)
+    "public/agent-ui/**",
   ]),
 ]);
 

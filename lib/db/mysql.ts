@@ -99,6 +99,10 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "agent_proposals_techtrack", column: "dedupe_key", ddl: "VARCHAR(200) NULL AFTER note" },
   { table: "agent_proposals_techtrack", column: "decision_note", ddl: "VARCHAR(500) NULL AFTER dedupe_key" },
   { table: "agent_proposals_techtrack", column: "meta", ddl: "MEDIUMTEXT NULL AFTER decision_note" },
+  // the shared agent page: Chat / Agent chats, pinned chats, missions that may (not) prepare changes
+  { table: "agent_chats_techtrack", column: "kind", ddl: "VARCHAR(8) NOT NULL DEFAULT 'agent' AFTER title" },
+  { table: "agent_chats_techtrack", column: "pinned", ddl: "TINYINT(1) NOT NULL DEFAULT 0 AFTER kind" },
+  { table: "agent_missions_techtrack", column: "may_prepare", ddl: "TINYINT(1) NOT NULL DEFAULT 1 AFTER enabled" },
 ];
 
 /**

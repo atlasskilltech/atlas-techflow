@@ -50,3 +50,23 @@ describe("TARA missions: the watcher alerts only on a new set of problems", () =
     });
   });
 });
+
+describe("agent page schedules", () => {
+  it("reads the page's schedules TARA can run, and refuses the rest", async () => {
+    const { parseSchedule, scheduleCode } = await import("./missions-core");
+    expect(parseSchedule("hourly")).toEqual({ schedule: "hourly", atMinute: 5 });
+    expect(parseSchedule("daily 07:00")).toEqual({ schedule: "daily", atMinute: 420 });
+    expect(parseSchedule("weekdays 09:30")).toEqual({ schedule: "weekdays", atMinute: 570 });
+    expect(parseSchedule("weekly mon 09:00")).toBeNull();
+    expect(parseSchedule("daily 25:00")).toBeNull();
+    expect(scheduleCode("weekdays", 540)).toBe("weekdays 09:00");
+  });
+
+  it("weekdays = Monday to Friday in India time", async () => {
+    const { nextRunAt, scheduleLabel } = await import("./missions-core");
+    // Fri 18 Dec 2026, 10:00 IST → the next 09:00 IST weekday is Mon 21 Dec
+    expect(nextRunAt("weekdays", 540, new Date("2026-12-18T04:30:00Z")).toISOString()).toBe("2026-12-21T03:30:00.000Z");
+    expect(nextRunAt("weekdays", 540, new Date("2026-12-21T03:00:00Z")).toISOString()).toBe("2026-12-21T03:30:00.000Z");
+    expect(scheduleLabel("weekdays", 540)).toBe("Weekdays (Mon–Fri) at 09:00 IST");
+  });
+});
