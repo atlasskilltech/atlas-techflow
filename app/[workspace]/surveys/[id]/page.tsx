@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 import { surveyApi, type SurveyBundle } from "@/components/survey/api";
 import { SurveyBuilder } from "@/components/survey/builder";
 import { SurveyReport } from "@/components/survey/report";
+import { useHrDirectory } from "@/components/survey/hr";
+import { NO_RECIPIENTS, RecipientPicker, recipientCount, type Recipients } from "@/components/survey/recipients";
 import { ownerList, surveyProblem, type SurveyDef, type SurveyStatus } from "@/lib/survey/def";
 import { responseHours } from "@/lib/survey/analysis";
 
@@ -268,21 +270,10 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
       setMailing(null);
     }
   };
-  const [depts, setDepts] = useState<string[] | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
+  const dir = useHrDirectory();
+  const [to, setTo] = useState<Recipients>(NO_RECIPIENTS);
   const [emails, setEmails] = useState("");
   const [sending, setSending] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    fetch("/api/hr/directory")
-      .then((r) => r.json())
-      .then((d: { departments?: string[] }) => live && setDepts(d.departments ?? []))
-      .catch(() => live && setDepts([]));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const copy = async () => {
     try {
@@ -301,10 +292,12 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
   const send = async () => {
     setSending(true);
     try {
-      const r = await surveyApi.invite(s.id, picked, typed);
-      if (r.failed) toast.error(`Sent ${r.sent}; ${r.failed} could not be sent (${r.failedEmails.slice(0, 3).join(", ")}${r.failed > 3 ? "…" : ""}).`);
+      const r = await surveyApi.invite(s.id, to.departments, typed, to.people);
+      const noMail = r.unknown ? ` ${r.unknown} had no e-mail in HRMS.` : "";
+      if (r.failed) toast.error(`Sent ${r.sent}; ${r.failed} could not be sent (${r.failedEmails.slice(0, 3).join(", ")}${r.failed > 3 ? "…" : ""}).${noMail}`);
+      else if (r.unknown) toast.error(`Invitation sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}.${noMail}`);
       else toast.success(`Invitation sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}.`);
-      setPicked([]);
+      setTo(NO_RECIPIENTS);
       setEmails("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not send the invitations.");
@@ -414,35 +407,17 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
       <Card>
         <CardHeader
           title="E-mail invitations"
-          subtitle={`Each person gets their own link${s.anonymous ? "" : " (answering again updates their answers)"}. Pick HRMS departments to invite everyone in them, and / or type addresses.`}
+          subtitle={`Each person gets their own link${s.anonymous ? "" : " (answering again updates their answers)"}. Choose a department, then the people in it (or everyone), and / or type addresses. A portal owner gets the e-mail to rate their own portal.`}
         />
         <CardBody className="grid gap-4">
           <div>
-            <p className="mb-1.5 text-xs font-medium text-muted">Departments {picked.length ? `(${picked.length} chosen)` : ""}</p>
-            {depts === null ? (
+            <p className="mb-1.5 text-xs font-medium text-muted">Department, then the people in it</p>
+            {dir === null ? (
               <p className="text-sm text-muted">Loading departments from HRMS…</p>
-            ) : depts.length === 0 ? (
+            ) : dir.departments.length === 0 ? (
               <p className="text-sm text-muted">HRMS can&apos;t be read right now; type the addresses below.</p>
             ) : (
-              <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto">
-                {depts.map((d) => {
-                  const on = picked.includes(d);
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setPicked((p) => (on ? p.filter((x) => x !== d) : [...p, d]))}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-xs",
-                        on ? "border-primary bg-accent font-medium text-primary" : "border-border text-muted hover:border-primary/40",
-                      )}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
+              <RecipientPicker dir={dir} owners={owners} value={to} onChange={setTo} />
             )}
           </div>
           <label>
@@ -450,8 +425,8 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
             <Textarea rows={3} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="name@atlasuniversity.edu.in" />
           </label>
           <div>
-            <Button onClick={() => void send()} disabled={sending || s.status !== "open" || (!picked.length && !typed.length)}>
-              <Mail className="h-4 w-4" /> {sending ? "Sending…" : "Send invitations"}
+            <Button onClick={() => void send()} disabled={sending || s.status !== "open" || (!to.departments.length && !to.people.length && !typed.length)}>
+              <Mail className="h-4 w-4" /> {sending ? "Sending…" : `Send invitations${recipientCount(dir, to) + typed.length ? ` (${recipientCount(dir, to) + typed.length})` : ""}`}
             </Button>
             {s.status !== "open" && <p className="mt-1 text-xs text-muted">Open the survey to send invitations.</p>}
           </div>

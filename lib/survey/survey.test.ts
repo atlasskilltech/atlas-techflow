@@ -20,6 +20,7 @@ import { answeredBy, inviteResponseId, surveyToken, verifySurveyToken } from "./
 import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
+import { recipientCount } from "@/components/survey/recipients";
 import { buildResponsesWorkbook, buildSurveyWorkbook, responsesFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
@@ -355,5 +356,13 @@ describe("portal owners", () => {
     expect(m.html).toContain("Dear Asha");
     expect(m.html).toContain("https://x/survey/t");
     expect(m.text).toContain("You are listed as the owner of ATLAS CRM and ATLAS Admissions.");
+  });
+});
+
+describe("invitation recipients", () => {
+  it("counts everyone in a whole department once, plus the people picked elsewhere", () => {
+    const dir = { departments: ["A", "B"], people: { A: [{ name: "x", designation: null }, { name: "y", designation: null }], B: [{ name: "z", designation: null }] } };
+    expect(recipientCount(dir, { departments: ["A"], people: [{ department: "A", name: "x" }, { department: "B", name: "z" }] })).toBe(3);
+    expect(recipientCount(null, { departments: [], people: [{ department: "B", name: "z" }] })).toBe(1);
   });
 });

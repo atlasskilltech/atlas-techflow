@@ -28,16 +28,16 @@ export const surveyApi = {
   removeResponse: (id: string, rid: string) =>
     call<{ ok: true }>(`/api/surveys/${encodeURIComponent(id)}?response=${encodeURIComponent(rid)}`, { method: "DELETE" }),
   analyse: (id: string) => call<{ analysis: AiSurveyInsights; analysedAt: string }>(`/api/surveys/${encodeURIComponent(id)}/analyse`, { method: "POST" }),
-  lookupOwner: (id: string, email: string) =>
-    call<{ owner: PortalOwner }>(`/api/surveys/${encodeURIComponent(id)}/owners?email=${encodeURIComponent(email)}`),
+  lookupOwner: (id: string, by: { email: string } | { department: string; name: string }) =>
+    call<{ owner: PortalOwner }>(`/api/surveys/${encodeURIComponent(id)}/owners?${new URLSearchParams(by).toString()}`),
   emailOwners: (id: string, emails?: string[]) =>
     call<{ sent: number; failed: number; failedEmails: string[]; skipped: number; note?: string }>(`/api/surveys/${encodeURIComponent(id)}/owners`, {
       method: "POST",
       body: JSON.stringify(emails ? { emails } : {}),
     }),
-  invite: (id: string, departments: string[], emails: string[]) =>
-    call<{ sent: number; failed: number; failedEmails: string[] }>(`/api/surveys/${encodeURIComponent(id)}/invite`, {
+  invite: (id: string, departments: string[], emails: string[], people: { department: string; name: string }[] = []) =>
+    call<{ sent: number; failed: number; failedEmails: string[]; unknown: number }>(`/api/surveys/${encodeURIComponent(id)}/invite`, {
       method: "POST",
-      body: JSON.stringify({ departments, emails }),
+      body: JSON.stringify({ departments, emails, people }),
     }),
 };

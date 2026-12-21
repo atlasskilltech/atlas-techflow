@@ -2,12 +2,13 @@
  * Portal owners of a survey (Managers and Admins).
  *   GET  /api/surveys/[id]/owners?email=   the person HRMS holds under that e-mail
  *                                          (name, department, designation), to add as an owner
+ *   GET  /api/surveys/[id]/owners?department=&name=   the same, picked from a department's people
  *   POST /api/surveys/[id]/owners { emails?: string[] }
  *        e-mails each owner their personal link, from the Tech mailbox: the
  *        owners named, else every owner who hasn't answered yet. The survey must be open.
  */
 import type { NextRequest } from "next/server";
-import { getHrDirectory, personByEmail } from "@/lib/hr/directory";
+import { emailsOf, getHrDirectory, personByEmail } from "@/lib/hr/directory";
 import { sendMail } from "@/lib/email/sendgrid";
 import { ownerList } from "@/lib/survey/def";
 import { managedSurvey } from "@/lib/survey/access";
@@ -26,10 +27,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const { id } = await ctx.params;
   const g = await managedSurvey(id);
   if ("error" in g) return g.error;
-  const email = (req.nextUrl.searchParams.get("email") ?? "").trim().toLowerCase();
-  if (!EMAIL.test(email)) return json({ error: "Type a full e-mail address." }, 400);
+  const q = req.nextUrl.searchParams;
+  const name = (q.get("name") ?? "").trim();
+  const department = (q.get("department") ?? "").trim();
+  let email = (q.get("email") ?? "").trim().toLowerCase();
+  if (!name && !EMAIL.test(email)) return json({ error: "Type a full e-mail address." }, 400);
   const dir = await getHrDirectory().catch(() => null);
-  if (!dir) return json({ error: "HRMS can't be read right now, so the e-mail can't be checked. Try again in a minute." }, 503);
+  if (!dir) return json({ error: "HRMS can't be read right now, so the owner can't be checked. Try again in a minute." }, 503);
+  if (name) {
+    const hit = emailsOf(dir, [name], department ? [department] : [])[0];
+    if (!hit) return json({ error: `HRMS has no e-mail for ${name}. Type their e-mail instead.` }, 404);
+    email = hit.email;
+    const inDept = (dir.people[department] ?? []).find((x) => x.name === name);
+    if (inDept) return json({ owner: { email, name, department, designation: inDept.designation ?? "" } });
+  }
   const p = personByEmail(dir, email);
   if (!p) return json({ error: `${email} isn't in HRMS. Check the address (use the official one).` }, 404);
   return json({ owner: { email, name: p.name, department: p.department, designation: p.designation } });
