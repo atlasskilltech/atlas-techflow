@@ -36,3 +36,10 @@ describe("ticket notifications", () => {
     expect(notificationHref({ workspace: "it", logKey: "workItems", recordId: "w 9" })).toBe("/it/logs/workItems?open=w%209");
   });
 });
+
+describe("TARA's notices open her page", () => {
+  it("a mission report opens the agent page, a waiting change its Waiting for you", () => {
+    expect(notificationHref({ workspace: "internal", logKey: "agent", recordId: "x", kind: "agent_mission" })).toBe("/internal/agent");
+    expect(notificationHref({ workspace: "internal", logKey: "agent", recordId: "x", kind: "agent_waiting" })).toBe("/internal/agent?open=waiting");
+  });
+});

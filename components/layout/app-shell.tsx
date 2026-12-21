@@ -15,6 +15,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { HeaderExport } from "@/components/export/header-export";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 import { AgentPanel } from "@/components/agent/agent-panel";
+import { AgentLauncher } from "@/components/agent/agent-launcher";
 import { NotificationBell, NotificationPopup, RightRail, useNotifications, useRightRail } from "./right-rail";
 
 /** Desktop sidebar collapsed state, persisted in localStorage. */
@@ -175,8 +176,30 @@ function SidebarBody({
   );
 }
 
+/**
+ * Which TARA this portal shows: the shared agent page with its floating launcher (default), or —
+ * for one release, AGENT_PAGE_CLASSIC=1 on the server — the classic floating chat panel.
+ */
+function useClassicAgent(workspace: string): boolean | null {
+  const [classic, setClassic] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/${encodeURIComponent(workspace)}/agent/ui/page-mode`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { classic: false }))
+      .then((d: { classic?: boolean }) => alive && setClassic(!!d.classic))
+      .catch(() => alive && setClassic(false));
+    return () => {
+      alive = false;
+    };
+  }, [workspace]);
+  return classic;
+}
+
 export function AppShell({ config, children }: { config: WorkspaceConfig; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  const pathname = usePathname();
+  const classicAgent = useClassicAgent(config.id);
+  const onAgentPage = /^\/[^/]+\/agent\/?$/.test(pathname ?? "");
   const { user } = useAuth();
   const isAdmin = isAdminRole(user?.role);
   const collapsed = useSyncExternalStore(subscribeCollapse, readCollapse, () => false);
@@ -306,8 +329,8 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
       {/* Notifications + Google Calendar, and the one-at-a-time popup */}
       <RightRail api={notes} open={railOpen} onClose={() => setRailOpen(false)} />
       <NotificationPopup api={notes} />
-      {/* TARA, the TechTrack agent */}
-      <AgentPanel workspace={config.id} />
+      {/* TARA, the TechTrack agent: the launcher opens her page as a slide-over (classic: the old panel) */}
+      {classicAgent === true ? <AgentPanel workspace={config.id} /> : classicAgent === false && !onAgentPage ? <AgentLauncher workspace={config.id} /> : null}
     </div>
   );
 }

@@ -511,6 +511,42 @@ CREATE TABLE IF NOT EXISTS agent_proposals_techtrack (
   KEY idx_agent_proposals_dedupe (dedupe_key, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The shared agent page (atlas-agent-ui, docs/AGENT_PAGE_STANDARD.md): each person's own
+-- page preferences — prefs = JSON { mode, act, replyLang, speechLang, rate }.
+CREATE TABLE IF NOT EXISTS agent_prefs_techtrack (
+  user_id     VARCHAR(128) NOT NULL,
+  prefs       MEDIUMTEXT   NOT NULL,
+  updated_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- What TARA remembers ("What I remember"): scope me = about one person (user_id), scope org =
+-- a rule for everyone (Admins add / forget those). Read into every turn of that person.
+CREATE TABLE IF NOT EXISTS agent_memory_techtrack (
+  id          VARCHAR(64)  NOT NULL,
+  scope       VARCHAR(8)   NOT NULL,
+  user_id     VARCHAR(128) NULL,
+  text        VARCHAR(500) NOT NULL,
+  created_by  VARCHAR(255) NULL,
+  created_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_memory_user (scope, user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 👍 / 👎 on an answer (and the person's correction, which is also kept in their memory).
+CREATE TABLE IF NOT EXISTS agent_feedback_techtrack (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  user_id     VARCHAR(128) NOT NULL,
+  chat_id     VARCHAR(64)  NULL,
+  msg_index   INT          NULL,
+  up          TINYINT(1)   NOT NULL,
+  answer      MEDIUMTEXT   NULL,
+  correction  VARCHAR(1000) NULL,
+  created_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_agent_feedback_time (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ── Stakeholder surveys of the portals (lib/survey) ─────────────────────
 -- One row per survey (its definition and the last AI analysis), and one row
 -- per response. An invited person has one response row (answering again replaces it).

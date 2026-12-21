@@ -72,6 +72,7 @@ function toMission(r: RowDataPacket): MissionRow {
     lastRunAt: iso(r.last_run_at),
     lastOk: r.last_ok == null ? null : !!Number(r.last_ok),
     lastSummary: r.last_summary ? String(r.last_summary) : null,
+    mayPrepare: r.may_prepare == null ? true : !!Number(r.may_prepare),
     prompt: r.prompt ? String(r.prompt) : null,
     lastAlertKey: r.last_alert_key ? String(r.last_alert_key) : null,
   };
@@ -125,6 +126,76 @@ export async function setMissionEnabled(id: string, enabled: boolean, me: Pick<U
   ]);
   record({ kind: "settings", state: "done", title: `${enabled ? "Turned on" : "Turned off"} the mission "${m.name}"`, role: me.role, userId: me.id });
   return true;
+}
+
+/** One mission with its prompt (the agent page's Edit), or null. */
+export async function getMission(id: string): Promise<(MissionView & { prompt: string | null }) | null> {
+  await ensureSeeds();
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT * FROM agent_missions_techtrack WHERE id = ? LIMIT 1", [id]);
+  if (!rows.length) return null;
+  const { lastAlertKey, ...m } = toMission(rows[0]);
+  void lastAlertKey;
+  return m;
+}
+
+/** A new custom mission (the agent page's + New). It runs as TARA's owner, like the standing ones. */
+export async function createMission(
+  input: { name: string; prompt: string; schedule: MissionSchedule; atMinute: number; mayPrepare: boolean },
+  me: Pick<User, "id" | "role" | "email">,
+): Promise<string> {
+  await ensureSeeds();
+  const id = randomUUID();
+  const now = new Date();
+  await getPool().query(
+    `INSERT INTO agent_missions_techtrack (id, mission_key, name, kind, prompt, schedule, at_minute, enabled, may_prepare, run_as_user_id, created_by, next_run_at, created_at, updated_at)
+     VALUES (?, NULL, ?, 'custom', ?, ?, ?, 1, ?, NULL, ?, ?, ?, ?)`,
+    [id, input.name.slice(0, 160), input.prompt.slice(0, 4000), input.schedule, input.atMinute, input.mayPrepare ? 1 : 0, me.email, nextRunAt(input.schedule, input.atMinute, now), now, now],
+  );
+  record({ kind: "settings", state: "done", title: `Added the mission "${input.name.slice(0, 80)}"`, role: me.role, userId: me.id });
+  return id;
+}
+
+/** Edit a mission: name and prompt (custom missions only), schedule and "may prepare changes" (any). */
+export async function updateMission(
+  id: string,
+  patch: { name?: string; prompt?: string; schedule?: MissionSchedule; atMinute?: number; mayPrepare?: boolean },
+  me: Pick<User, "id" | "role">,
+): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const m = await getMission(id);
+  if (!m) return { ok: false, error: "No such mission.", status: 404 };
+  if ((patch.name !== undefined || patch.prompt !== undefined) && m.kind !== "custom") {
+    if ((patch.name !== undefined && patch.name !== m.name) || (patch.prompt !== undefined && patch.prompt !== (m.prompt ?? ""))) {
+      return { ok: false, error: "A standing mission keeps its name and task — you can change when it runs, or turn it off.", status: 400 };
+    }
+  }
+  const schedule = patch.schedule ?? m.schedule;
+  const atMinute = patch.atMinute ?? m.atMinute;
+  const now = new Date();
+  await getPool().query(
+    "UPDATE agent_missions_techtrack SET name = ?, prompt = ?, schedule = ?, at_minute = ?, may_prepare = ?, next_run_at = ?, updated_at = ? WHERE id = ?",
+    [
+      (patch.name ?? m.name).slice(0, 160),
+      m.kind === "custom" ? (patch.prompt ?? m.prompt ?? "").slice(0, 4000) : m.prompt,
+      schedule,
+      atMinute,
+      (patch.mayPrepare ?? m.mayPrepare ?? true) ? 1 : 0,
+      nextRunAt(schedule, atMinute, now),
+      now,
+      id,
+    ],
+  );
+  record({ kind: "settings", state: "done", title: `Changed the mission "${(patch.name ?? m.name).slice(0, 80)}"`, role: me.role, userId: me.id });
+  return { ok: true };
+}
+
+/** Delete a custom mission (the standing ones can only be turned off). */
+export async function deleteMission(id: string, me: Pick<User, "id" | "role">): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const m = await getMission(id);
+  if (!m) return { ok: false, error: "No such mission.", status: 404 };
+  if (m.kind !== "custom") return { ok: false, error: "A standing mission can't be deleted — turn it off instead.", status: 400 };
+  await getPool().query("DELETE FROM agent_missions_techtrack WHERE id = ? AND kind = 'custom'", [id]);
+  record({ kind: "settings", state: "done", title: `Deleted the mission "${m.name.slice(0, 80)}"`, role: me.role, userId: me.id });
+  return { ok: true };
 }
 
 /** Missions running in this process right now (Run now + the tick never overlap here). */
@@ -368,7 +439,7 @@ async function deliver(
     subject,
     body,
     dayLabel: dayLabel(ctx.day),
-    path: workspace ? `/${encodeURIComponent(workspace)}/intelligence-os` : "/",
+    path: workspace ? `/${encodeURIComponent(workspace)}/agent` : "/",
   });
   for (const to of recipients.mail) {
     await sendMail({ to, subject, text: mail.text, html: mail.html, fromName: AGENT_FROM_NAME }).catch(() => undefined);
@@ -440,7 +511,10 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
     const d = watcherDecision(brain.observations, m.lastAlertKey);
     // the clear fixes become proposals (waiting for a person), announced on their own
     const autonomy = await getAutonomy();
-    const fixes = await proposeWatcherFixes({ runner, mission: { id: m.id, name: m.name }, recipients, workspace, max: autonomy.maxProposalsPerRun });
+    const fixes =
+      m.mayPrepare === false
+        ? { proposed: [], skipped: [] }
+        : await proposeWatcherFixes({ runner, mission: { id: m.id, name: m.name }, recipients, workspace, max: autonomy.maxProposalsPerRun });
     const fixLines = [
       ...(fixes.proposed.length ? ["", "Proposed (waiting for your approval):", ...fixes.proposed.map((p) => `• ${p.title}`)] : []),
       ...(fixes.skipped.length ? ["", "Not proposed again:", ...fixes.skipped.map((p) => `• ${p.title} — ${p.note}`)] : []),
@@ -473,7 +547,7 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
         current: workspace,
         history: [{ role: "user", content: prompt }],
         portalTickets: (a) => runAs(reader.id, () => portalTickets(a)),
-        mission: { name: m.name, maxProposals: autonomy.maxProposalsPerRun, readAll: true },
+        mission: { name: m.name, maxProposals: m.mayPrepare === false ? 0 : autonomy.maxProposalsPerRun, readAll: true },
         evidence: [JSON.stringify(brain)],
         extraContext: [`BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`, learned].filter(Boolean).join("\n\n"),
       }),
@@ -492,7 +566,7 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
   const waiting = outcomes.filter((o) => o.outcome === "waiting");
   const failed = outcomes.filter((o) => o.outcome === "failed");
   if (saved.length) lines.push("", "Done by itself:", ...saved.map((o) => `• ${o.title}`));
-  if (waiting.length) lines.push("", "Waiting for your approval (IntelligenceOS page in TechTrack):", ...waiting.map((o) => `• ${o.title}`));
+  if (waiting.length) lines.push("", "Waiting for your approval (Waiting for you, on TARA's page in TechTrack):", ...waiting.map((o) => `• ${o.title}`));
   if (failed.length) lines.push("", "Could not do:", ...failed.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));
   const skipped = outcomes.filter((o) => o.outcome === "skipped");
   if (skipped.length) lines.push("", "Not proposed again:", ...skipped.map((o) => `• ${o.title}${o.note ? ` — ${o.note}` : ""}`));

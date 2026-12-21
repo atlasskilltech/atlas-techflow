@@ -137,6 +137,32 @@ listed under TARA's reply as a link that opens it (`/<team type>/logs/<log>?open
 portal ticket opens its own portal URL). Links are kept with the message (`links` column) and
 returned to IntelligenceOS as absolute URLs.
 
+### TARA's page (ATLAS Agent Page Standard)
+
+`/<team type>/agent` (sidebar: **TARA**) is TARA's full page: the shared ATLAS agent page kit
+(`public/agent-ui/atlas-agent-ui.js|css`, copied **unchanged** from atlas-Intelligence-os — never
+edit them here; re-copy to update) mounted from a small React wrapper
+(`components/agent/agent-page.tsx`) inside TechTrack's own layout. Every other page shows the kit's
+floating launcher, which opens the page as a slide-over (`?embed=1`). Deep links: `?chat=<id>`,
+`?open=waiting`.
+
+The page reads the contract at **`/<team type>/agent/ui/…`** (`lib/agent/page/adapter.ts`, mapped
+onto TARA's chat engine, chats, cards / proposals, owner rule, missions, activity, brain, memory and
+notifications, with the same permission checks as `/api/agent/*`): `boot`, `status`, `prefs`, `ask`,
+`proposals/:id/confirm|cancel`, `feedback`, `history`, `waiting`, `inbox`, `missions`, `automations`,
+`activity`, `memory`, `noticed`, `transcript`, plus `policy` (owner / backup / Super Admin) and
+`page-mode`. New tables: `agent_prefs_techtrack` (per-person mode, Ask me first / Just do it, reply
+and speech language, speed), `agent_memory_techtrack` (What I remember: about you / rules for
+everyone), `agent_feedback_techtrack` (👍 / 👎; a correction is also kept in the person's memory);
+new columns `agent_chats_techtrack.kind|pinned`, `agent_missions_techtrack.may_prepare`.
+
+- **Rollback (one release)**: `AGENT_PAGE_CLASSIC=1` shows the classic floating chat panel on every
+  page again (the page then points to it).
+- No AI key → **Basic mode** (fixed answer + setup steps for admins); key refused / AI unreachable →
+  **Offline** (probe cached 60 s).
+- Chats are kept until the person deletes them; Admins can read anyone's chat (read-only).
+- Missions on the page: hourly, every day or weekdays (Mon–Fri, IST); weekly / monthly are refused.
+
 ### TARA raising a ticket
 
 TARA (**T**echnology **A**ssistant for **R**equests & **A**ctions) is the TechTrack agent,
@@ -151,8 +177,11 @@ system is named (matched word for word against the Platform list). **Requested b
 person themself, found in HRMS by e-mail (else exact name) with their department, unless they
 say it is for someone else. She asks only what she can't work out — usually just the Platform,
 with tap-to-answer buttons. It is always raised in the team type the person is on, in that
-type's ticket / work-item log, and **created straight away** (no Confirm): "Ticket has been
-created successfully — you can now edit it as per your requirement." Today's date, status
+type's ticket / work-item log, as a **card the person confirms** — like every other change
+(ATLAS Agent Page Standard B1; until Dec 2026 a new ticket was saved with no Confirm). Only when
+the person chose **Just do it** on TARA's page *and* the page policy lets their role (Manage →
+IntelligenceOS → "TARA's page: Just do it and daily limits"; nobody by default) is a new ticket
+saved straight away. Today's date, status
 **To do** and **Assigned to** = the person themself are set by the app. Spelling mistakes,
 initials and first names are matched to the real choices (`lib/agent/fuzzy.ts`). Since the
 ticket starts as To do, no e-mail goes out until its status moves on. Updates and deletes
@@ -180,14 +209,16 @@ the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
   `X-IntelligenceOS-User` (403 `USER_REQUIRED` otherwise; unknown e-mail → plain 403). The work
   runs inside `runAs(person)` (`lib/intos/acting.ts`), so `currentUser()` is that person and every
   route it reaches applies their own role rules — never an admin, never the key's issuer.
-- A ticket asked for through IntelligenceOS is saved straight away; an update / delete becomes a
-  card in the person's TARA chats ("IntelligenceOS: …") to confirm in TechTrack.
+- Every change asked for through IntelligenceOS — a new ticket too, unless the person's Just do it
+  is on — becomes a card in the person's TARA chats ("IntelligenceOS: …") to confirm in TechTrack;
+  the answer's `link` opens that chat (`/<team type>/agent?chat=<id>`).
 - TARA's activity (`agent_activity_techtrack`, 7 days, no personal values in titles) records
   every answered question and raised / prepared entry, from the chat and from IntelligenceOS.
 - Rate limit: `INTOS_RATE_PER_MIN` per key (default 120).
 - **Approvals (IntelligenceOS §2d)**: only `agent_proposals_techtrack` rows are proposals — the
-  changes a mission prepared by itself that wait for TARA's owner (a ticket raised in chat is saved
-  at once; a chat card is the asker's own Confirm; neither is listed). IntelligenceOS lists them and
+  changes a mission prepared by itself that wait for TARA's owner (a chat card is the asker's own
+  Confirm and is not listed). Their deep link is `/<team type>/agent?open=waiting` (the old
+  `/<team type>/intelligence-os?proposal=<id>` redirects there). IntelligenceOS lists them and
   decides them through `decideProposal` — the same path as the IntelligenceOS page in TechTrack —
   AS the named person. Signed `action.proposed` / `action.decided` events go out (detached) when a
   proposal is created, decided (here or there), expired or done. Labels (`lib/agent/proposal-wire.ts`):

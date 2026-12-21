@@ -5,7 +5,8 @@
 import { AGENT_NAME } from "./persona";
 
 export type MissionKind = "analysis" | "watcher" | "eval" | "custom";
-export type MissionSchedule = "daily" | "hourly";
+/** "weekdays" = Monday to Friday (IST), at the daily time — the same meaning in every ATLAS portal. */
+export type MissionSchedule = "daily" | "hourly" | "weekdays";
 
 export interface MissionView {
   id: string;
@@ -20,6 +21,8 @@ export interface MissionView {
   lastRunAt: string | null;
   lastOk: boolean | null;
   lastSummary: string | null;
+  /** May it prepare changes (they wait for TARA's owner)? Missing = yes (the seeded missions). */
+  mayPrepare?: boolean;
 }
 
 const IST_MS = 5.5 * 3600_000;
@@ -38,7 +41,34 @@ export function nextRunAt(schedule: MissionSchedule, atMinute: number, from: Dat
   const istMidnight = Math.floor((t + IST_MS) / 86_400_000) * 86_400_000 - IST_MS;
   let next = istMidnight + m * 60_000;
   if (next <= t) next += 86_400_000;
+  if (schedule === "weekdays") {
+    // skip Saturday and Sunday in India time
+    while ([0, 6].includes(new Date(next + IST_MS).getUTCDay())) next += 86_400_000;
+  }
   return new Date(next);
+}
+
+/**
+ * The agent page's schedule ("hourly", "daily 07:00", "weekdays 09:00") as TARA's schedule +
+ * minute, or null for one she can't run (weekly / monthly). Pure.
+ */
+export function parseSchedule(v: unknown): { schedule: MissionSchedule; atMinute: number } | null {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (s === "hourly") return { schedule: "hourly", atMinute: 5 };
+  const m = /^(daily|weekdays) (\d{1,2}):(\d{2})$/.exec(s);
+  if (!m) return null;
+  const h = Number(m[2]);
+  const min = Number(m[3]);
+  if (h > 23 || min > 59) return null;
+  return { schedule: m[1] as MissionSchedule, atMinute: h * 60 + min };
+}
+
+/** The other way round: "daily 07:00" / "weekdays 09:00" / "hourly". Pure. */
+export function scheduleCode(schedule: MissionSchedule, atMinute: number): string {
+  if (schedule === "hourly") return "hourly";
+  const h = Math.floor(atMinute / 60) % 24;
+  const m = atMinute % 60;
+  return `${schedule} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 /** "Every day at 07:00 IST", "Every hour at :05". Pure. */
@@ -46,7 +76,7 @@ export function scheduleLabel(schedule: MissionSchedule, atMinute: number): stri
   if (schedule === "hourly") return `Every hour at :${String(((atMinute % 60) + 60) % 60).padStart(2, "0")}`;
   const h = Math.floor(atMinute / 60) % 24;
   const m = atMinute % 60;
-  return `Every day at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} IST`;
+  return `${schedule === "weekdays" ? "Weekdays (Mon–Fri)" : "Every day"} at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} IST`;
 }
 
 export const DAILY_KEY = "tara_daily_analysis";

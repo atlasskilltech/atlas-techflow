@@ -370,3 +370,49 @@ describe("TARA: raises a ticket like AILA, deciding the details herself", () => 
     expect(selfInHr(two, { email: "x@y.z", name: "Z" })).toBeNull();
   });
 });
+
+describe("TARA's agent page modes (Agent Page Standard M1 / M2)", () => {
+  const member: User = { id: "f", email: "faizan@x.edu", name: "Faizan Shaikh", role: "Member", workspace: "internal" };
+
+  it("without Just do it a new ticket is a card to Confirm, and the prompt says so (the no-confirm bug)", async () => {
+    process.env.AI_API_KEY = "k";
+    const bodies: { messages: { role: string; content: string }[] }[] = [];
+    let i = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        const message =
+          i++ === 0
+            ? { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "create_ticket", arguments: JSON.stringify({ values: { platform: "CRM", department: "Admissions", requestedBy: "Riya" } }) } }] }
+            : { role: "assistant", content: "Check the card and press Confirm." };
+        return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
+      }),
+    );
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({ me: member, current: "internal", history: [{ role: "user", content: "x" }], portalTickets: async () => ({}) });
+    expect(out.proposals).toHaveLength(1);
+    expect(out.proposals[0].state).toBeUndefined(); // waiting for Confirm, not saved
+    expect(out.proposals[0].token).toBeTruthy();
+    expect(bodies[0].messages[0].content).toContain("NOT saved until the person presses Confirm");
+    expect(bodies[0].messages[0].content).not.toContain("SAVED straight away");
+  });
+
+  it("Chat mode refuses every change tool and asks for Agent mode", async () => {
+    process.env.AI_API_KEY = "k";
+    stubOpenAi([{ name: "propose_update_entry", args: { workspace: "internal", log: "workItems", id: "w1", values: { status: "Done" } } }]);
+    const saved: unknown[] = [];
+    const { runAgent } = await import("./agent");
+    const out = await runAgent({
+      me: member,
+      current: "internal",
+      history: [{ role: "user", content: "mark it done" }],
+      portalTickets: async () => ({}),
+      chatOnly: true,
+      save: async (a) => (saved.push(a), { ok: true, id: "w", workspace: "internal", logKey: "workItems", logLabel: "Work Item Log" }),
+    });
+    expect(out.proposals).toHaveLength(0);
+    expect(out.switchToAgent).toBe(true);
+    expect(saved).toHaveLength(0);
+  });
+});

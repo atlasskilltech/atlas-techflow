@@ -3,8 +3,9 @@
  * AGENT_API_SPEC §2d, the Proposal object). Pure and client-safe: the store is ./proposals.ts.
  *
  * Only rows of agent_proposals_techtrack are proposals: the changes a mission prepared by itself
- * that wait for TARA's owner. A ticket TARA raises in chat is saved at once (no proposal), and a
- * chat card is the asking person's own 30-minute Confirm — neither is ever listed here.
+ * that wait for TARA's owner. A change TARA prepares in a chat (a new ticket too) is a card the
+ * asking person confirms within 30 minutes — it is never listed here (the agent page shows it in
+ * that person's own Waiting for you).
  *
  * Labels are honest and, when unsure, cautious: a change that reaches another portal (a Work Item
  * linked to / naming a connected portal is pushed there, and that portal may e-mail its people) is
@@ -188,7 +189,8 @@ export function toWire(
   const lines = m.lines?.length ? m.lines.slice(0, 20) : linesFromCard(p.card);
   const base = String(opts.appUrl ?? "").replace(/\/+$/, "");
   const ws = p.card.workspace || p.action?.workspace || "";
-  const url = /^https?:\/\//i.test(base) && ws ? `${base}/${encodeURIComponent(ws)}/intelligence-os?proposal=${encodeURIComponent(p.id)}` : undefined;
+  // the agent page's Waiting for you (the old /intelligence-os?proposal=<id> link redirects there too)
+  const url = /^https?:\/\//i.test(base) && ws ? `${base}/${encodeURIComponent(ws)}/agent?open=waiting` : undefined;
   const summary =
     m.summary ??
     [`${p.missionName ? `${p.missionName} prepared this` : `${AGENT_NAME} prepared this`} by herself`, lines.length ? lines.join("; ") : ""].filter(Boolean).join(": ");
