@@ -501,3 +501,15 @@ describe("share tab export", () => {
     expect(o.getRow(7).getCell(5).value).toBe("Procurement");
   });
 });
+
+describe("responses export before any answers", () => {
+  it("still has both sheets with their column headings, and no total row", async () => {
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildResponsesWorkbook(def, [], "", new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const ws = back.getWorksheet("Responses")!;
+    expect(String(ws.getCell("A2").value)).toContain("0 responses");
+    expect(ws.getRow(4).values).toEqual(expect.arrayContaining(["Submitted", "Department", "Hours saved / week", "Saving / year"]));
+    expect(ws.rowCount).toBe(4);
+    expect(back.getWorksheet("Answers by portal")!.getRow(3).values).toEqual(expect.arrayContaining(["Portal"]));
+  });
+});
