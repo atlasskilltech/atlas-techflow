@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Switch, Textarea } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/components/ui/toast";
 import {
   DIMENSIONS,
   QUESTION_TYPES,
@@ -84,8 +85,32 @@ function move<T>(list: T[], i: number, by: number): T[] {
  * Questions marked "per portal" are asked in a section for every portal the
  * respondent ticks; the rest once, in the Overall section.
  */
-export function SurveyBuilder({ survey, onChange, locked }: { survey: SurveyDef; onChange: (s: SurveyDef) => void; locked: boolean }) {
+export function SurveyBuilder({
+  survey,
+  onChange,
+  locked,
+  unsaved = false,
+}: {
+  survey: SurveyDef;
+  onChange: (s: SurveyDef) => void;
+  locked: boolean;
+  /** The survey on screen has changes not saved yet (said so in exports). */
+  unsaved?: boolean;
+}) {
   const set = (p: Partial<SurveyDef>) => onChange({ ...survey, ...p });
+  const toast = useToast();
+  const [exportingPortals, setExportingPortals] = useState(false);
+  const exportPortals = async () => {
+    setExportingPortals(true);
+    try {
+      const { downloadPortalsExcel } = await import("@/lib/export/survey");
+      await downloadPortalsExcel(survey, { unsaved });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the portals.");
+    } finally {
+      setExportingPortals(false);
+    }
+  };
   const setQ = (i: number, p: Partial<SurveyQuestion>) => set({ questions: survey.questions.map((q, j) => (j === i ? { ...q, ...p } : q)) });
   const addQ = (perPortal: boolean) =>
     set({
@@ -144,6 +169,17 @@ export function SurveyBuilder({ survey, onChange, locked }: { survey: SurveyDef;
         <CardHeader
           title={`Portals / platforms (${survey.portals.length})`}
           subtitle="Respondents tick the ones they use; each gets its own section. A portal's owner(s) skip that: their details come from HRMS and they rate their own portal only."
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void exportPortals()}
+              disabled={exportingPortals || !survey.portals.length}
+              title={unsaved ? "The portals and owners as on screen, changes not saved yet included" : "The portals and their owners, as an Excel file"}
+            >
+              <Download className="h-3.5 w-3.5" /> {exportingPortals ? "Exporting…" : "Export"}
+            </Button>
+          }
         />
         <CardBody>
           <PortalsEditor survey={survey} onChange={set} />

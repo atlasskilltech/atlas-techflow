@@ -21,7 +21,7 @@ import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildAiWorkbook, buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
+import { buildAiWorkbook, buildOwnersWorkbook, buildPortalsWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -539,5 +539,24 @@ describe("AI analysis export", () => {
     expect(back.getWorksheet("Portal by portal")!.getRow(5).getCell(3).value).toBe("Lead tracking\nReports");
     expect(back.getWorksheet("Efficiency gains")!.getRow(5).getCell(1).value).toBe("None found");
     expect(back.getWorksheet("Move into a portal next")!.getRow(5).getCell(2).value).toBe("Leave encashment");
+  });
+});
+
+describe("portals editor export", () => {
+  it("lists every portal with one row per owner, and portals with no owner", async () => {
+    const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+    const ravi = { email: "ravi@atlas.edu", name: "Ravi K", department: "Tech Team", designation: "Lead" };
+    const d = { ...def, portals: ["ATLAS CRM", "Procurement"], owners: { "ATLAS CRM": [asha, ravi] } };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildPortalsWorkbook(d, { unsaved: true }, new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const ws = back.getWorksheet("Portals")!;
+    expect(String(ws.getCell("A2").value)).toBe("2 portals · 1 with an owner · 1 without · 2 owners · exported 2026-12-21 · includes changes not saved yet");
+    const rows: unknown[][] = [];
+    ws.eachRow((r, n) => n > 4 && rows.push((r.values as unknown[]).slice(1, 5)));
+    expect(rows).toEqual([
+      [1, "ATLAS CRM", 2, "Asha Rao"],
+      [1, "ATLAS CRM", 2, "Ravi K"],
+      [2, "Procurement", 0, "No owner yet"],
+    ]);
   });
 });

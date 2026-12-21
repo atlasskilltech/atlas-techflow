@@ -654,6 +654,47 @@ export async function downloadAiExcel(def: SurveyDef, responses: SurveyResponse[
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), aiFilename(def));
 }
 
+/**
+ * "Export" on the Portals editor (Build): every portal with its owner(s), as on
+ * screen (unsaved changes included). One row per owner; a portal with no owner
+ * gets one row saying so.
+ */
+export function buildPortalsWorkbook(def: SurveyDef, opts: { unsaved?: boolean } = {}, now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const owned = def.portals.filter((p) => (def.owners?.[p] ?? []).length).length;
+  const ws = wb.addWorksheet("Portals", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(
+    ws,
+    `${def.title}: portals and owners`,
+    `${def.portals.length} portal${def.portals.length === 1 ? "" : "s"} · ${owned} with an owner · ${def.portals.length - owned} without · ${ownerList(def).length} owner${ownerList(def).length === 1 ? "" : "s"} · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
+  );
+  header(ws.addRow(["#", "Portal", "Owners", "Owner", "Designation", "Department", "E-mail"]));
+  def.portals.forEach((portal, i) => {
+    const owners = def.owners?.[portal] ?? [];
+    if (!owners.length) {
+      const row = ws.addRow([i + 1, portal, 0, "No owner yet"]);
+      row.getCell(4).font = { italic: true, color: GREY };
+      return;
+    }
+    owners.forEach((o) => ws.addRow([i + 1, portal, owners.length, o.name || o.email, o.designation, o.department, o.email]));
+  });
+  widths(ws, [6, 26, 9, 26, 26, 28, 34]);
+  return wb;
+}
+
+export function portalsFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Portals_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadPortalsExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildPortalsWorkbook(def, opts).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), portalsFilename(def));
+}
+
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
   return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;

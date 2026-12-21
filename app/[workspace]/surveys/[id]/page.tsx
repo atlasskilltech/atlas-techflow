@@ -277,7 +277,7 @@ export default function SurveyPage() {
           sec={sec}
         />
       )}
-      {active === "build" && <SurveyBuilder survey={draft} onChange={setDraft} locked={data.responses.length > 0} />}
+      {active === "build" && <SurveyBuilder survey={draft} onChange={setDraft} locked={data.responses.length > 0} unsaved={dirty} />}
       {active === "share" && <Share bundle={data} onOpen={() => void setStatus("open")} onBuild={() => setTab("build")} />}
       {active === "responses" && (
         <Responses
