@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { trendSeries } from "@/lib/kpi/periods";
-import { fmtPct } from "@/lib/utils";
+import { fmtPct, toDateInput } from "@/lib/utils";
+import { periodFromState } from "@/lib/kpi/engine";
+import { ScoreDrill, type Drill, type DrillMonth } from "@/components/kpi/score-drill";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { FilterSelect } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
@@ -21,6 +23,8 @@ type Tab = "team" | "individual";
 export default function TrendsPage() {
   const { config, state, now, setTrendFirstMonth } = useWorkspace();
   const [tab, setTab] = useState<Tab>("team");
+  // the month clicked on a chart or tile: a pop-up with what is behind it
+  const [drill, setDrill] = useState<Drill | null>(null);
   const member = state.roster.find((m) => m.id === state.scorecard.memberId) ?? null;
   // KPIs switched on for the tab: the whole team, or the member (their role, minus any set N/A for them).
   const na = new Set(member ? (state.config.memberNa?.[member.id] ?? []) : []);
@@ -47,6 +51,16 @@ export default function TrendsPage() {
   });
 
   const noIndividual = tab === "individual" && !member;
+  const drillMember = tab === "individual" && member ? { id: member.id, name: member.name, roleGroup: member.roleGroup } : undefined;
+  const monthOf = (m: (typeof series)[number]): DrillMonth => ({ start: toDateInput(m.monthStart), end: toDateInput(m.monthEnd), label: m.label });
+  const openMonth = (m: (typeof series)[number] | null, kpiForMonth?: string) => {
+    if (!m) return;
+    setDrill(
+      kpiForMonth
+        ? { kind: "kpi", kpiId: kpiForMonth, month: monthOf(m), member: drillMember }
+        : { kind: "team", month: monthOf(m), member: drillMember },
+    );
+  };
   const { user } = useAuth();
   const sec = (name: string) => `trends-${name}:${config.id}:${user?.id ?? "anon"}`;
 
@@ -100,6 +114,8 @@ export default function TrendsPage() {
               label="Latest score"
               sub={latest ? `${latest.label}${latest.rating ? ` · ${latest.rating}` : ""}` : "no complete month yet"}
               color={latest?.rating ? RATING_COLOR[latest.rating] : TONES.slate}
+              onClick={latest ? () => openMonth(latest) : undefined}
+              title={latest ? `See ${latest.label}'s breakdown` : undefined}
             />
             <StatTile
               value={change === null ? "—" : `${change > 0 ? "+" : ""}${change} pts`}
@@ -108,18 +124,18 @@ export default function TrendsPage() {
               color={change === null || change === 0 ? TONES.slate : change > 0 ? TONES.green : TONES.red}
             />
             <StatTile value={average === null ? "—" : fmtPct(average, 0)} label="Average score" sub={`${scored.length} complete month${scored.length === 1 ? "" : "s"}`} color={TILE_ACCENTS[0]} />
-            <StatTile value={best ? fmtPct(best.score, 0) : "—"} label="Best month" sub={best?.label ?? ""} color={TONES.green} />
-            <StatTile value={lowest ? fmtPct(lowest.score, 0) : "—"} label="Lowest month" sub={lowest?.label ?? ""} color={TONES.amber} />
+            <StatTile value={best ? fmtPct(best.score, 0) : "—"} label="Best month" sub={best?.label ?? ""} color={TONES.green} onClick={best ? () => openMonth(best) : undefined} title={best ? `See ${best.label}'s breakdown` : undefined} />
+            <StatTile value={lowest ? fmtPct(lowest.score, 0) : "—"} label="Lowest month" sub={lowest?.label ?? ""} color={TONES.amber} onClick={lowest ? () => openMonth(lowest) : undefined} title={lowest ? `See ${lowest.label}'s breakdown` : undefined} />
             <StatTile value={String(scored.length)} label="Months scored" sub={`of ${series.length} shown`} color={TILE_ACCENTS[2]} />
           </StatGrid>
 
           <Section id={sec("charts")} title="Charts" note="productivity score and one KPI by month">
             <div className="grid gap-5 lg:grid-cols-2">
               <Card>
-                <CardHeader title="Productivity score" subtitle="Complete months only" />
+                <CardHeader title="Productivity score" subtitle="Complete months only · click a month for its breakdown" />
                 <CardBody>
                   {scoreData.some((d) => d.score !== null) ? (
-                    <ScoreTrendChart data={scoreData} />
+                    <ScoreTrendChart data={scoreData} onPointClick={(i) => openMonth(series[i])} />
                   ) : (
                     <EmptyState title="No completed months" message="Scores appear once a month is complete." />
                   )}
@@ -128,6 +144,7 @@ export default function TrendsPage() {
               <Card>
                 <CardHeader
                   title="KPI by month"
+                  subtitle="Click a month for its entries"
                   action={
                     <FilterSelect
                       label="KPI"
@@ -138,7 +155,7 @@ export default function TrendsPage() {
                   }
                 />
                 <CardBody>
-                  <ValueBarChart data={barData} asPercent={kpi?.unit === "ratio"} />
+                  <ValueBarChart data={barData} asPercent={kpi?.unit === "ratio"} onBarClick={kpi ? (i) => openMonth(series[i], kpi.id) : undefined} />
                 </CardBody>
               </Card>
             </div>
@@ -197,6 +214,16 @@ export default function TrendsPage() {
           </Section>
         </div>
       )}
+
+      <ScoreDrill
+        drill={drill}
+        onChange={setDrill}
+        onClose={() => setDrill(null)}
+        config={config}
+        state={state}
+        period={periodFromState(state.period.start, state.period.end)}
+        now={now}
+      />
     </div>
   );
 }

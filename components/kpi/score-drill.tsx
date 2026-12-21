@@ -1,18 +1,19 @@
 "use client";
 
 /**
- * The Dashboard's drill-downs: click a number and see what is behind it —
- * the people in a rating, the KPIs behind the team score, the entries that
- * feed one KPI, or the red rows — with a link to the page that shows them
- * filtered (a log opened on the period, the Scorecard opened on a person).
+ * Drill-downs for the Dashboard and Trends: click a number and see what is
+ * behind it — the people in a rating, the KPIs behind a score, the entries
+ * that feed one KPI, or the red rows — with a link to the page that shows
+ * them filtered (a log opened on the period, the Scorecard opened on a person).
+ * A score is the whole team's, or one person's when the drill names a member.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import type { CellResult, LogRecord, LogValue, MemberScore, Rating, WorkspaceConfig, WorkspaceState } from "@/lib/types";
-import { inPeriod } from "@/lib/kpi/calc";
+import { inPeriod, ownedBy } from "@/lib/kpi/calc";
 import { deriveFields, storyPointDefaults, type DeriveEnv } from "@/lib/kpi/derive";
-import { periodFromState, teamScore, type Period } from "@/lib/kpi/engine";
+import { periodFromState, scoreSubject, type Period } from "@/lib/kpi/engine";
 import { describeRecord } from "@/lib/log/describe";
 import { logFilterQuery } from "@/lib/log/filter";
 import { cn, fmtDate, fmtDateTime, fmtNum, fmtPct, toDate, today } from "@/lib/utils";
@@ -30,12 +31,19 @@ export interface DrillMonth {
   label: string;
 }
 
+/** One person, when the drill is about them rather than the whole team. */
+export interface DrillMember {
+  id: string;
+  name: string;
+  roleGroup: string;
+}
+
 export type Drill =
-  | { kind: "team"; month?: DrillMonth }
+  | { kind: "team"; month?: DrillMonth; member?: DrillMember }
   /** "scored": everyone on the roster, with or without a score. */
   | { kind: "members"; rating: Rating | "scored" }
   | { kind: "red" }
-  | { kind: "kpi"; kpiId: string; month?: DrillMonth };
+  | { kind: "kpi"; kpiId: string; month?: DrillMonth; member?: DrillMember };
 
 export interface RedRow {
   logKey: string;
@@ -51,7 +59,7 @@ const MAX_ROWS = 100;
 
 const linkCls = "inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline";
 
-export function DashboardDrill({
+export function ScoreDrill({
   drill,
   onChange,
   onClose,
@@ -59,8 +67,8 @@ export function DashboardDrill({
   state,
   period: dashPeriod,
   team: dashTeam,
-  members,
-  redRows,
+  members = [],
+  redRows = [],
   now,
 }: {
   drill: Drill | null;
@@ -68,18 +76,25 @@ export function DashboardDrill({
   onClose: () => void;
   config: WorkspaceConfig;
   state: WorkspaceState;
+  /** The page's period (the Dashboard's), used when the drill names no month. */
   period: Period;
-  team: { cells: CellResult[]; score: number | null; rating: Rating | null };
-  members: MemberScore[];
-  redRows: RedRow[];
+  /** The whole team's score for `period`, when the page has it already. */
+  team?: { cells: CellResult[]; score: number | null; rating: Rating | null };
+  members?: MemberScore[];
+  redRows?: RedRow[];
   now: Date;
 }) {
-  const { setPeriod } = useWorkspace();
+  const { setPeriod, setScorecard } = useWorkspace();
+  const router = useRouter();
   if (!drill) return null;
-  // a month from the trend chart is scored on its own; otherwise the Dashboard's period
+  // a month from a trend chart is scored on its own; otherwise the page's period
   const month = drill.kind === "team" || drill.kind === "kpi" ? drill.month : undefined;
+  const member = drill.kind === "team" || drill.kind === "kpi" ? drill.member : undefined;
   const period = month ? periodFromState(month.start, month.end) : dashPeriod;
-  const team = month ? teamScore(config, state, period, now) : dashTeam;
+  const team =
+    month || member || !dashTeam
+      ? scoreSubject(config, state, member?.roleGroup ?? null, member?.name ?? null, period, now)
+      : dashTeam;
   const startIso = month ? month.start : state.period.start;
   const endIso = month ? month.end : state.period.end;
   const range = month ? month.label : `${fmtDate(period.start)} – ${fmtDate(period.end)}`;
@@ -90,11 +105,13 @@ export function DashboardDrill({
       onClick={() => {
         setPeriod({ start: month.start, end: month.end });
         onClose();
+        router.push(`/${config.id}/dashboard`);
       }}
     >
       Show {month.label} on the Dashboard
     </button>
   ) : null;
+  const scoreName = member ? `${member.name}'s score` : "Team score";
 
   if (drill.kind === "team") {
     return (
@@ -102,18 +119,32 @@ export function DashboardDrill({
         open
         onClose={onClose}
         size="xl"
-        title={`Team score${month ? `, ${month.label}` : ""} — ${team.score === null ? "no data" : fmtPct(team.score, 0)}`}
+        title={`${scoreName}${month ? `, ${month.label}` : ""} — ${team.score === null ? "no data" : fmtPct(team.score, 0)}`}
         subtitle={`${range} · each KPI's attainment, weighted. Click a KPI to see its entries.`}
         footer={
-          <>
-            {showMonth}
-            <Link href={`/${config.id}/matrix`} className={linkCls} onClick={onClose}>
-              Open the productivity matrix <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </>
+          member ? (
+            <button
+              type="button"
+              className={linkCls}
+              onClick={() => {
+                setScorecard({ memberId: member.id, start: startIso, end: endIso });
+                onClose();
+                router.push(`/${config.id}/scorecard`);
+              }}
+            >
+              Open {member.name}&apos;s Scorecard for {range} <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <>
+              {showMonth}
+              <Link href={`/${config.id}/matrix`} className={linkCls} onClick={onClose}>
+                Open the productivity matrix <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </>
+          )
         }
       >
-        <TeamBreakdown config={config} state={state} cells={team.cells} onPick={(kpiId) => onChange({ kind: "kpi", kpiId, month })} />
+        <TeamBreakdown config={config} state={state} cells={team.cells} onPick={(kpiId) => onChange({ kind: "kpi", kpiId, month, member })} />
       </Modal>
     );
   }
@@ -165,20 +196,20 @@ export function DashboardDrill({
       open
       onClose={onClose}
       size="xl"
-      title={month ? `${kpi.shortName}, ${month.label}` : kpi.shortName}
+      title={[kpi.shortName, member?.name, month?.label].filter(Boolean).join(", ")}
       subtitle={`${kpi.measure} · ${range}`}
       footer={
         <>
-          <button type="button" className={cn(linkCls, "mr-auto")} onClick={() => onChange({ kind: "team", month })}>
-            ← All team KPIs
+          <button type="button" className={cn(linkCls, "mr-auto")} onClick={() => onChange({ kind: "team", month, member })}>
+            ← All {member ? `of ${member.name}'s` : "team"} KPIs
           </button>
           {log && src ? (
             <Link
-              href={`/${config.id}/logs/${log.key}${logFilterQuery({ date: src.date, from: startIso, to: endIso })}`}
+              href={`/${config.id}/logs/${log.key}${logFilterQuery({ date: src.date, from: startIso, to: endIso, by: member ? { field: src.credit, name: member.name } : undefined })}`}
               className={linkCls}
               onClick={onClose}
             >
-              Open {log.label}, filtered to this period <ArrowRight className="h-3.5 w-3.5" />
+              Open {log.label}, filtered to this period{member ? ` and ${member.name}` : ""} <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           ) : null}
         </>
@@ -192,7 +223,7 @@ export function DashboardDrill({
         </span>
       </div>
       {log && src ? (
-        <KpiEntries config={config} state={state} logKey={log.key} dateKey={src.date} creditKey={src.credit} uses={src.uses ?? []} period={period} now={now} onDone={onClose} />
+        <KpiEntries config={config} state={state} logKey={log.key} dateKey={src.date} creditKey={src.credit} uses={src.uses ?? []} memberName={member?.name ?? null} period={period} now={now} onDone={onClose} />
       ) : (
         <EmptyState title="No log behind this KPI" message="Its value is not built from log entries." />
       )}
@@ -367,6 +398,7 @@ function KpiEntries({
   dateKey,
   creditKey,
   uses,
+  memberName,
   period,
   now,
   onDone,
@@ -377,6 +409,8 @@ function KpiEntries({
   dateKey: string;
   creditKey: string;
   uses: string[];
+  /** only the entries credited to this person; null for the whole team. */
+  memberName: string | null;
   period: Period;
   now: Date;
   onDone: () => void;
@@ -389,7 +423,7 @@ function KpiEntries({
     storyPointDefaults: storyPointDefaults(config, state.config),
   };
   const rows = (state.records[logKey] ?? [])
-    .filter((r) => inPeriod(r[dateKey], period.start, period.end))
+    .filter((r) => inPeriod(r[dateKey], period.start, period.end) && ownedBy(r, creditKey, memberName))
     .sort((a, b) => (toDate(b[dateKey])?.getTime() ?? 0) - (toDate(a[dateKey])?.getTime() ?? 0));
 
   const fieldCol = (key: string): Column | null => {
@@ -402,11 +436,11 @@ function KpiEntries({
   const extra = [creditKey, dateKey, ...uses, ...log.derived.map((d) => d.key)].filter((k, i, all) => all.indexOf(k) === i);
   const columns = extra.map(fieldCol).filter((c): c is Column => !!c);
 
-  if (rows.length === 0) return <EmptyState title="No entries in this period" message={`Nothing in ${log.label} is dated in the selected period.`} />;
+  if (rows.length === 0) return <EmptyState title="No entries in this period" message={`Nothing in ${log.label} is dated in the selected period${memberName ? ` for ${memberName}` : ""}.`} />;
   return (
     <div>
       <p className="mb-2 text-xs text-muted">
-        {rows.length} {rows.length === 1 ? "entry" : "entries"} in {log.label} dated in the period. Click one to open it.
+        {rows.length} {rows.length === 1 ? "entry" : "entries"} in {log.label} dated in the period{memberName ? ` credited to ${memberName}` : ""}. Click one to open it.
       </p>
       <div className="overflow-x-auto rounded-lg border border-border/70">
         <table className="w-full text-sm">

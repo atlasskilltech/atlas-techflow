@@ -73,6 +73,12 @@ describe("filters carried in a link", () => {
     expect(f.datePreset).toBe("any");
   });
 
+  it("carries one person on a field, and ignores an unknown field", () => {
+    const f = filtersFromQuery(new URLSearchParams(logFilterQuery({ by: { field: "assignedTo", name: "Asha Rao" } })), log)!;
+    expect(f.fields).toEqual({ assignedTo: ["Asha Rao"] });
+    expect(filtersFromQuery(new URLSearchParams("by=nope:Asha"), log)!.fields).toEqual({});
+  });
+
   it("drops only the filter keys from a query", () => {
     expect(withoutLogFilterQuery(new URLSearchParams("red=1&open=x&from=2026-01-01")).toString()).toBe("open=x");
   });
