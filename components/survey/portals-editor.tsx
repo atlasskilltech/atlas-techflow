@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
+import { Input } from "@/components/ui/field";
+import { Combobox } from "@/components/ui/combobox";
 import { MAX_OWNERS, type PortalOwner, type SurveyDef } from "@/lib/survey/def";
 import { surveyApi } from "./api";
-import { useHrDirectory, type HrDir } from "./hr";
+import { personKey, splitKey, useHrDirectory, type HrDir } from "./hr";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -119,38 +120,55 @@ function OwnerList({
   onChange: (list: PortalOwner[]) => void;
 }) {
   const [email, setEmail] = useState("");
-  const [dept, setDept] = useState("");
-  const [person, setPerson] = useState("");
+  const [depts, setDepts] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>([]); // personKey()s
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // pick Department → Person from HRMS; type an e-mail when HRMS can't be read, or by choice
+  // pick Departments → People from HRMS (several of each, with search); type an e-mail when HRMS can't be read, or by choice
   const pick = !typed && !!dir?.departments.length;
-  const people = dept ? (dir?.people[dept] ?? []) : [];
+  const people = depts.flatMap((d) =>
+    (dir?.people[d] ?? []).map((x) => ({
+      value: personKey(d, x.name),
+      label: x.name,
+      hint: [x.designation, depts.length > 1 ? d : ""].filter(Boolean).join(" · ") || undefined,
+    })),
+  );
+  const room = MAX_OWNERS - owners.length;
   const add = async () => {
-    let by: { email: string } | { department: string; name: string };
+    let asks: ({ email: string } | { department: string; name: string })[];
     if (pick) {
-      if (!dept || !person) return setError("Choose the department, then the person.");
-      if (owners.some((o) => o.name === person && o.department === dept)) return setError("Already an owner.");
-      by = { department: dept, name: person };
+      if (!picked.length) return setError("Choose the department(s), then the people.");
+      asks = picked
+        .map(splitKey)
+        .filter((p) => !owners.some((o) => o.name === p.name && o.department === p.department))
+        .map((p) => ({ department: p.department, name: p.name }));
+      if (!asks.length) return setError("They are already owners.");
     } else {
       const e = email.trim().toLowerCase();
       if (!EMAIL.test(e)) return setError("Type a full e-mail address.");
       if (owners.some((o) => o.email === e)) return setError("Already an owner.");
-      by = { email: e };
+      asks = [{ email: e }];
     }
+    if (asks.length > room) return setError(`A portal can have at most ${MAX_OWNERS} owners; pick ${room} or fewer.`);
     setBusy(true);
     setError("");
-    try {
-      const { owner } = await surveyApi.lookupOwner(surveyId, by);
-      if (owners.some((o) => o.email === owner.email)) setError("Already an owner.");
-      else onChange([...owners, owner]);
+    const next = [...owners];
+    const problems: string[] = [];
+    for (const by of asks) {
+      try {
+        const { owner } = await surveyApi.lookupOwner(surveyId, by);
+        if (!next.some((o) => o.email === owner.email)) next.push(owner);
+      } catch (err) {
+        problems.push(err instanceof Error ? err.message : "Could not check the owner in HRMS.");
+      }
+    }
+    if (next.length > owners.length) onChange(next);
+    setBusy(false);
+    setError(problems.slice(0, 2).join(" ") + (problems.length > 2 ? ` (+${problems.length - 2} more)` : ""));
+    if (!problems.length) {
       setEmail("");
-      setPerson("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check the owner in HRMS.");
-    } finally {
-      setBusy(false);
+      setPicked([]);
     }
   };
   return (
@@ -181,41 +199,36 @@ function OwnerList({
         <div className="flex flex-wrap items-center gap-2">
           {pick ? (
             <>
-              <Select
-                value={dept}
-                aria-label={`Department of the owner of ${portal}`}
-                onChange={(e) => {
-                  setDept(e.target.value);
-                  setPerson("");
+              <Combobox
+                multiple
+                values={depts}
+                onChangeMulti={(v) => {
+                  setDepts(v);
+                  setPicked((p) => p.filter((k) => v.includes(splitKey(k).department)));
                   setError("");
                 }}
-                className="h-8 w-48 text-xs"
-              >
-                <option value="">Department…</option>
-                {dir!.departments.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                value={person}
-                aria-label={`Owner of ${portal}`}
-                disabled={!dept}
-                onChange={(e) => {
-                  setPerson(e.target.value);
+                options={dir!.departments.map((d) => ({ value: d, label: d, hint: dir!.people[d]?.length ? `${dir!.people[d].length} people` : undefined }))}
+                placeholder="Departments…"
+                searchThreshold={0}
+                size="sm"
+                aria-label={`Departments of the owners of ${portal}`}
+                className="w-56"
+              />
+              <Combobox
+                multiple
+                values={picked}
+                onChangeMulti={(v) => {
+                  setPicked(v);
                   setError("");
                 }}
-                className="h-8 w-52 text-xs"
-              >
-                <option value="">{dept && !people.length ? "Nobody in HRMS" : "Person…"}</option>
-                {people.map((x) => (
-                  <option key={x.name} value={x.name}>
-                    {x.name}
-                    {x.designation ? ` · ${x.designation}` : ""}
-                  </option>
-                ))}
-              </Select>
+                options={people}
+                placeholder={!depts.length ? "Choose departments first" : people.length ? "People…" : "Nobody in HRMS"}
+                disabled={!depts.length}
+                searchThreshold={0}
+                size="sm"
+                aria-label={`Owners of ${portal}`}
+                className="w-60"
+              />
             </>
           ) : (
             <Input
@@ -236,8 +249,9 @@ function OwnerList({
               className="h-8 min-w-0 max-w-xs text-sm"
             />
           )}
-          <Button size="sm" variant="outline" onClick={() => void add()} disabled={busy || (pick ? !person : !email.trim())}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />} Add owner
+          <Button size="sm" variant="outline" onClick={() => void add()} disabled={busy || (pick ? !picked.length : !email.trim())}>
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}{" "}
+            {pick && picked.length > 1 ? `Add ${picked.length} owners` : "Add owner"}
           </Button>
           {!!dir?.departments.length && (
             <button

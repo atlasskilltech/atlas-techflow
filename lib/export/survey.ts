@@ -5,7 +5,7 @@
  * (one row per person per portal). Built with ExcelJS, client-side.
  */
 import ExcelJS from "exceljs";
-import { questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
+import { ownerList, questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
@@ -241,6 +241,94 @@ export async function downloadResponsesExcel(def: SurveyDef, responses: SurveyRe
   const { triggerDownload } = await import("./excel");
   const buf = await buildResponsesWorkbook(def, responses, filter).xlsx.writeBuffer();
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), responsesFilename(def, filter));
+}
+
+/**
+ * "Export" on the Portal owners list: one row per portal per owner (portals
+ * with no owner too, so the gaps show), whether they answered and, if so, their
+ * own scores for that portal; then a summary per portal.
+ */
+export function buildOwnersWorkbook(def: SurveyDef, responses: SurveyResponse[], ownerResponses: Record<string, string>, now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const owners = ownerList(def);
+  const byId = new Map(responses.map((r) => [r.id, r]));
+  const answerOf = (email: string) => byId.get(ownerResponses[email] ?? "");
+  const answered = owners.filter((o) => answerOf(o.email)).length;
+  const scored = def.questions.filter((q) => q.perPortal && (q.type === "rating" || q.type === "hours"));
+
+  const ws = wb.addWorksheet("Portal owners", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(
+    ws,
+    `${def.title}: portal owners`,
+    `${owners.length} owner${owners.length === 1 ? "" : "s"} · ${answered} answered · ${owners.length - answered} not yet · exported ${now.toISOString().slice(0, 10)}`,
+  );
+  const hoursQ = scored.filter((q) => q.type === "hours");
+  header(
+    ws.addRow([
+      "Portal",
+      "Owner",
+      "Designation",
+      "Department",
+      "E-mail",
+      "Status",
+      "Answered on",
+      ...scored.map((q) => questionText(q, "the portal")),
+      ...(hoursQ.length ? ["Hours saved / month", "Saving / month"] : []),
+    ]),
+  );
+  ws.getRow(4).height = 60;
+  const fixed = 7;
+  for (const portal of def.portals) {
+    const list = def.owners?.[portal] ?? [];
+    if (!list.length) {
+      const row = ws.addRow([portal, "No owner yet"]);
+      row.getCell(2).font = { italic: true, color: GREY };
+      continue;
+    }
+    for (const o of list) {
+      const r = answerOf(o.email);
+      const mine = r?.perPortal[portal] ?? {};
+      const hours = hoursQ.reduce((t, q) => t + (typeof mine[q.id] === "number" ? (mine[q.id] as number) : 0), 0);
+      const row = ws.addRow([
+        portal,
+        o.name || o.email,
+        o.designation,
+        o.department,
+        o.email,
+        r ? "Answered" : "Not yet",
+        r ? r.submittedAt.slice(0, 16).replace("T", " ") : null,
+        ...scored.map((q) => (typeof mine[q.id] === "number" ? (mine[q.id] as number) : null)),
+        ...(hoursQ.length ? (r ? [Math.round(hours * WEEKS_PER_MONTH * 10) / 10, Math.round(hours * WEEKS_PER_MONTH * def.hourlyCost)] : [null, null]) : []),
+      ]);
+      row.getCell(6).font = { bold: true, color: { argb: r ? "FF15803D" : "FFB45309" } };
+    }
+  }
+  if (hoursQ.length) ws.getColumn(fixed + scored.length + 2).numFmt = INR;
+  widths(ws, [22, 24, 24, 26, 32, 11, 16, ...scored.map(() => 16), ...(hoursQ.length ? [14, 14] : [])]);
+
+  const sum = wb.addWorksheet("By portal", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(sum, "Owners by portal", `₹${def.hourlyCost.toLocaleString("en-IN")} a man-hour`);
+  header(sum.addRow(["Portal", "Owners", "Answered", "Not yet", "Owner names"]));
+  for (const portal of def.portals) {
+    const list = def.owners?.[portal] ?? [];
+    const done = list.filter((o) => answerOf(o.email)).length;
+    sum.addRow([portal, list.length, done, list.length - done, list.map((o) => o.name || o.email).join(", ") || "No owner yet"]);
+  }
+  widths(sum, [24, 10, 10, 10, 60]);
+  return wb;
+}
+
+export function ownersFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Portal_Owners_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadOwnersExcel(def: SurveyDef, responses: SurveyResponse[], ownerResponses: Record<string, string>): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildOwnersWorkbook(def, responses, ownerResponses).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), ownersFilename(def));
 }
 
 export function surveyFilename(def: SurveyDef, date = new Date()): string {

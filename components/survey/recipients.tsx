@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Crown, X } from "lucide-react";
-import { Select } from "@/components/ui/field";
-import { cn } from "@/lib/utils";
+import { Building2, Crown, Users, X } from "lucide-react";
+import { Combobox } from "@/components/ui/combobox";
 import type { PortalOwner } from "@/lib/survey/def";
-import type { HrDir } from "./hr";
+import { personKey, splitKey, type HrDir } from "./hr";
 
 export interface Recipients {
   /** Whole departments: everyone in them. */
@@ -19,9 +18,9 @@ export const NO_RECIPIENTS: Recipients = { departments: [], people: [] };
 const samePerson = (a: { department: string; name: string }, b: { department: string; name: string }) => a.department === b.department && a.name === b.name;
 
 /**
- * Who gets the survey: choose a department, then tick the people in it (or
- * everyone). Portal owners are marked, so the owner of a portal can be picked
- * from their department; they get the owner's e-mail (rate your own portal).
+ * Who gets the survey: choose departments, then the people in them (several of
+ * each, with search), or everyone in them. Portal owners are marked, and can be
+ * picked in one click; they get the owner's e-mail (rate your own portal).
  */
 export function RecipientPicker({
   dir,
@@ -34,86 +33,86 @@ export function RecipientPicker({
   value: Recipients;
   onChange: (v: Recipients) => void;
 }) {
-  const [dept, setDept] = useState("");
-  const people = dept ? (dir.people[dept] ?? []) : [];
-  const whole = value.departments.includes(dept);
+  const [depts, setDepts] = useState<string[]>([]);
   const ownerOf = (d: string, name: string) => owners.find((o) => o.department === d && o.name === name);
-  const deptOwners = people.filter((p) => ownerOf(dept, p.name));
   const ownersByDept = new Map<string, number>();
   for (const o of owners) if (o.department) ownersByDept.set(o.department, (ownersByDept.get(o.department) ?? 0) + 1);
 
-  const togglePerson = (name: string) => {
-    const p = { department: dept, name };
-    const on = value.people.some((x) => samePerson(x, p));
-    onChange({ ...value, people: on ? value.people.filter((x) => !samePerson(x, p)) : [...value.people, p] });
-  };
-  const toggleWhole = () =>
-    onChange({
-      departments: whole ? value.departments.filter((d) => d !== dept) : [...value.departments, dept],
-      // everyone in the department covers the people picked from it
-      people: whole ? value.people : value.people.filter((x) => x.department !== dept),
-    });
-  const pickOwners = () => {
-    const add = deptOwners.map((p) => ({ department: dept, name: p.name })).filter((p) => !value.people.some((x) => samePerson(x, p)));
-    onChange({ ...value, people: [...value.people, ...add] });
-  };
+  // people of the departments being browsed (not those already sent to as a whole)
+  const browse = depts.filter((d) => !value.departments.includes(d));
+  const options = browse.flatMap((d) =>
+    (dir.people[d] ?? []).map((p) => {
+      const own = ownerOf(d, p.name);
+      return {
+        value: personKey(d, p.name),
+        label: own ? `${p.name} ★` : p.name,
+        hint: [own ? `Owner · ${own.portals.join(", ")}` : "", p.designation, browse.length > 1 ? d : ""].filter(Boolean).join(" · ") || undefined,
+      };
+    }),
+  );
+  const pickedHere = value.people.filter((p) => browse.includes(p.department)).map((p) => personKey(p.department, p.name));
+  const setPicked = (keys: string[]) =>
+    onChange({ ...value, people: [...value.people.filter((p) => !browse.includes(p.department)), ...keys.map(splitKey)] });
+  const ownersHere = browse.flatMap((d) => (dir.people[d] ?? []).filter((p) => ownerOf(d, p.name)).map((p) => personKey(d, p.name)));
+  const ownersLeft = ownersHere.filter((k) => !pickedHere.includes(k));
+  const everyone = browse.reduce((n, d) => n + (dir.people[d] ?? []).length, 0);
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department" className="h-9 w-full max-w-sm text-sm">
-          <option value="">Choose a department…</option>
-          {dir.departments.map((d) => (
-            <option key={d} value={d}>
-              {d}
-              {ownersByDept.get(d) ? ` · ${ownersByDept.get(d)} portal owner${ownersByDept.get(d) === 1 ? "" : "s"}` : ""}
-            </option>
-          ))}
-        </Select>
-        {dept && deptOwners.length > 0 && !whole && (
-          <button type="button" onClick={pickOwners} className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-accent px-2.5 py-1 text-xs font-medium text-primary">
-            <Crown className="h-3 w-3" /> Pick the portal owner{deptOwners.length === 1 ? "" : "s"} ({deptOwners.length})
-          </button>
-        )}
+      <div className="flex flex-wrap items-start gap-2">
+        <Combobox
+          multiple
+          values={depts}
+          onChangeMulti={setDepts}
+          options={dir.departments.map((d) => ({
+            value: d,
+            label: d,
+            hint: [`${(dir.people[d] ?? []).length} people`, ownersByDept.get(d) ? `${ownersByDept.get(d)} portal owner${ownersByDept.get(d) === 1 ? "" : "s"}` : ""]
+              .filter(Boolean)
+              .join(" · "),
+          }))}
+          placeholder="Departments…"
+          searchThreshold={0}
+          aria-label="Departments"
+          className="w-full sm:w-80"
+        />
+        <Combobox
+          multiple
+          values={pickedHere}
+          onChangeMulti={setPicked}
+          options={options}
+          placeholder={!depts.length ? "Choose departments first" : !browse.length ? "Everyone in them is chosen" : options.length ? "People…" : "Nobody in HRMS"}
+          disabled={!browse.length}
+          searchThreshold={0}
+          aria-label="People"
+          className="w-full sm:w-80"
+        />
       </div>
-
-      {dept && (
-        <div className="rounded-lg border border-border">
-          <label className="flex cursor-pointer items-center gap-2.5 border-b border-border bg-surface-2 px-3 py-2 text-sm font-medium text-foreground">
-            <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={whole} onChange={toggleWhole} />
-            Everyone in {dept} ({people.length})
-          </label>
-          {people.length === 0 ? (
-            <p className="px-3 py-3 text-sm text-muted">HRMS lists nobody in this department.</p>
-          ) : (
-            <ul className="scroll-thin grid max-h-64 gap-x-4 overflow-y-auto px-3 py-2 sm:grid-cols-2">
-              {people.map((p) => {
-                const own = ownerOf(dept, p.name);
-                const on = whole || value.people.some((x) => samePerson(x, { department: dept, name: p.name }));
-                return (
-                  <li key={p.name}>
-                    <label className={cn("flex items-start gap-2.5 rounded px-1 py-1.5 text-sm", whole ? "opacity-60" : "cursor-pointer hover:bg-surface-2")}>
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
-                        checked={on}
-                        disabled={whole}
-                        onChange={() => togglePerson(p.name)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-foreground">{p.name}</span>
-                        {p.designation && <span className="block text-[11px] text-muted">{p.designation}</span>}
-                        {own && (
-                          <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-px text-[10px] font-medium text-primary">
-                            <Crown className="h-2.5 w-2.5" /> Owner · {own.portals.join(", ")}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
+      {browse.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {ownersLeft.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPicked([...pickedHere, ...ownersLeft])}
+              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-accent px-2.5 py-1 text-xs font-medium text-primary"
+            >
+              <Crown className="h-3 w-3" /> Pick the portal owner{ownersLeft.length === 1 ? "" : "s"} ({ownersLeft.length})
+            </button>
+          )}
+          {everyone > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  departments: [...value.departments, ...browse],
+                  // everyone in a department covers the people picked from it
+                  people: value.people.filter((p) => !browse.includes(p.department)),
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs text-foreground hover:border-primary/40"
+            >
+              <Users className="h-3 w-3" /> Everyone in {browse.length === 1 ? browse[0] : `these ${browse.length} departments`} ({everyone})
+            </button>
           )}
         </div>
       )}

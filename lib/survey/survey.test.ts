@@ -16,12 +16,12 @@ import {
   type SurveyResponse,
 } from "./def";
 import { WEEKS_PER_MONTH, analyseSurvey, responseHours } from "./analysis";
-import { answeredBy, inviteResponseId, surveyToken, verifySurveyToken } from "./token";
+import { answeredBy, inviteResponseId, responsesOf, surveyToken, verifySurveyToken } from "./token";
 import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildResponsesWorkbook, buildSurveyWorkbook, responsesFilename } from "@/lib/export/survey";
+import { buildOwnersWorkbook, buildResponsesWorkbook, buildSurveyWorkbook, responsesFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -364,5 +364,37 @@ describe("invitation recipients", () => {
     const dir = { departments: ["A", "B"], people: { A: [{ name: "x", designation: null }, { name: "y", designation: null }], B: [{ name: "z", designation: null }] } };
     expect(recipientCount(dir, { departments: ["A"], people: [{ department: "A", name: "x" }, { department: "B", name: "z" }] })).toBe(3);
     expect(recipientCount(null, { departments: [], people: [{ department: "B", name: "z" }] })).toBe(1);
+  });
+});
+
+describe("portal owners export", () => {
+  it("has a row per portal per owner with their own scores, gaps marked, and a summary", async () => {
+    const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+    const ravi = { email: "ravi@atlas.edu", name: "Ravi K", department: "Tech Team", designation: "Lead" };
+    const d = { ...def, portals: ["ATLAS CRM", "ATLAS HRMS", "Procurement"], owners: { "ATLAS CRM": [asha, ravi], "ATLAS HRMS": [asha] } };
+    const r = { ...answer({ id: inviteResponseId(d.id, asha.email), dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 4, hours: 6, cost: 3 }, "ATLAS HRMS": { sat: 3, eff: 3, hours: 1, cost: 2 } } }), surveyId: d.id };
+    const ownerResponses = responsesOf(d.id, [r], [asha.email, ravi.email]);
+    expect(ownerResponses).toEqual({ "asha@atlas.edu": r.id });
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildOwnersWorkbook(d, [r], ownerResponses, new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const ws = back.getWorksheet("Portal owners")!;
+    expect(String(ws.getCell("A2").value)).toContain("2 owners · 1 answered · 1 not yet");
+    const head = (ws.getRow(4).values as unknown[]).slice(1);
+    const col = (label: string) => head.indexOf(label) + 1;
+    const rows = [5, 6, 7, 8].map((n) => ws.getRow(n));
+    expect(rows.map((x) => [x.getCell(1).value, x.getCell(2).value, x.getCell(6).value])).toEqual([
+      ["ATLAS CRM", "Asha Rao", "Answered"],
+      ["ATLAS CRM", "Ravi K", "Not yet"],
+      ["ATLAS HRMS", "Asha Rao", "Answered"],
+      ["Procurement", "No owner yet", null],
+    ]);
+    const sat = head.findIndex((h) => String(h).startsWith("Overall, how satisfied")) + 1;
+    expect(rows[0].getCell(sat).value).toBe(5);
+    expect(rows[2].getCell(sat).value).toBe(3);
+    expect(rows[1].getCell(sat).value).toBeNull();
+    expect(rows[0].getCell(col("Saving / month")).value).toBe(Math.round(6 * WEEKS_PER_MONTH * d.hourlyCost));
+    const sum = back.getWorksheet("By portal")!;
+    expect((sum.getRow(5).values as unknown[]).slice(1)).toEqual(["ATLAS CRM", 2, 1, 1, "Asha Rao, Ravi K"]);
+    expect(sum.getRow(7).getCell(5).value).toBe("No owner yet");
   });
 });
