@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Download } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { periodFromState, scoreAllMembers, teamScore } from "@/lib/kpi/engine";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { DateRangeControl } from "@/components/kpi/controls";
 import { attainTone, formatActual, formatTarget } from "@/components/kpi/format";
@@ -32,12 +35,47 @@ export default function ActualsPage() {
     return n;
   }, [team.cells, st]);
 
+  // Export: the table below and the whole team's KPIs, for this period.
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const exportActuals = async () => {
+    setExporting(true);
+    try {
+      const { downloadActualsExcel } = await import("@/lib/export/actuals");
+      await downloadActualsExcel({
+        config,
+        rows,
+        team,
+        kpis,
+        targets: Object.fromEntries(kpis.map(({ k }) => [k.id, state.config.targets[k.id]?.wholeTeam ?? 0])),
+        period,
+        thresholds: st,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export Team Actuals.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Team Actuals"
         description="Actual KPI values by member for the selected period, against whole-team targets. Read-only."
-        action={<DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeControl start={state.period.start} end={state.period.end} onChange={setPeriod} compact />
+            <Button
+              variant="outline"
+              onClick={() => void exportActuals()}
+              disabled={exporting || rows.length === 0}
+              title="Download Team Actuals for this period (Excel): every member's actuals and the whole team's KPIs"
+            >
+              <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export"}
+            </Button>
+          </div>
+        }
       />
       <StatGrid count={5} className="mb-4">
         <StatTile value={String(rows.length)} label="Team members" sub={`${kpis.length} KPIs`} color={TILE_ACCENTS[0]} />
