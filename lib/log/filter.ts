@@ -142,7 +142,7 @@ export function logActiveCount(f: LogFilters): number {
 // ── Filters carried in a link (the Dashboard's drill-downs) ─────────────────
 
 /** The query keys a link to a log page may carry to open it filtered. */
-const QUERY_KEYS = ["date", "from", "to", "red", "q"] as const;
+const QUERY_KEYS = ["date", "from", "to", "red", "q", "by"] as const;
 
 export interface LogFilterQuery {
   /** the date field the range is on (defaults to the log's main date). */
@@ -153,9 +153,11 @@ export interface LogFilterQuery {
   /** only the red rows (overdue / past SLA / late / reworked). */
   red?: boolean;
   q?: string;
+  /** one person on a field, e.g. { field: "assignedTo", name: "Asha" }. */
+  by?: { field: string; name: string };
 }
 
-/** `?date=…&from=…&to=…&red=1&q=…` for a link that opens a log filtered. */
+/** `?date=…&from=…&to=…&red=1&q=…&by=field:name` for a link that opens a log filtered. */
 export function logFilterQuery(q: LogFilterQuery): string {
   const p = new URLSearchParams();
   if (q.date) p.set("date", q.date);
@@ -163,6 +165,7 @@ export function logFilterQuery(q: LogFilterQuery): string {
   if (q.to) p.set("to", q.to);
   if (q.red) p.set("red", "1");
   if (q.q) p.set("q", q.q);
+  if (q.by) p.set("by", `${q.by.field}:${q.by.name}`);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -172,7 +175,7 @@ export function hasLogFilterQuery(params: URLSearchParams): boolean {
   return QUERY_KEYS.some((k) => params.has(k));
 }
 
-/** The filters a link asks for, over a clean slate; null when it asks for none. An unknown date field is ignored. */
+/** The filters a link asks for, over a clean slate; null when it asks for none. An unknown field is ignored. */
 export function filtersFromQuery(params: URLSearchParams, log: LogDef): LogFilters | null {
   if (!hasLogFilterQuery(params)) return null;
   const f = emptyLogFilters(log);
@@ -188,6 +191,11 @@ export function filtersFromQuery(params: URLSearchParams, log: LogDef): LogFilte
   }
   if (params.get("red") === "1") f.redOnly = true;
   f.q = params.get("q") ?? "";
+  const by = params.get("by");
+  const at = by ? by.indexOf(":") : -1;
+  if (by && at > 0 && at < by.length - 1 && log.fields.some((x) => x.key === by.slice(0, at))) {
+    f.fields = { [by.slice(0, at)]: [by.slice(at + 1)] };
+  }
   return f;
 }
 

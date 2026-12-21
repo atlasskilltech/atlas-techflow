@@ -94,19 +94,36 @@ export interface BarPoint {
   color?: string;
 }
 
-/** Generic value-by-month / value-by-category bar chart. */
+/**
+ * Generic value-by-month / value-by-category bar chart.
+ * `onBarClick`: called with the index of the bar clicked (anywhere in its column) that has a value.
+ */
 export function ValueBarChart({
   data,
   height = 240,
   asPercent = false,
+  onBarClick,
 }: {
   data: BarPoint[];
   height?: number;
   asPercent?: boolean;
+  onBarClick?: (index: number) => void;
 }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
+      <BarChart
+        data={data}
+        margin={{ top: 8, right: 12, bottom: 4, left: -16 }}
+        onClick={
+          onBarClick
+            ? (st) => {
+                const i = Number(st.activeTooltipIndex ?? st.activeIndex);
+                if (Number.isInteger(i) && data[i] && data[i].value !== null) onBarClick(i);
+              }
+            : undefined
+        }
+        style={onBarClick ? { cursor: "pointer" } : undefined}
+      >
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} />
         <YAxis

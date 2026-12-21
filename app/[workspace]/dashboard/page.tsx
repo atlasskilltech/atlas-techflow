@@ -21,7 +21,7 @@ import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
 import { DateRangeControl } from "@/components/kpi/controls";
 import { ScoreTrendChart } from "@/components/charts/charts";
 import { attainBg, attainTone, formatActual, formatTarget } from "@/components/kpi/format";
-import { DashboardDrill, type Drill, type RedRow } from "@/components/kpi/dashboard-drill";
+import { ScoreDrill, type Drill, type RedRow } from "@/components/kpi/score-drill";
 
 const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
 
@@ -326,7 +326,7 @@ export default function DashboardPage() {
         </div>
       </Section>
 
-      <DashboardDrill
+      <ScoreDrill
         drill={drill}
         onChange={setDrill}
         onClose={() => setDrill(null)}
