@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, Plus } from "lucide-react";
+import { ClipboardCheck, Download, Plus } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
@@ -12,8 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
-import { surveyApi } from "@/components/survey/api";
-import type { SurveyDef } from "@/lib/survey/def";
+import { surveyApi, type SurveyListRow } from "@/components/survey/api";
 
 const STATUS_TONE = { draft: "slate", open: "green", closed: "amber" } as const;
 
@@ -23,7 +22,8 @@ export default function SurveysPage() {
   const router = useRouter();
   const toast = useToast();
   const allowed = can(user?.role, "editTargets");
-  const [rows, setRows] = useState<{ def: SurveyDef; responses: number; analysedAt: string | null }[] | null>(null);
+  const [rows, setRows] = useState<SurveyListRow[] | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -53,6 +53,19 @@ export default function SurveysPage() {
     }
   };
 
+  const exportList = async () => {
+    if (!rows?.length) return;
+    setExporting(true);
+    try {
+      const { downloadSurveyListExcel } = await import("@/lib/export/survey");
+      await downloadSurveyListExcel(rows, config.name);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the surveys.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -60,9 +73,14 @@ export default function SurveysPage() {
         description="Ask the people who use the ATLAS portals how much time and money each one saves them, and get a report of what is cutting costs and improving efficiency, by portal, department and function."
         action={
           allowed ? (
-            <Button onClick={() => void create()} disabled={creating}>
-              <Plus className="h-4 w-4" /> {creating ? "Creating…" : "New survey"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => void exportList()} disabled={exporting || !rows?.length}>
+                <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export"}
+              </Button>
+              <Button onClick={() => void create()} disabled={creating}>
+                <Plus className="h-4 w-4" /> {creating ? "Creating…" : "New survey"}
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -99,6 +117,17 @@ export default function SurveysPage() {
                 <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
                   {r.responses} <span className="text-sm font-medium text-muted">response{r.responses === 1 ? "" : "s"}</span>
                 </p>
+                {r.summary && r.summary.hoursPerMonth > 0 && (
+                  <p className="mt-1 text-xs text-foreground">
+                    {Math.round(r.summary.hoursPerMonth).toLocaleString("en-IN")} man-hours · ₹{r.summary.costPerMonth.toLocaleString("en-IN")} saved a month
+                    {r.summary.impact !== null ? ` · impact ${r.summary.impact}` : ""}
+                  </p>
+                )}
+                {r.summary && r.summary.owners > 0 && (
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    {r.summary.ownersAnswered} of {r.summary.owners} portal owner{r.summary.owners === 1 ? "" : "s"} answered
+                  </p>
+                )}
                 <p className="mt-1 text-[11px] text-muted">{r.analysedAt ? `AI analysis ${new Date(r.analysedAt).toLocaleDateString("en-GB")}` : "Not analysed yet"}</p>
               </Card>
             </Link>
