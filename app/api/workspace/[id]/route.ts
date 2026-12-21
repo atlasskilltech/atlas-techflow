@@ -165,12 +165,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         }
         if (!manager) {
           const mine = await memberByEmail(id, me.email);
-          // an entry shared by several people is editable by each of them; who it is
-          // assigned to stays as it was
+          // an entry shared by several people is editable by each of them; they may change
+          // who it is assigned to (teammates from the roster) but always stay on it
           if (!mine || !field || !hasValue(found.record[field], mine.name)) {
             return forbidden("You can only edit your own entries.");
           }
-          next[field] = found.record[field];
+          const roster = (await listRoster(id)).map((m) => m.name);
+          const multiple = !!config.logs.find((l) => l.key === found.logKey)?.fields.find((f) => f.key === field)?.multiple;
+          next[field] = field in op.patch ? employeeAssignees(next[field], mine.name, roster, multiple) : found.record[field];
         }
         const toProcurement = shouldPush(found.logKey, next);
         const toPortal = await shouldPushPortal(id, found.logKey, next);

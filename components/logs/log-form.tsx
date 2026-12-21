@@ -285,11 +285,9 @@ export function LogEntryForm({
                     : "No one found in this department in HRMS."
                   : "Could not load people from HRMS right now. Pick an HRMS department once it loads, or try again later."
               : lockedOwner && f.key === ownerKey
-                ? record
-                  ? "Only a manager can change who this is assigned to."
-                  : f.multiple
-                    ? "You are always on it. Add teammates who worked on it too."
-                    : f.help
+                ? f.multiple
+                  ? "You are always on it. Add teammates who worked on it too."
+                  : f.help
                 : f.help;
           return (
             <Field
@@ -324,7 +322,7 @@ export function LogEntryForm({
                     manage={manageFor(f, base)}
                     searchThreshold={f.allowOther ? 0 : undefined}
                     placeholder={waitingFor ? "Choose the department first" : f.multiple ? "Select one or more" : "—"}
-                    disabled={(!!lockedOwner && f.key === ownerKey && (!!record || !f.multiple)) || (f.hrSource === "people" && opts.length === 0)}
+                    disabled={(!!lockedOwner && f.key === ownerKey && !f.multiple) || (f.hrSource === "people" && opts.length === 0)}
                   />
                 ) : f.type === "rating" ? (
                   <Combobox

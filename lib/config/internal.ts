@@ -296,7 +296,7 @@ const logs: LogDef[] = [
       { key: "postReleaseDefects", label: "Post-release defects (7 days)", type: "number", min: 0 },
       { key: "criticalDefect7d", label: "Critical defect within 7 days?", type: "yesno", yesIsBad: true },
       { key: "downtimeMinutes", label: "Downtime during release (minutes)", type: "number", min: 0 },
-      { key: "remarks", label: "Remarks", type: "text" },
+      { key: "remarks", label: "Remarks", type: "text", multiline: true },
     ],
     derived: [{ key: "success", label: "Success", render: "flag" }],
   },
