@@ -43,6 +43,7 @@ export default function SurveyPage() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [respFilter, setRespFilter] = useState({ dept: "", portal: "" });
   const [saving, setSaving] = useState(false);
   const [analysing, setAnalysing] = useState(false);
 
@@ -137,6 +138,19 @@ export default function SurveyPage() {
     }
   };
 
+  const exportResponses = async () => {
+    setExporting(true);
+    try {
+      const { shown, label } = filterResponses(data.responses, respFilter);
+      const { downloadResponsesExcel } = await import("@/lib/export/survey");
+      await downloadResponsesExcel(saved, shown, label);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the responses.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportReport = async () => {
     setExporting(true);
     try {
@@ -217,6 +231,16 @@ export default function SurveyPage() {
             <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export report"}
           </Button>
         )}
+        {active === "responses" && (
+          <Button
+            variant="outline"
+            onClick={() => void exportResponses()}
+            disabled={exporting || (data.responses.length > 0 && !filterResponses(data.responses, respFilter).shown.length)}
+            title={respFilter.dept || respFilter.portal ? "The responses the filters show, as an Excel file" : "Every response, as an Excel file"}
+          >
+            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export responses"}
+          </Button>
+        )}
         {active === "share" && (
           <Button variant="outline" onClick={() => void exportShare()} disabled={exporting} title="The survey link and every portal owner's personal link, as an Excel file">
             <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export links"}
@@ -258,6 +282,8 @@ export default function SurveyPage() {
       {active === "responses" && (
         <Responses
           bundle={data}
+          filter={respFilter}
+          onFilter={setRespFilter}
           onDelete={async (rid) => {
             const ok = await confirm({ title: "Delete this response?", message: "It is removed from the report for good.", confirmLabel: "Delete", danger: true });
             if (!ok) return;
@@ -498,35 +524,40 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
   );
 }
 
-function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: string) => void }) {
+/** The responses the Responses tab's filters leave, and a label for the file name. Pure. */
+function filterResponses(responses: SurveyBundle["responses"], f: { dept: string; portal: string }) {
+  return {
+    shown: responses.filter((r) => (!f.dept || r.respondent.department === f.dept) && (!f.portal || r.portals.includes(f.portal))),
+    label: [f.dept, f.portal].filter(Boolean).join(" · "),
+  };
+}
+
+function Responses({
+  bundle,
+  filter,
+  onFilter,
+  onDelete,
+}: {
+  bundle: SurveyBundle;
+  filter: { dept: string; portal: string };
+  onFilter: (f: { dept: string; portal: string }) => void;
+  onDelete: (id: string) => void;
+}) {
   const { survey, responses } = bundle;
-  const toast = useToast();
-  const [dept, setDept] = useState("");
-  const [portal, setPortal] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { dept, portal } = filter;
+  const setDept = (v: string) => onFilter({ ...filter, dept: v });
+  const setPortal = (v: string) => onFilter({ ...filter, portal: v });
   if (!responses.length) {
     return (
       <Card>
-        <EmptyState title="No responses yet" message="Answers appear here as soon as they are sent." />
+        <EmptyState title="No responses yet" message="Answers appear here as soon as they are sent. Export responses already gives the sheet with its columns." />
       </Card>
     );
   }
   const depts = [...new Set(responses.map((r) => r.respondent.department))].sort();
   const portals = survey.portals.filter((p) => responses.some((r) => r.portals.includes(p)));
-  const shown = responses.filter((r) => (!dept || r.respondent.department === dept) && (!portal || r.portals.includes(portal)));
-  const filterLabel = [dept, portal].filter(Boolean).join(" · ");
+  const { shown } = filterResponses(responses, filter);
   const totalHours = shown.reduce((s, r) => s + responseHours(survey, r), 0);
-  const onExport = async () => {
-    setBusy(true);
-    try {
-      const { downloadResponsesExcel } = await import("@/lib/export/survey");
-      await downloadResponsesExcel(survey, shown, filterLabel);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not export the responses.");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -546,14 +577,9 @@ function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: 
             options={[{ value: "", label: "All" }, ...portals.map((p) => ({ value: p, label: p }))]}
           />
         </FilterBar>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted">
-            {shown.length} of {responses.length} · {Math.round(totalHours * 10) / 10} h saved / week
-          </span>
-          <Button variant="outline" onClick={() => void onExport()} disabled={busy || !shown.length}>
-            <Download className="h-4 w-4" /> {busy ? "Exporting…" : "Export"}
-          </Button>
-        </div>
+        <span className="text-xs text-muted">
+          {shown.length} of {responses.length} · {Math.round(totalHours * 10) / 10} h saved / week
+        </span>
       </div>
       {!shown.length ? (
         <EmptyState title="No responses match" message="Try another department or portal." />
