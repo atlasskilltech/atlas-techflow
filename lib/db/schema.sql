@@ -503,3 +503,30 @@ CREATE TABLE IF NOT EXISTS agent_proposals_techtrack (
   KEY idx_agent_proposals_status (status, expires_at),
   KEY idx_agent_proposals_time (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── Stakeholder surveys of the portals (lib/survey) ─────────────────────
+-- One row per survey (its definition and the last AI analysis), and one row
+-- per response. An invited person has one response row (answering again replaces it).
+CREATE TABLE IF NOT EXISTS surveys_techtrack (
+  survey_id     VARCHAR(64)   NOT NULL,
+  workspace_id  VARCHAR(32)   NOT NULL,
+  title         VARCHAR(255)  NOT NULL,
+  status        VARCHAR(16)   NOT NULL,
+  definition    MEDIUMTEXT    NOT NULL,
+  analysis      MEDIUMTEXT    NULL,
+  analysed_at   DATETIME(3)   NULL,
+  created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (survey_id),
+  KEY idx_surveys_ws (workspace_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS survey_responses_techtrack (
+  response_id   VARCHAR(64)   NOT NULL,
+  survey_id     VARCHAR(64)   NOT NULL,
+  department    VARCHAR(160)  NULL,
+  data          MEDIUMTEXT    NOT NULL,
+  submitted_at  DATETIME(3)   NOT NULL,
+  PRIMARY KEY (response_id),
+  KEY idx_survey_responses (survey_id, submitted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,0 +1,190 @@
+/**
+ * "Export report" on a survey: the report as an Excel file. Summary (the cost
+ * and efficiency parameters and the AI analysis), then By portal, By
+ * department, By function, Department × portal, Remarks and every Response
+ * (one row per person per portal). Built with ExcelJS, client-side.
+ */
+import ExcelJS from "exceljs";
+import { questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
+import { analyseSurvey, type GroupStat } from "@/lib/survey/analysis";
+import type { AiSurveyInsights } from "@/lib/survey/insights";
+
+const HEAD_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
+const GREY = { argb: "FF6B7280" };
+const INR = '"₹"#,##0';
+
+function header(row: ExcelJS.Row) {
+  row.eachCell((c) => {
+    c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    c.fill = HEAD_FILL;
+    c.alignment = { vertical: "middle", wrapText: true };
+  });
+}
+
+function title(ws: ExcelJS.Worksheet, text: string, sub?: string) {
+  ws.addRow([text]).font = { bold: true, size: 14 };
+  if (sub) ws.addRow([sub]).font = { color: GREY };
+  ws.addRow([]);
+}
+
+function widths(ws: ExcelJS.Worksheet, w: number[]) {
+  w.forEach((v, i) => (ws.getColumn(i + 1).width = v));
+}
+
+function groupSheet(wb: ExcelJS.Workbook, name: string, label: string, rows: GroupStat[]) {
+  const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3 }] });
+  title(ws, name);
+  header(ws.addRow([label, "Respondents", "Man-hours saved / week", "Man-hours saved / month", "Est. saving / month (₹)", "Impact (0–100)", "Satisfaction (1–5)"]));
+  for (const r of rows) {
+    const row = ws.addRow([r.name, r.respondents, r.hoursPerWeek, r.hoursPerMonth, r.costPerMonth, r.impact, r.satisfaction]);
+    row.getCell(5).numFmt = INR;
+  }
+  widths(ws, [34, 12, 14, 14, 18, 12, 14]);
+}
+
+export function buildSurveyWorkbook(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights | null, now = new Date()): ExcelJS.Workbook {
+  const a = analyseSurvey(def, responses);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+
+  // Summary
+  const s = wb.addWorksheet("Summary");
+  title(s, def.title, `Report of ${now.toISOString().slice(0, 10)} · ${a.responses} responses · cost of a man-hour ₹${def.hourlyCost}`);
+  header(s.addRow(["Parameter", "Value", "How it is worked out"]));
+  const kv: [string, number | string | null, string, string?][] = [
+    ["Responses", a.responses, "People who answered"],
+    ["Departments covered", a.departments, ""],
+    ["Portals used", a.portalsUsed, "Portals with at least one answer"],
+    ["Man-hours saved per week", a.hoursPerWeek, "Sum of “hours saved a week” answers"],
+    ["Man-hours saved per month", a.hoursPerMonth, "Per week × 52 / 12"],
+    ["Estimated saving per month (₹)", a.costPerMonth, "Man-hours per month × cost of a man-hour", INR],
+    ["Estimated saving per year (₹)", a.costPerYear, "Man-hours per week × 52 × cost of a man-hour", INR],
+    ["Impact index (0–100)", a.impact, "Average efficiency / cost / time / insight rating, 1 → 0 and 5 → 100"],
+    ["Satisfaction (1–5)", a.satisfaction, "Average satisfaction rating"],
+    ...a.dimensions.map((d): [string, number | null, string] => [`${d.label} (1–5)`, d.avg.avg, `${d.avg.n} answers`]),
+    ...a.overallRatings.map((o): [string, number | null, string] => [o.question, o.avg.avg, `${o.avg.n} answers (1–5)`]),
+  ];
+  for (const [k, v, how, fmt] of kv) {
+    const row = s.addRow([k, v, how]);
+    if (fmt) row.getCell(2).numFmt = fmt;
+    row.getCell(3).font = { color: GREY };
+  }
+  if (ai) {
+    s.addRow([]);
+    s.addRow(["AI analysis"]).font = { bold: true, size: 12 };
+    const sum = s.addRow([ai.summary]);
+    s.mergeCells(sum.number, 1, sum.number, 3);
+    sum.getCell(1).alignment = { wrapText: true, vertical: "top" };
+    sum.height = Math.min(200, 15 * Math.ceil(ai.summary.length / 110) + 6);
+    const block = (head: string, cols: string[], rows: (string | number)[][]) => {
+      if (!rows.length) return;
+      s.addRow([]);
+      s.addRow([head]).font = { bold: true };
+      header(s.addRow(cols));
+      for (const r of rows) s.addRow(r).eachCell((c) => (c.alignment = { wrapText: true, vertical: "top" }));
+    };
+    block("What is reducing cost", ["Parameter", "Detail", "Portals"], ai.costDrivers.map((c) => [c.parameter, c.detail, c.portals.join(", ")]));
+    block("Where efficiency improved", ["Area", "Detail", "Portals"], ai.efficiencyGains.map((c) => [c.area, c.detail, c.portals.join(", ")]));
+    block("Recommendations", ["Action", "Expected impact", "Portal · priority"], ai.recommendations.map((r) => [r.action, r.impact, `${r.portal || "—"} · ${r.priority}`]));
+    block("Pain points", ["Issue", "Portals", "Severity · mentions"], ai.painPoints.map((p) => [p.issue, p.portals.join(", "), `${p.severity} · ${p.mentions}`]));
+    block("Portal by portal", ["Portal · sentiment", "Strengths", "Issues"], ai.portals.map((p) => [`${p.portal} · ${p.sentiment}`, p.strengths.join("; "), p.issues.join("; ")]));
+    block("By department", ["Department", "Insight", ""], ai.departments.map((d) => [d.department, d.insight, ""]));
+    block("Move into a portal next", ["Process", "", ""], ai.nextToDigitise.map((x) => [x, "", ""]));
+  }
+  widths(s, [40, 60, 50]);
+
+  // By portal
+  const p = wb.addWorksheet("By portal", { views: [{ state: "frozen", ySplit: 3 }] });
+  title(p, "By portal");
+  const ratingQs = def.questions.filter((q) => q.perPortal && q.type === "rating");
+  header(
+    p.addRow([
+      "Portal",
+      "Users",
+      "Man-hours / week",
+      "Man-hours / month",
+      "Est. saving / month (₹)",
+      "Hours per user / week",
+      "Impact (0–100)",
+      "Satisfaction (1–5)",
+      ...ratingQs.map((q) => questionText(q, "the portal")),
+      "Most reduced",
+      "Top departments",
+    ]),
+  );
+  p.getRow(p.lastRow!.number).height = 60;
+  for (const x of a.portals) {
+    const row = p.addRow([
+      x.name,
+      x.respondents,
+      x.hoursPerWeek,
+      x.hoursPerMonth,
+      x.costPerMonth,
+      x.avgHours,
+      x.impact,
+      x.satisfaction,
+      ...ratingQs.map((q) => x.ratings[q.id]?.avg ?? null),
+      x.reduced.map((r) => `${r.option} (${r.count})`).join(", "),
+      x.departments.slice(0, 5).map((d) => `${d.name} (${d.count})`).join(", "),
+    ]);
+    row.getCell(5).numFmt = INR;
+  }
+  widths(p, [26, 8, 12, 12, 16, 12, 11, 12, ...ratingQs.map(() => 16), 50, 50]);
+
+  groupSheet(wb, "By department", "Department", a.departmentStats);
+  groupSheet(wb, "By function", "Function", a.functionStats);
+
+  // Department × portal
+  if (a.grid.portals.length) {
+    const g = wb.addWorksheet("Department x portal", { views: [{ state: "frozen", xSplit: 1, ySplit: 3 }] });
+    title(g, "Impact index (0–100): department × portal");
+    header(g.addRow(["Department", ...a.grid.portals]));
+    for (const d of a.grid.departments) g.addRow([d, ...a.grid.portals.map((x) => a.grid.cells[d]?.[x]?.impact ?? null)]);
+    widths(g, [34, ...a.grid.portals.map(() => 14)]);
+  }
+
+  // Remarks
+  const r = wb.addWorksheet("Remarks", { views: [{ state: "frozen", ySplit: 3 }] });
+  title(r, "Written remarks");
+  header(r.addRow(["Portal", "Department", "Function", "Role level", "Question", "Remark"]));
+  for (const m of a.remarks) {
+    const row = r.addRow([m.portal ?? "Overall", m.department, m.function, m.level, m.question, m.text]);
+    row.getCell(6).alignment = { wrapText: true, vertical: "top" };
+  }
+  widths(r, [22, 26, 22, 22, 50, 80]);
+
+  // Responses: one row per person per portal, then their Overall answers
+  const raw = wb.addWorksheet("Responses", { views: [{ state: "frozen", ySplit: 3 }] });
+  title(raw, "Responses", def.anonymous ? "Anonymous survey: names and e-mails were not collected." : undefined);
+  const per = def.questions.filter((q) => q.perPortal);
+  const overall = def.questions.filter((q) => !q.perPortal);
+  const who = def.anonymous ? [] : ["Name", "E-mail"];
+  header(raw.addRow(["Submitted", ...who, "Department", "Function", "Role level", "Usage", "Portal", ...per.map((q) => questionText(q, "the portal")), ...overall.map((q) => questionText(q))]));
+  raw.getRow(raw.lastRow!.number).height = 60;
+  const val = (v: unknown) => (Array.isArray(v) ? v.join(", ") : (v ?? null)) as ExcelJS.CellValue;
+  for (const x of responses) {
+    const base = [x.submittedAt.slice(0, 16).replace("T", " "), ...(def.anonymous ? [] : [x.respondent.name, x.respondent.email]), x.respondent.department, x.respondent.function, x.respondent.level, x.respondent.usage];
+    const portals = x.portals.length ? x.portals : [""];
+    portals.forEach((portal, i) => {
+      raw.addRow([
+        ...base,
+        portal || "—",
+        ...per.map((q) => (portal ? val(x.perPortal[portal]?.[q.id]) : null)),
+        ...overall.map((q) => (i === 0 ? val(x.overall[q.id]) : null)),
+      ]);
+    });
+  }
+  widths(raw, [16, ...(def.anonymous ? [] : [22, 28]), 26, 22, 22, 18, 22, ...per.map(() => 18), ...overall.map(() => 24)]);
+  return wb;
+}
+
+export function surveyFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadSurveyExcel(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights | null): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildSurveyWorkbook(def, responses, ai).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), surveyFilename(def));
+}

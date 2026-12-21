@@ -70,6 +70,31 @@ export async function chat(messages: ChatMessage[], tools: ToolDef[], timeoutMs 
   return msg;
 }
 
+/**
+ * One answer as a JSON object, no tools (reports, summaries). The prompt must
+ * ask for JSON. Throws AiError when the service fails or the answer isn't JSON.
+ */
+export async function completeJson(messages: ChatMessage[], timeoutMs = 90_000): Promise<unknown> {
+  const res = await fetch(`${API}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
+    body: JSON.stringify({ model: aiModel(), messages, response_format: { type: "json_object" }, temperature: 0.2 }),
+    signal: AbortSignal.timeout(Math.max(5_000, timeoutMs)),
+  }).catch((err: unknown) => {
+    const slow = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    console.error("[agent:openai:json]", err);
+    throw new AiError(slow ? "The AI service is slow right now. Please try again." : "The AI service could not be reached. Try again.", 504);
+  });
+  await failIfBad(res, "json");
+  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
+  const text = data.choices?.[0]?.message?.content ?? "";
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new AiError("The AI service gave an answer that could not be read. Try again.", 502);
+  }
+}
+
 async function failIfBad(res: Response, what: string): Promise<void> {
   if (res.ok) return;
   const detail = await res.text().catch(() => "");
