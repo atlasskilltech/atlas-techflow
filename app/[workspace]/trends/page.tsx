@@ -20,6 +20,9 @@ import { individualKpis, roleKpis, teamKpis } from "@/lib/kpi/settings";
 
 type Tab = "team" | "individual";
 
+/** A table value that opens its month (and KPI) in the drill-down. */
+const CELL_BTN = "-mx-1 rounded px-1 underline-offset-2 hover:bg-primary/10 hover:text-primary hover:underline";
+
 export default function TrendsPage() {
   const { config, state, now, setTrendFirstMonth } = useWorkspace();
   const [tab, setTab] = useState<Tab>("team");
@@ -161,7 +164,7 @@ export default function TrendsPage() {
             </div>
           </Section>
 
-          <Section id={sec("table")} title="Monthly table" note="actual KPI values, score and rating by month">
+          <Section id={sec("table")} title="Monthly table" note="actual KPI values, score and rating by month · click a value for what is behind it">
             <Card className="overflow-hidden">
               <div className="scroll-thin overflow-x-auto">
                 <table className="w-full border-collapse text-sm">
@@ -170,7 +173,13 @@ export default function TrendsPage() {
                       <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2 text-left font-semibold">KPI</th>
                       {series.map((m) => (
                         <th key={m.label} className="min-w-[64px] px-2 py-2 text-center font-semibold">
-                          {m.label}
+                          {m.score === null ? (
+                            m.label
+                          ) : (
+                            <button type="button" onClick={() => openMonth(m)} className={CELL_BTN} title={`See ${m.label}'s breakdown`}>
+                              {m.label}
+                            </button>
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -183,9 +192,16 @@ export default function TrendsPage() {
                         </td>
                         {series.map((m) => {
                           const cell = m.cells.find((c) => c.kpiId === k.id);
+                          const shown = formatActual(k.unit, cell?.actual ?? null);
                           return (
                             <td key={m.label} className="px-2 py-1.5 text-center tabular-nums text-muted">
-                              {formatActual(k.unit, cell?.actual ?? null)}
+                              {cell?.actual == null ? (
+                                shown
+                              ) : (
+                                <button type="button" onClick={() => openMonth(m, k.id)} className={CELL_BTN} title={`See the entries behind ${k.shortName}, ${m.label}`}>
+                                  {shown}
+                                </button>
+                              )}
                             </td>
                           );
                         })}
@@ -195,7 +211,13 @@ export default function TrendsPage() {
                       <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-foreground">Score</td>
                       {series.map((m) => (
                         <td key={m.label} className={cn("px-2 py-1.5 text-center tabular-nums", m.rating ? RATING_COLOR[m.rating].accent : "text-foreground")}>
-                          {m.score === null ? "—" : fmtPct(m.score, 0)}
+                          {m.score === null ? (
+                            "—"
+                          ) : (
+                            <button type="button" onClick={() => openMonth(m)} className={CELL_BTN} title={`See ${m.label}'s breakdown`}>
+                              {fmtPct(m.score, 0)}
+                            </button>
+                          )}
                         </td>
                       ))}
                     </tr>
@@ -203,7 +225,13 @@ export default function TrendsPage() {
                       <td className="sticky left-0 z-10 bg-surface-2 px-3 py-1.5 text-muted">Rating</td>
                       {series.map((m) => (
                         <td key={m.label} className={cn("px-2 py-1.5 text-center", m.rating ? RATING_COLOR[m.rating].accent : "text-muted")}>
-                          {m.rating ?? "—"}
+                          {m.rating ? (
+                            <button type="button" onClick={() => openMonth(m)} className={CELL_BTN} title={`See ${m.label}'s breakdown`}>
+                              {m.rating}
+                            </button>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                       ))}
                     </tr>
