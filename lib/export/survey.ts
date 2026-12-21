@@ -466,6 +466,55 @@ export async function downloadSurveyListExcel(rows: SurveyListItem[], team = "")
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), surveyListFilename(team));
 }
 
+/**
+ * "Export" on the Build tab: the survey as built (what is on screen, unsaved
+ * changes included): its settings, then the Survey setup sheet (questions,
+ * portals and owners).
+ */
+export function buildSetupWorkbook(def: SurveyDef, opts: { unsaved?: boolean } = {}, now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const ws = wb.addWorksheet("Settings");
+  title(ws, def.title, `Survey as built · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`);
+  header(ws.addRow(["Setting", "Value"]));
+  const owners = ownerList(def);
+  const rows: [string, string | number][] = [
+    ["Title", def.title],
+    ["Introduction", def.intro],
+    ["Status", STATUS_LABEL[def.status]],
+    ["Anonymous", def.anonymous ? "Yes: name and e-mail are not asked for" : "No"],
+    ["Cost of one man-hour (₹)", def.hourlyCost],
+    ["Portals", def.portals.length],
+    ["Portal owners", owners.length],
+    ["Portals with no owner", def.portals.filter((p) => !(def.owners?.[p] ?? []).length).join(", ") || "None"],
+    ["Questions asked for every portal", def.questions.filter((q) => q.perPortal).length],
+    ["Questions asked once (Overall)", def.questions.filter((q) => !q.perPortal).length],
+    ["Functions / areas of work", def.functions.join(", ")],
+    ["Created", `${def.createdAt.slice(0, 10)} by ${def.createdBy || "—"}`],
+    ["Last saved", def.updatedAt.slice(0, 16).replace("T", " ")],
+  ];
+  for (const [k, v] of rows) {
+    const row = ws.addRow([k, v]);
+    row.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    if (k.startsWith("Cost")) row.getCell(2).numFmt = INR;
+  }
+  widths(ws, [34, 100]);
+  setupSheet(wb, def);
+  return wb;
+}
+
+export function setupFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Setup_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadSetupExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildSetupWorkbook(def, opts).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), setupFilename(def));
+}
+
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
   return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;
