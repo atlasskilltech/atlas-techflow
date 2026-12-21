@@ -125,6 +125,18 @@ export default function SurveyPage() {
     }
   };
 
+  const exportShare = async () => {
+    setExporting(true);
+    try {
+      const [links, { downloadShareExcel }] = await Promise.all([surveyApi.links(id), import("@/lib/export/survey")]);
+      await downloadShareExcel(saved, links, data.responses.length);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the links.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportReport = async () => {
     setExporting(true);
     try {
@@ -203,6 +215,11 @@ export default function SurveyPage() {
         {active === "report" && (
           <Button variant="outline" onClick={() => void exportReport()} disabled={exporting} title="The report, every response and the survey's setup, as an Excel file">
             <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export report"}
+          </Button>
+        )}
+        {active === "share" && (
+          <Button variant="outline" onClick={() => void exportShare()} disabled={exporting} title="The survey link and every portal owner's personal link, as an Excel file">
+            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export links"}
           </Button>
         )}
         {active === "build" && (

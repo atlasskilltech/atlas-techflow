@@ -6,7 +6,7 @@
  * owners). Built with ExcelJS, client-side.
  */
 import ExcelJS from "exceljs";
-import { DIMENSIONS, QUESTION_TYPES, ownerList, questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
+import { DIMENSIONS, QUESTION_TYPES, ownerList, questionText, type PortalOwner, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat, type SurveySummary } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
@@ -513,6 +513,71 @@ export async function downloadSetupExcel(def: SurveyDef, opts: { unsaved?: boole
   const { triggerDownload } = await import("./excel");
   const buf = await buildSetupWorkbook(def, opts).xlsx.writeBuffer();
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), setupFilename(def));
+}
+
+export interface ShareLinks {
+  link: string;
+  owners: (PortalOwner & { portals: string[]; answered: boolean; link: string })[];
+}
+
+/**
+ * "Export" on the Share tab: the survey link, then every portal owner's
+ * personal link (send it on WhatsApp / Teams as well as by e-mail) with their
+ * portals and whether they have answered; portals with no owner are listed.
+ */
+export function buildShareWorkbook(def: SurveyDef, links: ShareLinks, responses: number, now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const answered = links.owners.filter((o) => o.answered).length;
+  const noOwner = def.portals.filter((p) => !(def.owners?.[p] ?? []).length);
+
+  const ws = wb.addWorksheet("Share");
+  title(ws, def.title, `Sharing the survey · exported ${now.toISOString().slice(0, 10)}`);
+  header(ws.addRow(["Item", "Value"]));
+  const rows: [string, string | number][] = [
+    ["Status", `${STATUS_LABEL[def.status]}${def.status === "open" ? "" : ": the link does not take answers until the survey is open"}`],
+    ["Survey link (anyone)", links.link],
+    ["Who it is for", "Anyone with the link can answer: share it on WhatsApp, Teams or a staff e-mail."],
+    ["Responses so far", responses],
+    ["Portal owners", links.owners.length],
+    ["Owners answered", answered],
+    ["Owners not yet", links.owners.length - answered],
+    ["Portals with no owner", noOwner.join(", ") || "None"],
+    ["Anonymous", def.anonymous ? "Yes: name and e-mail are not recorded" : "No"],
+  ];
+  for (const [k, v] of rows) {
+    const row = ws.addRow([k, v]);
+    row.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    if (k.startsWith("Survey link")) row.getCell(2).value = { text: links.link, hyperlink: links.link };
+  }
+  widths(ws, [26, 100]);
+
+  const o = wb.addWorksheet("Owner links", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(o, "Portal owners' personal links", "Each link is personal: it fills the owner's details from HRMS and keeps them to their own portal(s). Send it to that owner only.");
+  header(o.addRow(["Owner", "Designation", "Department", "E-mail", "Portals", "Status", "Personal link"]));
+  for (const x of links.owners) {
+    const row = o.addRow([x.name || x.email, x.designation, x.department, x.email, x.portals.join(", "), x.answered ? "Answered" : "Not yet", x.link]);
+    row.getCell(6).font = { bold: true, color: { argb: x.answered ? "FF15803D" : "FFB45309" } };
+    row.getCell(7).value = { text: x.link, hyperlink: x.link };
+  }
+  if (noOwner.length) {
+    o.addRow([]);
+    for (const p of noOwner) o.addRow(["No owner yet", "", "", "", p]).getCell(1).font = { italic: true, color: GREY };
+  }
+  widths(o, [24, 24, 26, 32, 30, 11, 70]);
+  return wb;
+}
+
+export function shareFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_Share_Links_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadShareExcel(def: SurveyDef, links: ShareLinks, responses: number): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildShareWorkbook(def, links, responses).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), shareFilename(def));
 }
 
 export function surveyFilename(def: SurveyDef, date = new Date()): string {

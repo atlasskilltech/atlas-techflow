@@ -45,6 +45,8 @@ export const surveyApi = {
       method: "POST",
       body: JSON.stringify(emails ? { emails } : {}),
     }),
+  links: (id: string) =>
+    call<{ link: string; owners: (PortalOwner & { portals: string[]; answered: boolean; link: string })[] }>(`/api/surveys/${encodeURIComponent(id)}/links`),
   invite: (id: string, departments: string[], emails: string[], people: { department: string; name: string }[] = []) =>
     call<{ sent: number; failed: number; failedEmails: string[]; unknown: number }>(`/api/surveys/${encodeURIComponent(id)}/invite`, {
       method: "POST",
