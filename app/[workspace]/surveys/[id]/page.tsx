@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Copy, ExternalLink, Lock, Mail, Play, Save, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Building2, Copy, Download, ExternalLink, LayoutGrid, Lock, Mail, Play, Save, Trash2, Undo2 } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { useAuth } from "@/components/providers/auth";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/field";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { TABLE_HEAD } from "@/components/ui/summary";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-pills";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ import { surveyApi, type SurveyBundle } from "@/components/survey/api";
 import { SurveyBuilder } from "@/components/survey/builder";
 import { SurveyReport } from "@/components/survey/report";
 import { surveyProblem, type SurveyDef, type SurveyStatus } from "@/lib/survey/def";
+import { responseHours } from "@/lib/survey/analysis";
 
 type Tab = "report" | "build" | "share" | "responses";
 const STATUS: Record<SurveyStatus, { label: string; tone: "slate" | "green" | "amber" }> = {
@@ -361,6 +363,10 @@ function Share({ bundle, onOpen }: { bundle: SurveyBundle; onOpen: () => void })
 
 function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: string) => void }) {
   const { survey, responses } = bundle;
+  const toast = useToast();
+  const [dept, setDept] = useState("");
+  const [portal, setPortal] = useState("");
+  const [busy, setBusy] = useState(false);
   if (!responses.length) {
     return (
       <Card>
@@ -368,11 +374,53 @@ function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: 
       </Card>
     );
   }
-  const hoursQ = survey.questions.filter((q) => q.perPortal && q.type === "hours");
-  const hoursOf = (r: (typeof responses)[number]) =>
-    r.portals.reduce((s, p) => s + hoursQ.reduce((t, q) => t + (typeof r.perPortal[p]?.[q.id] === "number" ? (r.perPortal[p][q.id] as number) : 0), 0), 0);
+  const depts = [...new Set(responses.map((r) => r.respondent.department))].sort();
+  const portals = survey.portals.filter((p) => responses.some((r) => r.portals.includes(p)));
+  const shown = responses.filter((r) => (!dept || r.respondent.department === dept) && (!portal || r.portals.includes(portal)));
+  const filterLabel = [dept, portal].filter(Boolean).join(" · ");
+  const totalHours = shown.reduce((s, r) => s + responseHours(survey, r), 0);
+  const onExport = async () => {
+    setBusy(true);
+    try {
+      const { downloadResponsesExcel } = await import("@/lib/export/survey");
+      await downloadResponsesExcel(survey, shown, filterLabel);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the responses.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <FilterBar>
+          <FilterSelect
+            label="Department"
+            icon={<Building2 className="h-4 w-4" />}
+            value={dept}
+            onChange={setDept}
+            options={[{ value: "", label: "All" }, ...depts.map((d) => ({ value: d, label: d }))]}
+          />
+          <FilterSelect
+            label="Portal"
+            icon={<LayoutGrid className="h-4 w-4" />}
+            value={portal}
+            onChange={setPortal}
+            options={[{ value: "", label: "All" }, ...portals.map((p) => ({ value: p, label: p }))]}
+          />
+        </FilterBar>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-muted">
+            {shown.length} of {responses.length} · {Math.round(totalHours * 10) / 10} h saved / week
+          </span>
+          <Button variant="outline" onClick={() => void onExport()} disabled={busy || !shown.length}>
+            <Download className="h-4 w-4" /> {busy ? "Exporting…" : "Export"}
+          </Button>
+        </div>
+      </div>
+      {!shown.length ? (
+        <EmptyState title="No responses match" message="Try another department or portal." />
+      ) : (
       <div className="scroll-thin overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -387,7 +435,7 @@ function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: 
             </tr>
           </thead>
           <tbody>
-            {[...responses].reverse().map((r) => (
+            {[...shown].reverse().map((r) => (
               <tr key={r.id} className="border-t border-border">
                 <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{new Date(r.submittedAt).toLocaleString("en-GB")}</td>
                 {!survey.anonymous && (
@@ -399,7 +447,7 @@ function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: 
                 <td className="px-3 py-2 text-foreground">{r.respondent.department}</td>
                 <td className="px-3 py-2 text-muted">{r.respondent.function || "—"}</td>
                 <td className="px-3 py-2 text-xs text-muted">{r.portals.join(", ") || "—"}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-foreground">{Math.round(hoursOf(r) * 10) / 10}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-foreground">{Math.round(responseHours(survey, r) * 10) / 10}</td>
                 <td className="px-3 py-2 text-right">
                   <button className="rounded p-1 text-muted hover:text-red" aria-label="Delete response" onClick={() => onDelete(r.id)}>
                     <Trash2 className="h-3.5 w-3.5" />
@@ -410,6 +458,7 @@ function Responses({ bundle, onDelete }: { bundle: SurveyBundle; onDelete: (id: 
           </tbody>
         </table>
       </div>
+      )}
     </Card>
   );
 }

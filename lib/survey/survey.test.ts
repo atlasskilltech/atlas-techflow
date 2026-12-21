@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { DEFAULT_PORTALS, SUGGESTED_QUESTIONS, cleanDef, cleanResponse, newSurvey, sectionsFor, surveyProblem, type SurveyResponse } from "./def";
-import { WEEKS_PER_MONTH, analyseSurvey } from "./analysis";
+import { WEEKS_PER_MONTH, analyseSurvey, responseHours } from "./analysis";
 import { inviteResponseId, surveyToken, verifySurveyToken } from "./token";
 import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderSurveyInvite } from "./email";
-import { buildSurveyWorkbook } from "@/lib/export/survey";
+import { buildResponsesWorkbook, buildSurveyWorkbook, responsesFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -204,5 +204,56 @@ describe("report export", () => {
     expect(col("Summary", 1)).toEqual(expect.arrayContaining(["Man-hours saved per month", "Portals save time.", "Less paper"]));
     expect(col("Responses", 8).filter((x) => x.startsWith("ATLAS"))).toEqual(["ATLAS CRM", "ATLAS HRMS"]);
     expect(col("Remarks", 6)).toContain("Great");
+  });
+});
+
+describe("responses export", () => {
+  const rs = [
+    answer({ id: "r1", name: "Asha", dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 5, hours: 6, cost: 4 }, "ATLAS HRMS": { sat: 4, eff: 4, hours: 1, cost: 3 } }, org: 4 }),
+    answer({ id: "r2", name: "Ravi", dept: "Research", portals: { "Research Portal": { sat: 3, eff: 3, hours: 2.5, cost: 2 } } }),
+  ];
+
+  it("adds up hours saved a week across a person's portals", () => {
+    expect(responseHours(def, rs[0])).toBe(7);
+    expect(responseHours(def, rs[1])).toBe(2.5);
+  });
+
+  it("has one row per person with hours and rupees saved, a total, and every answer by portal", async () => {
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildResponsesWorkbook(def, rs, "Admissions", new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const names: string[] = [];
+    back.eachSheet((ws) => names.push(ws.name));
+    expect(names).toEqual(["Responses", "Answers by portal"]);
+    const ws = back.getWorksheet("Responses")!;
+    expect(String(ws.getCell("A2").value)).toContain("2 responses · Admissions");
+    expect(ws.getRow(4).values).toEqual(expect.arrayContaining(["Name", "E-mail", "Portals", "Hours saved / week", "Saving / month"]));
+    const asha = ws.getRow(5);
+    expect(asha.getCell(2).value).toBe("Asha");
+    expect(asha.getCell(8).value).toBe("ATLAS CRM, ATLAS HRMS");
+    expect(asha.getCell(10).value).toBe(7);
+    expect(asha.getCell(12).value).toBe(Math.round(7 * WEEKS_PER_MONTH * def.hourlyCost));
+    expect(asha.getCell(13).value).toBe(7 * 52 * def.hourlyCost);
+    const total = ws.getRow(7);
+    expect(total.getCell(1).value).toBe("Total");
+    expect(total.getCell(10).value).toMatchObject({ formula: "SUM(J5:J6)" });
+    expect(ws.getColumn(13).numFmt).toBe('"₹"#,##0');
+    const portals: string[] = [];
+    back.getWorksheet("Answers by portal")!.eachRow((r) => portals.push(String(r.getCell(8).value ?? "")));
+    expect(portals.filter((x) => x && x !== "Portal" && !x.startsWith("ATLAS Portals"))).toEqual(expect.arrayContaining(["ATLAS CRM", "ATLAS HRMS", "Research Portal"]));
+  });
+
+  it("leaves names and e-mails out of an anonymous survey", async () => {
+    const anon = { ...def, anonymous: true };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildResponsesWorkbook(anon, rs).xlsx.writeBuffer());
+    const head = back.getWorksheet("Responses")!.getRow(4).values as unknown[];
+    expect(head).not.toContain("Name");
+    expect(head).not.toContain("E-mail");
+  });
+
+  it("names the file after the survey and the filter", () => {
+    expect(responsesFilename(def, "Admissions · ATLAS CRM", new Date("2026-12-21T00:00:00Z"))).toBe(
+      `ATLAS_TechFlow_${def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_Responses_Admissions_ATLAS_CRM_2026-12-21.xlsx`,
+    );
   });
 });

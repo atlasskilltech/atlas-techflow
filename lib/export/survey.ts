@@ -6,7 +6,7 @@
  */
 import ExcelJS from "exceljs";
 import { questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
-import { analyseSurvey, type GroupStat } from "@/lib/survey/analysis";
+import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
 const HEAD_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
@@ -153,9 +153,14 @@ export function buildSurveyWorkbook(def: SurveyDef, responses: SurveyResponse[],
   }
   widths(r, [22, 26, 22, 22, 50, 80]);
 
-  // Responses: one row per person per portal, then their Overall answers
-  const raw = wb.addWorksheet("Responses", { views: [{ state: "frozen", ySplit: 3 }] });
-  title(raw, "Responses", def.anonymous ? "Anonymous survey: names and e-mails were not collected." : undefined);
+  answersSheet(wb, "Responses", def, responses);
+  return wb;
+}
+
+/** Every answer: one row per person per portal, their Overall answers on the first row. */
+function answersSheet(wb: ExcelJS.Workbook, name: string, def: SurveyDef, responses: SurveyResponse[]) {
+  const raw = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3 }] });
+  title(raw, name === "Responses" ? "Responses" : "Answers by portal", def.anonymous ? "Anonymous survey: names and e-mails were not collected." : undefined);
   const per = def.questions.filter((q) => q.perPortal);
   const overall = def.questions.filter((q) => !q.perPortal);
   const who = def.anonymous ? [] : ["Name", "E-mail"];
@@ -175,7 +180,67 @@ export function buildSurveyWorkbook(def: SurveyDef, responses: SurveyResponse[],
     });
   }
   widths(raw, [16, ...(def.anonymous ? [] : [22, 28]), 26, 22, 22, 18, 22, ...per.map(() => 18), ...overall.map(() => 24)]);
+}
+
+/**
+ * "Export" on the Responses tab: the responses shown (all, or one department /
+ * portal). Responses has one row per person with hours and rupees saved; Answers
+ * by portal has every answer, one row per person per portal.
+ */
+export function buildResponsesWorkbook(def: SurveyDef, responses: SurveyResponse[], filter = "", now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const ws = wb.addWorksheet("Responses", { views: [{ state: "frozen", ySplit: 4 }] });
+  const sub = [
+    `${responses.length} response${responses.length === 1 ? "" : "s"}${filter ? ` · ${filter}` : ""}`,
+    `₹${def.hourlyCost.toLocaleString("en-IN")} a man-hour`,
+    def.anonymous ? "anonymous: names and e-mails were not collected" : "",
+    `exported ${now.toISOString().slice(0, 10)}`,
+  ].filter(Boolean).join(" · ");
+  title(ws, def.title, sub);
+  const who = def.anonymous ? [] : ["Name", "E-mail"];
+  header(ws.addRow(["Submitted", ...who, "Department", "Function", "Role level", "Usage", "Portals", "No. of portals", "Hours saved / week", "Hours saved / month", "Saving / month", "Saving / year"]));
+  const first = ws.lastRow!.number + 1;
+  for (const x of responses) {
+    const h = responseHours(def, x);
+    ws.addRow([
+      x.submittedAt.slice(0, 16).replace("T", " "),
+      ...(def.anonymous ? [] : [x.respondent.name, x.respondent.email]),
+      x.respondent.department, x.respondent.function, x.respondent.level, x.respondent.usage,
+      x.portals.join(", "), x.portals.length,
+      round1(h), round1(h * WEEKS_PER_MONTH), Math.round(h * WEEKS_PER_MONTH * def.hourlyCost), Math.round(h * 52 * def.hourlyCost),
+    ]);
+  }
+  const n = 7 + who.length; // the column before "Hours saved / week"
+  if (responses.length) {
+    const t = ws.addRow([]);
+    t.getCell(1).value = "Total";
+    for (let c = n + 1; c <= n + 4; c++) {
+      const col = ws.getColumn(c).letter;
+      t.getCell(c).value = { formula: `SUM(${col}${first}:${col}${t.number - 1})` };
+    }
+    t.font = { bold: true };
+  }
+  ws.getColumn(n + 3).numFmt = INR;
+  ws.getColumn(n + 4).numFmt = INR;
+  widths(ws, [16, ...(def.anonymous ? [] : [22, 28]), 26, 22, 22, 18, 40, 10, 12, 12, 14, 14]);
+  answersSheet(wb, "Answers by portal", def, responses);
   return wb;
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+export function responsesFilename(def: SurveyDef, filter = "", date = new Date()): string {
+  const slug = (t: string) => t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const part = filter ? `_${slug(filter).slice(0, 40)}` : "";
+  return `ATLAS_TechFlow_${slug(def.title).slice(0, 60) || "Survey"}_Responses${part}_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadResponsesExcel(def: SurveyDef, responses: SurveyResponse[], filter = ""): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildResponsesWorkbook(def, responses, filter).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), responsesFilename(def, filter));
 }
 
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
