@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Users } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-store";
@@ -21,6 +21,7 @@ import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
 import { DateRangeControl } from "@/components/kpi/controls";
 import { ScoreTrendChart } from "@/components/charts/charts";
 import { attainBg, attainTone, formatActual, formatTarget } from "@/components/kpi/format";
+import { DashboardDrill, type Drill, type RedRow } from "@/components/kpi/dashboard-drill";
 
 const RATINGS: Rating[] = ["Excellent", "Good", "Needs improvement", "Critical focus"];
 
@@ -37,6 +38,8 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const sec = (name: string) => `dash-${name}:${config.id}:${user?.id ?? "anon"}`;
   const st = state.config.statusThresholds;
+  // the number clicked: a pop-up with what is behind it
+  const [drill, setDrill] = useState<Drill | null>(null);
 
   const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
   const team = useMemo(() => teamScore(config, state, period, now), [config, state, period, now]);
@@ -61,12 +64,12 @@ export default function DashboardPage() {
 
   const env = useMemo(() => ({ slaHours: state.config.slaHours, now, today: today() }), [state.config.slaHours, now]);
   const redRows = useMemo(() => {
-    const out: { logKey: string; logLabel: string; title: string; who: string; date: string }[] = [];
+    const out: RedRow[] = [];
     for (const log of config.logs) {
       for (const rec of state.records[log.key] ?? []) {
         if (isRedRow(log.key, rec, env)) {
           const d = describeRecord(log.key, rec);
-          out.push({ logKey: log.key, logLabel: log.label, title: d.title, who: d.who, date: fmtDate(rec[d.dateKey]) });
+          out.push({ logKey: log.key, logLabel: log.label, id: rec.id, title: d.title, who: d.who, date: fmtDate(rec[d.dateKey]) });
         }
       }
     }
@@ -103,12 +106,36 @@ export default function DashboardPage() {
           label="Team score"
           sub={team.rating ?? "No data yet"}
           color={team.rating ? RATING_COLOR[team.rating] : TONES.slate}
+          onClick={() => setDrill({ kind: "team" })}
+          title="See the KPIs behind the team score"
         />
-        <StatTile value={String(withData.length)} label="Members scored" sub={`of ${members.length} on the roster`} color={TILE_ACCENTS[0]} />
+        <StatTile
+          value={String(withData.length)}
+          label="Members scored"
+          sub={`of ${members.length} on the roster`}
+          color={TILE_ACCENTS[0]}
+          onClick={() => setDrill({ kind: "members", rating: "scored" })}
+          title="See everyone's score"
+        />
         {RATINGS.map((r) => (
-          <StatTile key={r} value={String(ratingCounts[r])} label={r} sub={withData.length ? `${Math.round((ratingCounts[r] / withData.length) * 100)}% of the team` : ""} color={RATING_COLOR[r]} />
+          <StatTile
+            key={r}
+            value={String(ratingCounts[r])}
+            label={r}
+            sub={withData.length ? `${Math.round((ratingCounts[r] / withData.length) * 100)}% of the team` : ""}
+            color={RATING_COLOR[r]}
+            onClick={() => setDrill({ kind: "members", rating: r })}
+            title={`See who is rated ${r}`}
+          />
         ))}
-        <StatTile value={String(redRows.length)} label="Needs attention" sub="open past SLA / overdue" color={TONES.red} title="Entries in any log that are overdue, past SLA, late or reworked (the red rows)" />
+        <StatTile
+          value={String(redRows.length)}
+          label="Needs attention"
+          sub="open past SLA / overdue"
+          color={TONES.red}
+          onClick={() => setDrill({ kind: "red" })}
+          title="Entries in any log that are overdue, past SLA, late or reworked (the red rows) — click to list them"
+        />
       </StatGrid>
 
       <Section id={sec("score")} title="Team score" note={`${fmtDate(period.start)} – ${fmtDate(period.end)} · and the last 12 months`}>
@@ -117,10 +144,18 @@ export default function DashboardPage() {
           <Card className="lg:col-span-1">
             <CardHeader title="Team productivity score" subtitle={`${fmtDate(period.start)} – ${fmtDate(period.end)}`} />
             <CardBody className="flex flex-col items-center gap-4">
-              <ScoreRing score={team.score} rating={team.rating} />
+              <button type="button" onClick={() => setDrill({ kind: "team" })} className="rounded-full transition-opacity hover:opacity-80" title="See the KPIs behind the team score">
+                <ScoreRing score={team.score} rating={team.rating} />
+              </button>
               <div className="w-full space-y-1.5">
                 {RATINGS.map((r) => (
-                  <div key={r} className="flex items-center gap-2">
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setDrill({ kind: "members", rating: r })}
+                    className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-surface-2/60"
+                    title={`See who is rated ${r}`}
+                  >
                     <span className="w-32 shrink-0 text-xs text-muted">{r}</span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
                       <div
@@ -132,7 +167,7 @@ export default function DashboardPage() {
                       />
                     </div>
                     <span className="w-5 text-right text-xs font-medium text-foreground">{ratingCounts[r]}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </CardBody>
@@ -160,26 +195,33 @@ export default function DashboardPage() {
             const tone = attainTone(cell.attainment, st);
             return (
               <Card key={cell.kpiId} className="relative overflow-hidden hover:shadow-card-hover">
-                <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: TONE_VAR[tone] }} aria-hidden />
-                <CardBody className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-medium leading-snug text-muted">{kpi.shortName}</p>
-                    <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
-                      {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-500"
-                      style={{
-                        width: `${Math.max(0, Math.min(1, cell.attainment ?? 0)) * 100}%`,
-                        background: TONE_VAR[tone],
-                      }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
-                </CardBody>
+                <button
+                  type="button"
+                  onClick={() => setDrill({ kind: "kpi", kpiId: cell.kpiId })}
+                  className="block w-full text-left"
+                  title={`See the entries behind ${kpi.shortName}`}
+                >
+                  <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: TONE_VAR[tone] }} aria-hidden />
+                  <CardBody className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-medium leading-snug text-muted">{kpi.shortName}</p>
+                      <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${attainBg[tone]}`}>
+                        {cell.attainment === null ? "—" : fmtPct(cell.attainment, 0)}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{formatActual(kpi.unit, cell.actual)}</p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full transition-[width] duration-500"
+                        style={{
+                          width: `${Math.max(0, Math.min(1, cell.attainment ?? 0)) * 100}%`,
+                          background: TONE_VAR[tone],
+                        }}
+                      />
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-muted">Target {formatTarget(kpi.unit, cell.target)}</p>
+                  </CardBody>
+                </button>
               </Card>
             );
           })}
@@ -207,13 +249,24 @@ export default function DashboardPage() {
                 </span>
               }
               subtitle={`${redRows.length} item${redRows.length === 1 ? "" : "s"} need attention now`}
+              action={
+                redRows.length ? (
+                  <button type="button" onClick={() => setDrill({ kind: "red" })} className="text-xs font-medium text-primary hover:underline">
+                    View all
+                  </button>
+                ) : undefined
+              }
             />
             <CardBody className="space-y-2">
               {redRows.length === 0 ? (
                 <EmptyState title="All clear" message="Nothing across the logs needs attention." />
               ) : (
-                redRows.slice(0, 6).map((r, i) => (
-                  <div key={i} className="flex items-start justify-between gap-2 rounded-lg bg-red-row px-3 py-2">
+                redRows.slice(0, 6).map((r) => (
+                  <Link
+                    key={`${r.logKey}:${r.id}`}
+                    href={`/${config.id}/logs/${r.logKey}?open=${encodeURIComponent(r.id)}`}
+                    className="flex items-start justify-between gap-2 rounded-lg bg-red-row px-3 py-2 hover:brightness-95"
+                  >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{r.title}</p>
                       <p className="text-[11px] text-muted">
@@ -222,10 +275,14 @@ export default function DashboardPage() {
                         {r.date ? ` · ${r.date}` : ""}
                       </p>
                     </div>
-                  </div>
+                  </Link>
                 ))
               )}
-              {redRows.length > 6 && <p className="text-xs text-muted">+ {redRows.length - 6} more…</p>}
+              {redRows.length > 6 && (
+                <button type="button" onClick={() => setDrill({ kind: "red" })} className="text-xs font-medium text-primary hover:underline">
+                  + {redRows.length - 6} more…
+                </button>
+              )}
             </CardBody>
           </Card>
 
@@ -260,6 +317,19 @@ export default function DashboardPage() {
           </Card>
         </div>
       </Section>
+
+      <DashboardDrill
+        drill={drill}
+        onChange={setDrill}
+        onClose={() => setDrill(null)}
+        config={config}
+        state={state}
+        period={period}
+        team={team}
+        members={members}
+        redRows={redRows}
+        now={now}
+      />
 
       <div className="mt-6 flex items-center gap-2 text-xs text-muted">
         <Users className="h-3.5 w-3.5" />

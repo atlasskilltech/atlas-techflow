@@ -34,6 +34,9 @@ import {
   fieldOptions,
   filterableFields,
   filterLog,
+  filtersFromQuery,
+  hasLogFilterQuery,
+  withoutLogFilterQuery,
   logActiveCount,
   matchesLogFilters,
   type LogFilters,
@@ -207,7 +210,19 @@ export function LogTable({ logKey }: { logKey: string }) {
   const colById = new Map(allColumns.map((c) => [c.id, c]));
   const columns = visibleColumns(allColumns.map((c) => c.id), colPrefs).map((id) => colById.get(id)!);
 
-  const [f, setF] = useState<LogFilters>(() => savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`));
+  // A link may ask for filters (?from=&to=&date=&red=1, e.g. a Dashboard drill-down): those replace the saved ones.
+  const [f, setF] = useState<LogFilters>(
+    () =>
+      (typeof window === "undefined" ? null : filtersFromQuery(new URLSearchParams(window.location.search), log)) ??
+      savedLogFilters(log, `tt:log-filters:${config.id}:${logKey}:${user?.id ?? "anon"}`),
+  );
+  useEffect(() => {
+    // drop the filter keys from the address once applied; the filters themselves are remembered below
+    const url = new URL(window.location.href);
+    if (!hasLogFilterQuery(url.searchParams)) return;
+    url.search = withoutLogFilterQuery(url.searchParams).toString();
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
   const [showFilters, setShowFilters] = useState(false);
   // how many files each entry has (refreshed whenever the log reloads)
   const [fileCounts, setFileCounts] = useState<Record<string, number>>({});
