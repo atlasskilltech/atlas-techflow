@@ -21,7 +21,7 @@ import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
+import { buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -476,5 +476,28 @@ describe("build tab export", () => {
     expect(kv["Portal owners"]).toBe(1);
     expect(kv["Portals with no owner"]).toBe("Procurement");
     expect(kv["Questions asked for every portal"]).toBe(10);
+  });
+});
+
+describe("share tab export", () => {
+  it("has the survey link, then each owner's personal link and status, and the portals with no owner", async () => {
+    const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+    const d = { ...def, status: "open" as const, portals: ["ATLAS CRM", "Procurement"], owners: { "ATLAS CRM": [asha] } };
+    const links = { link: "https://x/survey/open", owners: [{ ...asha, portals: ["ATLAS CRM"], answered: true, link: "https://x/survey/asha" }] };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildShareWorkbook(d, links, 3, new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const kv: Record<string, unknown> = {};
+    back.getWorksheet("Share")!.eachRow((r, n) => n > 4 && (kv[String(r.getCell(1).value)] = r.getCell(2).value));
+    expect(kv["Status"]).toBe("Open");
+    expect(kv["Survey link (anyone)"]).toMatchObject({ hyperlink: "https://x/survey/open" });
+    expect(kv["Responses so far"]).toBe(3);
+    expect(kv["Owners answered"]).toBe(1);
+    expect(kv["Portals with no owner"]).toBe("Procurement");
+    const o = back.getWorksheet("Owner links")!;
+    const row = (o.getRow(5).values as unknown[]).slice(1);
+    expect(row.slice(0, 6)).toEqual(["Asha Rao", "Manager", "Admissions", "asha@atlas.edu", "ATLAS CRM", "Answered"]);
+    expect(row[6]).toMatchObject({ hyperlink: "https://x/survey/asha" });
+    expect(o.getRow(7).getCell(1).value).toBe("No owner yet");
+    expect(o.getRow(7).getCell(5).value).toBe("Procurement");
   });
 });
