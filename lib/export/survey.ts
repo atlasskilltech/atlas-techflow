@@ -6,7 +6,7 @@
  */
 import ExcelJS from "exceljs";
 import { ownerList, questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
-import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat } from "@/lib/survey/analysis";
+import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat, type SurveySummary } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
 const HEAD_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
@@ -329,6 +329,111 @@ export async function downloadOwnersExcel(def: SurveyDef, responses: SurveyRespo
   const { triggerDownload } = await import("./excel");
   const buf = await buildOwnersWorkbook(def, responses, ownerResponses).xlsx.writeBuffer();
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), ownersFilename(def));
+}
+
+export interface SurveyListItem {
+  def: SurveyDef;
+  responses: number;
+  analysedAt: string | null;
+  summary?: SurveySummary;
+}
+
+const STATUS_LABEL = { draft: "Draft", open: "Open", closed: "Closed" } as const;
+
+/**
+ * "Export" on the survey list: one row per survey with its headline numbers
+ * (responses, man-hours and rupees saved, impact, satisfaction, portal owners)
+ * and a total; then every survey's portals, one row each.
+ */
+export function buildSurveyListWorkbook(rows: SurveyListItem[], team = "", now = new Date()): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const ws = wb.addWorksheet("Surveys", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(ws, `Stakeholder surveys${team ? ` · ${team}` : ""}`, `${rows.length} survey${rows.length === 1 ? "" : "s"} · exported ${now.toISOString().slice(0, 10)}`);
+  header(
+    ws.addRow([
+      "Survey",
+      "Status",
+      "Created",
+      "Created by",
+      "Portals",
+      "Questions",
+      "Anonymous",
+      "Cost / man-hour",
+      "Responses",
+      "Departments",
+      "Portal owners",
+      "Owners answered",
+      "Man-hours saved / month",
+      "Saving / month",
+      "Saving / year",
+      "Impact index (0–100)",
+      "Satisfaction (1–5)",
+      "Top portal (hours saved)",
+      "AI analysis",
+    ]),
+  );
+  const first = ws.lastRow!.number + 1;
+  for (const r of rows) {
+    const s = r.summary;
+    const top = s ? [...s.portals].sort((a, b) => b.hoursPerMonth - a.hoursPerMonth)[0] : undefined;
+    ws.addRow([
+      r.def.title,
+      STATUS_LABEL[r.def.status],
+      r.def.createdAt.slice(0, 10),
+      r.def.createdBy,
+      r.def.portals.length,
+      r.def.questions.length,
+      r.def.anonymous ? "Yes" : "No",
+      r.def.hourlyCost,
+      r.responses,
+      s?.departments ?? null,
+      s?.owners ?? null,
+      s?.ownersAnswered ?? null,
+      s?.hoursPerMonth ?? null,
+      s?.costPerMonth ?? null,
+      s?.costPerYear ?? null,
+      s?.impact ?? null,
+      s?.satisfaction ?? null,
+      top && top.hoursPerMonth > 0 ? top.name : null,
+      r.analysedAt ? r.analysedAt.slice(0, 10) : "Not yet",
+    ]);
+  }
+  if (rows.length) {
+    const t = ws.addRow([]);
+    t.getCell(1).value = "Total";
+    for (const c of [9, 13, 14, 15]) {
+      const col = ws.getColumn(c).letter;
+      t.getCell(c).value = { formula: `SUM(${col}${first}:${col}${t.number - 1})` };
+    }
+    t.font = { bold: true };
+  }
+  for (const c of [8, 14, 15]) ws.getColumn(c).numFmt = INR;
+  widths(ws, [40, 10, 12, 22, 9, 10, 11, 13, 11, 12, 12, 13, 14, 14, 14, 13, 13, 24, 13]);
+
+  const p = wb.addWorksheet("By portal", { views: [{ state: "frozen", ySplit: 4 }] });
+  title(p, "Every survey's portals", "Man-hours and rupees saved a month, impact and satisfaction, from each survey's answers.");
+  header(p.addRow(["Survey", "Status", "Portal", "Owners", "Users", "Man-hours saved / month", "Saving / month", "Impact index (0–100)", "Satisfaction (1–5)"]));
+  for (const r of rows) {
+    for (const x of r.summary?.portals ?? r.def.portals.map((name) => ({ name, owners: (r.def.owners?.[name] ?? []).length, respondents: 0, hoursPerMonth: 0, costPerMonth: 0, impact: null, satisfaction: null }))) {
+      p.addRow([r.def.title, STATUS_LABEL[r.def.status], x.name, x.owners, x.respondents, x.hoursPerMonth, x.costPerMonth, x.impact, x.satisfaction]);
+    }
+  }
+  p.getColumn(7).numFmt = INR;
+  widths(p, [40, 10, 24, 9, 9, 14, 14, 13, 13]);
+  return wb;
+}
+
+export function surveyListFilename(team = "", date = new Date()): string {
+  const slug = team.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+  return `ATLAS_TechFlow_Stakeholder_Surveys${slug ? `_${slug}` : ""}_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadSurveyListExcel(rows: SurveyListItem[], team = ""): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildSurveyListWorkbook(rows, team).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), surveyListFilename(team));
 }
 
 export function surveyFilename(def: SurveyDef, date = new Date()): string {

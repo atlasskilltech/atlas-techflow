@@ -285,3 +285,42 @@ export function responseHours(def: SurveyDef, r: SurveyResponse): number {
   }
   return t;
 }
+
+/** A survey's headline numbers, for the survey list and its export. */
+export interface SurveySummary {
+  responses: number;
+  departments: number;
+  hoursPerMonth: number;
+  costPerMonth: number;
+  costPerYear: number;
+  impact: number | null;
+  satisfaction: number | null;
+  owners: number;
+  ownersAnswered: number;
+  /** Every portal, in the survey's order (no answers: zeros and nulls). */
+  portals: (GroupStat & { owners: number })[];
+}
+
+export function summarizeSurvey(def: SurveyDef, responses: SurveyResponse[], ownersAnswered: number): SurveySummary {
+  const a = analyseSurvey(def, responses);
+  const by = new Map(a.portals.map((p) => [p.name, p]));
+  const owners = new Set(Object.values(def.owners ?? {}).flatMap((l) => l.map((o) => o.email)));
+  return {
+    responses: a.responses,
+    departments: a.departments,
+    hoursPerMonth: a.hoursPerMonth,
+    costPerMonth: a.costPerMonth,
+    costPerYear: a.costPerYear,
+    impact: a.impact,
+    satisfaction: a.satisfaction,
+    owners: owners.size,
+    ownersAnswered,
+    portals: def.portals.map((name) => {
+      const p = by.get(name);
+      const base = p
+        ? { name, respondents: p.respondents, hoursPerWeek: p.hoursPerWeek, hoursPerMonth: p.hoursPerMonth, costPerMonth: p.costPerMonth, impact: p.impact, satisfaction: p.satisfaction }
+        : { name, respondents: 0, hoursPerWeek: 0, hoursPerMonth: 0, costPerMonth: 0, impact: null, satisfaction: null };
+      return { ...base, owners: (def.owners?.[name] ?? []).length };
+    }),
+  };
+}

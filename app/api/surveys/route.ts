@@ -1,15 +1,17 @@
 /**
  * Stakeholder surveys of the portals (Managers and Admins).
- *   GET  /api/surveys?workspace=…   the team type's surveys
+ *   GET  /api/surveys?workspace=…   the team type's surveys, each with its headline numbers
  *   POST /api/surveys { workspace }  a new survey with the suggested portals and questions
  */
 import type { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { resolveConfig } from "@/lib/db/team-types";
 import { getHrDirectory } from "@/lib/hr/directory";
-import { newSurvey } from "@/lib/survey/def";
+import { newSurvey, ownerList } from "@/lib/survey/def";
+import { summarizeSurvey } from "@/lib/survey/analysis";
 import { surveyManager } from "@/lib/survey/access";
-import { listSurveys, saveSurvey } from "@/lib/survey/store";
+import { listResponses, listSurveys, saveSurvey } from "@/lib/survey/store";
+import { responsesOf } from "@/lib/survey/token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +25,15 @@ export async function GET(req: NextRequest) {
   if ("error" in g) return g.error;
   try {
     const rows = await listSurveys(ws);
-    return json({ surveys: rows.map((r) => ({ def: r.def, responses: r.responses, analysedAt: r.analysedAt })) });
+    const surveys = await Promise.all(
+      rows.map(async (r) => {
+        const responses = r.responses ? await listResponses(r.def.id).catch(() => []) : [];
+        const owners = ownerList(r.def).map((o) => o.email);
+        const answered = Object.keys(responsesOf(r.def.id, responses, owners)).length;
+        return { def: r.def, responses: r.responses, analysedAt: r.analysedAt, summary: summarizeSurvey(r.def, responses, answered) };
+      }),
+    );
+    return json({ surveys });
   } catch (err) {
     console.error("[surveys:GET]", err);
     return json({ error: "Could not load the surveys." }, 500);

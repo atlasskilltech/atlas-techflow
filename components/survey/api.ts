@@ -1,6 +1,14 @@
 /** Browser calls to the survey API. */
 import type { PortalOwner, SurveyDef, SurveyResponse } from "@/lib/survey/def";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
+import type { SurveySummary } from "@/lib/survey/analysis";
+
+export interface SurveyListRow {
+  def: SurveyDef;
+  responses: number;
+  analysedAt: string | null;
+  summary?: SurveySummary;
+}
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -22,7 +30,7 @@ export interface SurveyBundle {
 }
 
 export const surveyApi = {
-  list: (ws: string) => call<{ surveys: { def: SurveyDef; responses: number; analysedAt: string | null }[] }>(`/api/surveys?workspace=${encodeURIComponent(ws)}`),
+  list: (ws: string) => call<{ surveys: SurveyListRow[] }>(`/api/surveys?workspace=${encodeURIComponent(ws)}`),
   create: (ws: string) => call<{ survey: SurveyDef }>("/api/surveys", { method: "POST", body: JSON.stringify({ workspace: ws }) }),
   get: (id: string) => call<SurveyBundle>(`/api/surveys/${encodeURIComponent(id)}`),
   save: (s: SurveyDef) => call<{ survey: SurveyDef }>(`/api/surveys/${encodeURIComponent(s.id)}`, { method: "PUT", body: JSON.stringify({ survey: s }) }),
