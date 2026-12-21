@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeIndianRupee, Clock, Gauge, MessageSquareText, Smile, Sparkles, Users, Building2 } from "lucide-react";
+import { BadgeIndianRupee, Clock, Download, Gauge, MessageSquareText, Smile, Sparkles, Users, Building2 } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { FilterBar, FilterSelect } from "@/components/ui/filter-pills";
 import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { TILE_ACCENTS } from "@/lib/ui/tag-colors";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import type { SurveyDef, SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, type GroupStat } from "@/lib/survey/analysis";
@@ -110,6 +111,20 @@ export function SurveyReport({
   const a = useMemo(() => analyseSurvey(survey, responses), [survey, responses]);
   const [remarkPortal, setRemarkPortal] = useState("");
   const [remarkLimit, setRemarkLimit] = useState(40);
+  const [exportingAi, setExportingAi] = useState(false);
+  const toast = useToast();
+  const exportAi = async () => {
+    if (!insights) return;
+    setExportingAi(true);
+    try {
+      const { downloadAiExcel } = await import("@/lib/export/survey");
+      await downloadAiExcel(survey, responses, insights, analysedAt);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the AI analysis.");
+    } finally {
+      setExportingAi(false);
+    }
+  };
   const used = a.portals.filter((p) => p.respondents > 0);
   const maxH = Math.max(0, ...used.map((p) => p.hoursPerMonth));
   const stale = !!insights && !!analysedAt && responses.some((r) => r.submittedAt > analysedAt);
@@ -152,9 +167,16 @@ export function SurveyReport({
                   ? `Analysed ${new Date(analysedAt ?? "").toLocaleString("en-GB")} from ${insights.remarksRead} remark${insights.remarksRead === 1 ? "" : "s"}.${stale ? " New answers have come in since: run it again to include them." : ""}`
                   : `${a.remarks.length} written remark${a.remarks.length === 1 ? "" : "s"} so far. The AI reads them (without names or e-mails) with the numbers above.`}
               </p>
-              <Button onClick={onAnalyse} disabled={analysing}>
-                <Sparkles className="h-4 w-4" /> {analysing ? "Analysing… (up to a minute)" : insights ? "Analyse again" : "Analyse with AI"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {insights && (
+                  <Button variant="outline" onClick={() => void exportAi()} disabled={exportingAi || analysing} title="The AI analysis on its own, as an Excel file">
+                    <Download className="h-4 w-4" /> {exportingAi ? "Exporting…" : "Export"}
+                  </Button>
+                )}
+                <Button onClick={onAnalyse} disabled={analysing}>
+                  <Sparkles className="h-4 w-4" /> {analysing ? "Analysing… (up to a minute)" : insights ? "Analyse again" : "Analyse with AI"}
+                </Button>
+              </div>
             </div>
             {insights && <Insights i={insights} />}
           </CardBody>

@@ -580,6 +580,80 @@ export async function downloadShareExcel(def: SurveyDef, links: ShareLinks, resp
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), shareFilename(def));
 }
 
+/**
+ * "Export" on the AI analysis: the analysis on its own. Summary (with the
+ * headline numbers it was read with), then one sheet per part: cost drivers,
+ * efficiency gains, recommendations, pain points, portal by portal, by
+ * department, and what to move into a portal next.
+ */
+export function buildAiWorkbook(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights, analysedAt: string | null, now = new Date()): ExcelJS.Workbook {
+  const a = analyseSurvey(def, responses);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ATLAS TechFlow";
+  wb.created = now;
+  const stale = !!analysedAt && responses.some((r) => r.submittedAt > analysedAt);
+  const when = analysedAt ? analysedAt.slice(0, 16).replace("T", " ") : "—";
+
+  const s = wb.addWorksheet("Summary");
+  title(s, `${def.title}: AI analysis`, `Analysed ${when} from ${ai.remarksRead} written remark${ai.remarksRead === 1 ? "" : "s"}${stale ? " · new answers have come in since" : ""} · exported ${now.toISOString().slice(0, 10)}`);
+  const sum = s.addRow([ai.summary]);
+  s.mergeCells(sum.number, 1, sum.number, 3);
+  sum.getCell(1).alignment = { wrapText: true, vertical: "top" };
+  sum.height = Math.min(240, 15 * Math.ceil(ai.summary.length / 120) + 8);
+  s.addRow([]);
+  header(s.addRow(["Read with these numbers", "Value", ""]));
+  const kv: [string, number | string | null, string?][] = [
+    ["Responses", a.responses],
+    ["Departments covered", a.departments],
+    ["Man-hours saved per month", a.hoursPerMonth],
+    ["Estimated saving per month (₹)", a.costPerMonth, INR],
+    ["Estimated saving per year (₹)", a.costPerYear, INR],
+    ["Impact index (0–100)", a.impact],
+    ["Satisfaction (1–5)", a.satisfaction],
+  ];
+  for (const [k, v, fmt] of kv) {
+    const row = s.addRow([k, v]);
+    if (fmt) row.getCell(2).numFmt = fmt;
+  }
+  s.addRow([]);
+  s.addRow(["Names and e-mails are not sent to the AI: it reads department, function, role level, portal and the text."]).getCell(1).font = { italic: true, color: GREY };
+  widths(s, [40, 18, 60]);
+
+  const sheet = (name: string, cols: string[], rows: (string | number)[][], w: number[]) => {
+    const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 4 }] });
+    title(ws, name, `${def.title} · AI analysis of ${when}`);
+    header(ws.addRow(cols));
+    if (!rows.length) ws.addRow(["None found"]).getCell(1).font = { italic: true, color: GREY };
+    for (const r of rows) ws.addRow(r).eachCell((c) => (c.alignment = { wrapText: true, vertical: "top" }));
+    widths(ws, w);
+  };
+  const cap = (v: string) => (v ? v[0].toUpperCase() + v.slice(1) : v);
+  sheet("Cost drivers", ["What is reducing cost", "Detail", "Portals"], ai.costDrivers.map((c) => [c.parameter, c.detail, c.portals.join(", ")]), [36, 70, 30]);
+  sheet("Efficiency gains", ["Where efficiency improved", "Detail", "Portals"], ai.efficiencyGains.map((c) => [c.area, c.detail, c.portals.join(", ")]), [36, 70, 30]);
+  sheet("Recommendations", ["Priority", "Action", "Portal", "Expected impact"], ai.recommendations.map((r) => [cap(r.priority), r.action, r.portal || "—", r.impact]), [10, 60, 24, 40]);
+  sheet("Pain points", ["Severity", "Issue", "Portals", "Mentions"], ai.painPoints.map((p) => [cap(p.severity), p.issue, p.portals.join(", "), p.mentions]), [10, 60, 30, 10]);
+  sheet(
+    "Portal by portal",
+    ["Portal", "Sentiment", "Strengths", "Issues", "Quote"],
+    ai.portals.map((p) => [p.portal, cap(p.sentiment), p.strengths.join("\n"), p.issues.join("\n"), p.quote ? `“${p.quote}”` : ""]),
+    [24, 11, 45, 45, 50],
+  );
+  sheet("By department", ["Department", "Insight"], ai.departments.map((d) => [d.department, d.insight]), [30, 90]);
+  sheet("Move into a portal next", ["#", "Process people asked to move into a portal"], ai.nextToDigitise.map((x, i) => [i + 1, x]), [6, 90]);
+  return wb;
+}
+
+export function aiFilename(def: SurveyDef, date = new Date()): string {
+  const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
+  return `ATLAS_TechFlow_${slug}_AI_Analysis_${date.toISOString().slice(0, 10)}.xlsx`;
+}
+
+export async function downloadAiExcel(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights, analysedAt: string | null): Promise<void> {
+  const { triggerDownload } = await import("./excel");
+  const buf = await buildAiWorkbook(def, responses, ai, analysedAt).xlsx.writeBuffer();
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), aiFilename(def));
+}
+
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
   return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;

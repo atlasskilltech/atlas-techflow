@@ -21,7 +21,7 @@ import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
+import { buildAiWorkbook, buildOwnersWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -511,5 +511,33 @@ describe("responses export before any answers", () => {
     expect(ws.getRow(4).values).toEqual(expect.arrayContaining(["Submitted", "Department", "Hours saved / week", "Saving / year"]));
     expect(ws.rowCount).toBe(4);
     expect(back.getWorksheet("Answers by portal")!.getRow(3).values).toEqual(expect.arrayContaining(["Portal"]));
+  });
+});
+
+describe("AI analysis export", () => {
+  it("has the summary with its numbers, then one sheet per part", async () => {
+    const rs = [answer({ id: "r1", dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 4, hours: 6, cost: 3, example: "Fast" } } })];
+    const ai = normalizeInsights(
+      {
+        summary: "The portals save time.",
+        costDrivers: [{ parameter: "Less paper", detail: "Letters are digital", portals: ["ATLAS CRM"] }],
+        recommendations: [{ action: "Add bulk upload", portal: "ATLAS CRM", impact: "~40 h/month", priority: "high" }],
+        portals: [{ portal: "ATLAS CRM", sentiment: "positive", strengths: ["Lead tracking", "Reports"], issues: ["No bulk edit"], quote: "Fast" }],
+        nextToDigitise: ["Leave encashment"],
+      },
+      1,
+    );
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildAiWorkbook(def, rs, ai, "2026-12-01T10:00:00.000Z", new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const names: string[] = [];
+    back.eachSheet((ws) => names.push(ws.name));
+    expect(names).toEqual(["Summary", "Cost drivers", "Efficiency gains", "Recommendations", "Pain points", "Portal by portal", "By department", "Move into a portal next"]);
+    const s = back.getWorksheet("Summary")!;
+    expect(String(s.getCell("A2").value)).toContain("from 1 written remark · new answers have come in since");
+    expect(s.getCell("A4").value).toBe("The portals save time.");
+    expect((back.getWorksheet("Recommendations")!.getRow(5).values as unknown[]).slice(1)).toEqual(["High", "Add bulk upload", "ATLAS CRM", "~40 h/month"]);
+    expect(back.getWorksheet("Portal by portal")!.getRow(5).getCell(3).value).toBe("Lead tracking\nReports");
+    expect(back.getWorksheet("Efficiency gains")!.getRow(5).getCell(1).value).toBe("None found");
+    expect(back.getWorksheet("Move into a portal next")!.getRow(5).getCell(2).value).toBe("Leave encashment");
   });
 });
