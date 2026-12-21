@@ -1,5 +1,6 @@
 import { Wordmark } from "@/components/brand";
-import { getHrDirectory } from "@/lib/hr/directory";
+import { getHrDirectory, personByEmail } from "@/lib/hr/directory";
+import { functionForDepartment, levelFromDesignation, ownedPortals } from "@/lib/survey/def";
 import { getSurvey } from "@/lib/survey/store";
 import { verifySurveyToken } from "@/lib/survey/token";
 import { SurveyForm } from "@/components/survey/survey-form";
@@ -14,7 +15,26 @@ export default async function SurveyPage(props: { params: Promise<{ token: strin
   const target = verifySurveyToken(token);
   const row = target ? await getSurvey(target.surveyId).catch(() => null) : null;
   const def = row?.def;
-  const departments = def ? ((await getHrDirectory().catch(() => null))?.departments ?? def.departments) : [];
+  const dir = def ? await getHrDirectory().catch(() => null) : null;
+  const departments = def ? (dir?.departments ?? def.departments) : [];
+  // a personal link: About you comes from HRMS, and a portal owner goes straight to their own portal(s)
+  const email = target?.email ?? "";
+  const hr = def && dir && email ? personByEmail(dir, email) : null;
+  const owned = def ? ownedPortals(def, email) : [];
+  const ownerRow = def && email ? Object.values(def.owners ?? {}).flat().find((o) => o.email === email) : undefined;
+  const person = hr ?? (ownerRow ? { name: ownerRow.name, email, department: ownerRow.department, designation: ownerRow.designation } : null);
+  const prefill =
+    def && person
+      ? {
+          name: def.anonymous ? "" : person.name,
+          email: def.anonymous ? "" : email,
+          department: person.department,
+          designation: person.designation,
+          function: functionForDepartment(def.functions, person.department),
+          level: levelFromDesignation(person.designation),
+          usage: owned.length ? "Every day" : "",
+        }
+      : null;
 
   return (
     <main className="min-h-screen bg-background px-4 py-8 sm:py-12">
@@ -30,9 +50,11 @@ export default async function SurveyPage(props: { params: Promise<{ token: strin
         ) : (
           <SurveyForm
             token={token}
-            survey={{ ...def, createdBy: "", departments: [] }}
+            survey={{ ...def, createdBy: "", departments: [], owners: {} }}
             departments={departments.length ? departments : def.departments}
-            invitedEmail={def.anonymous ? "" : (target?.email ?? "")}
+            invitedEmail={def.anonymous ? "" : email}
+            prefill={prefill}
+            ownerPortals={owned}
           />
         )}
       </div>

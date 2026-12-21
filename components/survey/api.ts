@@ -1,5 +1,5 @@
 /** Browser calls to the survey API. */
-import type { SurveyDef, SurveyResponse } from "@/lib/survey/def";
+import type { PortalOwner, SurveyDef, SurveyResponse } from "@/lib/survey/def";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -15,6 +15,8 @@ export interface SurveyBundle {
   analysis: AiSurveyInsights | null;
   analysedAt: string | null;
   link: string;
+  /** E-mails of the portal owners who have answered. */
+  ownersAnswered: string[];
 }
 
 export const surveyApi = {
@@ -26,9 +28,16 @@ export const surveyApi = {
   removeResponse: (id: string, rid: string) =>
     call<{ ok: true }>(`/api/surveys/${encodeURIComponent(id)}?response=${encodeURIComponent(rid)}`, { method: "DELETE" }),
   analyse: (id: string) => call<{ analysis: AiSurveyInsights; analysedAt: string }>(`/api/surveys/${encodeURIComponent(id)}/analyse`, { method: "POST" }),
-  invite: (id: string, departments: string[], emails: string[]) =>
-    call<{ sent: number; failed: number; failedEmails: string[] }>(`/api/surveys/${encodeURIComponent(id)}/invite`, {
+  lookupOwner: (id: string, by: { email: string } | { department: string; name: string }) =>
+    call<{ owner: PortalOwner }>(`/api/surveys/${encodeURIComponent(id)}/owners?${new URLSearchParams(by).toString()}`),
+  emailOwners: (id: string, emails?: string[]) =>
+    call<{ sent: number; failed: number; failedEmails: string[]; skipped: number; note?: string }>(`/api/surveys/${encodeURIComponent(id)}/owners`, {
       method: "POST",
-      body: JSON.stringify({ departments, emails }),
+      body: JSON.stringify(emails ? { emails } : {}),
+    }),
+  invite: (id: string, departments: string[], emails: string[], people: { department: string; name: string }[] = []) =>
+    call<{ sent: number; failed: number; failedEmails: string[]; unknown: number }>(`/api/surveys/${encodeURIComponent(id)}/invite`, {
+      method: "POST",
+      body: JSON.stringify({ departments, emails, people }),
     }),
 };

@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
-import { DEFAULT_PORTALS, SUGGESTED_QUESTIONS, cleanDef, cleanResponse, newSurvey, sectionsFor, surveyProblem, type SurveyResponse } from "./def";
+import {
+  DEFAULT_PORTALS,
+  SUGGESTED_QUESTIONS,
+  cleanDef,
+  cleanOwners,
+  cleanResponse,
+  functionForDepartment,
+  levelFromDesignation,
+  newSurvey,
+  ownedPortals,
+  ownerList,
+  sectionsFor,
+  surveyProblem,
+  type SurveyResponse,
+} from "./def";
 import { WEEKS_PER_MONTH, analyseSurvey, responseHours } from "./analysis";
-import { inviteResponseId, surveyToken, verifySurveyToken } from "./token";
+import { answeredBy, inviteResponseId, surveyToken, verifySurveyToken } from "./token";
 import { insightsPrompt, normalizeInsights } from "./insights";
-import { renderSurveyInvite } from "./email";
+import { renderOwnerInvite, renderSurveyInvite } from "./email";
+import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
+import { recipientCount } from "@/components/survey/recipients";
 import { buildResponsesWorkbook, buildSurveyWorkbook, responsesFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
@@ -255,5 +271,98 @@ describe("responses export", () => {
     expect(responsesFilename(def, "Admissions · ATLAS CRM", new Date("2026-12-21T00:00:00Z"))).toBe(
       `ATLAS_TechFlow_${def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_Responses_Admissions_ATLAS_CRM_2026-12-21.xlsx`,
     );
+  });
+});
+
+describe("portal owners", () => {
+  const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+  const ravi = { email: "ravi@atlas.edu", name: "Ravi K", department: "Tech Team", designation: "Lead Developer" };
+  const owned = { ...def, owners: { "ATLAS CRM": [asha, ravi], "ATLAS Admissions": [asha] } };
+
+  it("keeps owners of the survey's portals only, valid and distinct e-mails", () => {
+    const out = cleanOwners(
+      {
+        "ATLAS CRM": [asha, { ...asha, email: "ASHA@atlas.edu " }, { email: "not-an-email" }],
+        "Old portal": [ravi],
+      },
+      def.portals,
+    );
+    expect(out).toEqual({ "ATLAS CRM": [asha] });
+    expect(cleanDef({ ...owned, portals: ["ATLAS CRM"] }, def).owners).toEqual({ "ATLAS CRM": [asha, ravi] });
+    expect(cleanDef({ title: "x" }, owned).owners).toEqual(owned.owners);
+  });
+
+  it("knows the portals each e-mail owns, and lists every owner once", () => {
+    expect(ownedPortals(owned, "ASHA@atlas.edu")).toEqual(["ATLAS CRM", "ATLAS Admissions"]);
+    expect(ownedPortals(owned, "someone@atlas.edu")).toEqual([]);
+    expect(ownerList(owned).map((o) => [o.email, o.portals])).toEqual([
+      ["asha@atlas.edu", ["ATLAS CRM", "ATLAS Admissions"]],
+      ["ravi@atlas.edu", ["ATLAS CRM"]],
+    ]);
+  });
+
+  it("keeps an owner's answers to their own portal(s), whatever they ticked", () => {
+    const ans = { q_satisfaction: 4, q_efficiency: 4, q_hours: 3, q_cost: 3 };
+    const raw = {
+      respondent: { department: "Tech Team" },
+      portals: ["ATLAS CRM", "ATLAS HRMS"],
+      perPortal: { "ATLAS CRM": ans, "ATLAS HRMS": ans },
+      overall: { q_org: 4 },
+    };
+    const out = cleanResponse(owned, raw, "ravi@atlas.edu");
+    expect("response" in out && out.response.portals).toEqual(["ATLAS CRM"]);
+    expect("response" in out && Object.keys(out.response.perPortal)).toEqual(["ATLAS CRM"]);
+    // an owner who didn't answer for their own portal is told so
+    const missing = cleanResponse(owned, { ...raw, perPortal: { "ATLAS HRMS": ans } }, "ravi@atlas.edu");
+    expect("error" in missing && missing.error).toMatch(/^ATLAS CRM:/);
+    // not an owner: what they ticked
+    const other = cleanResponse(owned, raw, "someone@atlas.edu");
+    expect("response" in other && other.response.portals).toEqual(["ATLAS CRM", "ATLAS HRMS"]);
+  });
+
+  it("guesses the role level and function from HRMS", () => {
+    expect(levelFromDesignation("Director - Admissions")).toBe("Leadership (Dean / Director / HoD)");
+    expect(levelFromDesignation("Lead Developer")).toBe("Manager / Lead");
+    expect(levelFromDesignation("Senior Executive")).toBe("Executive / Officer");
+    expect(levelFromDesignation("Assistant Professor")).toBe("Faculty");
+    expect(levelFromDesignation("Office Assistant")).toBe("Associate / Assistant");
+    expect(levelFromDesignation("")).toBe("");
+    expect(functionForDepartment(def.functions, "Human Resources")).toBe("Human Resources");
+    expect(functionForDepartment(def.functions, "Admissions")).toBe("Admissions & Outreach");
+    expect(functionForDepartment(def.functions, "Tech Team")).toBe("");
+  });
+
+  it("finds a person in HRMS by any of their e-mails", () => {
+    const dir: HrDirectory = {
+      departments: ["Admissions"],
+      people: { Admissions: [{ name: "Asha Rao", designation: "Manager", email: "asha@atlas.edu", emails: ["asha.rao@gmail.com"] }] },
+    };
+    expect(personByEmail(dir, " Asha@Atlas.edu")).toEqual({ name: "Asha Rao", email: "asha@atlas.edu", department: "Admissions", designation: "Manager" });
+    expect(personByEmail(dir, "asha.rao@gmail.com")?.name).toBe("Asha Rao");
+    expect(personByEmail(dir, "nobody@atlas.edu")).toBeNull();
+  });
+
+  it("tells which owners have answered, by their link or the e-mail they gave", () => {
+    const rs = [
+      { id: inviteResponseId(def.id, "asha@atlas.edu"), respondent: { email: "" } },
+      { id: "rs_open", respondent: { email: "ravi@atlas.edu" } },
+    ];
+    expect([...answeredBy(def.id, rs, ["asha@atlas.edu", "ravi@atlas.edu", "x@atlas.edu"])]).toEqual(["asha@atlas.edu", "ravi@atlas.edu"]);
+  });
+
+  it("e-mails an owner about their own portals", () => {
+    const m = renderOwnerInvite(def, { name: "Asha Rao", portals: ["ATLAS CRM", "ATLAS Admissions"], link: "https://x/survey/t" });
+    expect(m.subject).toContain("please rate ATLAS CRM and ATLAS Admissions");
+    expect(m.html).toContain("Dear Asha");
+    expect(m.html).toContain("https://x/survey/t");
+    expect(m.text).toContain("You are listed as the owner of ATLAS CRM and ATLAS Admissions.");
+  });
+});
+
+describe("invitation recipients", () => {
+  it("counts everyone in a whole department once, plus the people picked elsewhere", () => {
+    const dir = { departments: ["A", "B"], people: { A: [{ name: "x", designation: null }, { name: "y", designation: null }], B: [{ name: "z", designation: null }] } };
+    expect(recipientCount(dir, { departments: ["A"], people: [{ department: "A", name: "x" }, { department: "B", name: "z" }] })).toBe(3);
+    expect(recipientCount(null, { departments: [], people: [{ department: "B", name: "z" }] })).toBe(1);
   });
 });

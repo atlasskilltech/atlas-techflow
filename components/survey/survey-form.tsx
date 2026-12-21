@@ -26,12 +26,37 @@ interface Draft {
   overall: Record<string, AnswerValue>;
 }
 
-const blankDraft = (email: string): Draft => ({
-  respondent: { name: "", email, department: "", function: "", level: "", usage: "" },
-  portals: [],
+/** About you as HRMS has it, for a personal link (name / e-mail empty in an anonymous survey). */
+export interface SurveyPrefill {
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  function: string;
+  level: string;
+  usage: string;
+}
+
+const blankDraft = (email: string, pre: SurveyPrefill | null, ownerPortals: string[]): Draft => ({
+  respondent: {
+    name: pre?.name ?? "",
+    email: pre?.email || email,
+    department: pre?.department ?? "",
+    function: pre?.function ?? "",
+    level: pre?.level ?? "",
+    usage: pre?.usage ?? "",
+  },
+  portals: [...ownerPortals],
   perPortal: {},
   overall: {},
 });
+
+/** HRMS decides who you are; an owner's portals are fixed. The rest of a saved draft is kept. */
+function withFixed(d: Draft, email: string, pre: SurveyPrefill | null, ownerPortals: string[]): Draft {
+  const r = { ...d.respondent, email: email || d.respondent.email };
+  if (pre) Object.assign(r, { name: pre.name || r.name, email: pre.email || r.email, department: pre.department || r.department });
+  return { ...d, respondent: r, portals: ownerPortals.length ? [...ownerPortals] : d.portals };
+}
 
 const missing = (q: SurveyQuestion, v: AnswerValue | undefined) =>
   q.required && (v === undefined || v === "" || (Array.isArray(v) && v.length === 0));
@@ -41,9 +66,26 @@ const missing = (q: SurveyQuestion, v: AnswerValue | undefined) =>
  * one section per portal ticked → Overall. Answers are kept in this browser
  * until sent, so closing the tab loses nothing.
  */
-export function SurveyForm({ token, survey, departments, invitedEmail }: { token: string; survey: SurveyDef; departments: string[]; invitedEmail: string }) {
+export function SurveyForm({
+  token,
+  survey,
+  departments,
+  invitedEmail,
+  prefill = null,
+  ownerPortals = [],
+}: {
+  token: string;
+  survey: SurveyDef;
+  departments: string[];
+  invitedEmail: string;
+  /** About you from HRMS, for a personal link. */
+  prefill?: SurveyPrefill | null;
+  /** The portals this person owns: they rate these only, and skip "Portals you use". */
+  ownerPortals?: string[];
+}) {
   const key = `atlas-survey:${token}`;
-  const [draft, setDraft] = useState<Draft>(() => blankDraft(invitedEmail));
+  const [draft, setDraft] = useState<Draft>(() => blankDraft(invitedEmail, prefill, ownerPortals));
+  const owner = ownerPortals.length > 0;
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "done">("idle");
@@ -53,10 +95,12 @@ export function SurveyForm({ token, survey, departments, invitedEmail }: { token
     try {
       const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as Draft | null;
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved?.respondent) setDraft({ ...saved, respondent: { ...saved.respondent, email: invitedEmail || saved.respondent.email } });
+      if (saved?.respondent) setDraft(withFixed(saved, invitedEmail, prefill, ownerPortals));
     } catch {
       /* no draft */
     }
+    // prefill / ownerPortals come from the server once; a new identity means a new link (new key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, invitedEmail]);
   useEffect(() => {
     if (state === "done") return;
@@ -69,8 +113,8 @@ export function SurveyForm({ token, survey, departments, invitedEmail }: { token
 
   const sections = useMemo(() => sectionsFor(survey, draft.portals), [survey, draft.portals]);
   const hasPerPortal = survey.questions.some((q) => q.perPortal);
-  // steps: 0 about you, 1 portals (if any per-portal questions), then the sections
-  const steps = [{ key: "about", title: "About you" }, ...(hasPerPortal ? [{ key: "portals", title: "Portals you use" }] : []), ...sections];
+  // steps: 0 about you, 1 portals (if any per-portal questions, and not a portal owner), then the sections
+  const steps = [{ key: "about", title: "About you" }, ...(hasPerPortal && !owner ? [{ key: "portals", title: "Portals you use" }] : []), ...sections];
   const current = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
 
@@ -180,7 +224,15 @@ export function SurveyForm({ token, survey, departments, invitedEmail }: { token
 
       <div className="mt-4 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-6">
         {current.key === "about" ? (
-          <About survey={survey} departments={departments} r={draft.respondent} invited={!!invitedEmail} onChange={setRespondent} />
+          <About
+            survey={survey}
+            departments={departments}
+            r={draft.respondent}
+            invited={!!invitedEmail}
+            fromHr={prefill}
+            ownerPortals={hasPerPortal ? ownerPortals : []}
+            onChange={setRespondent}
+          />
         ) : current.key === "portals" ? (
           <div>
             <h2 className="text-base font-semibold text-foreground">Which portals / platforms do you use?</h2>
@@ -258,25 +310,49 @@ function About({
   departments,
   r,
   invited,
+  fromHr,
+  ownerPortals,
   onChange,
 }: {
   survey: SurveyDef;
   departments: string[];
   r: Respondent;
   invited: boolean;
+  fromHr: SurveyPrefill | null;
+  ownerPortals: string[];
   onChange: (p: Partial<Respondent>) => void;
 }) {
   const label = "mb-1 block text-xs font-medium text-muted";
+  const hrDept = !!fromHr?.department;
+  const deptChoices = hrDept && !departments.includes(fromHr.department) ? [fromHr.department, ...departments] : departments;
+  const many = ownerPortals.length > 1;
   return (
     <div>
       <h2 className="text-base font-semibold text-foreground">About you</h2>
-      <p className="mt-1 text-sm text-muted">So the results can be shown by department and function.</p>
+      <p className="mt-1 text-sm text-muted">
+        {fromHr ? "Filled in from HRMS. Check the rest and carry on." : "So the results can be shown by department and function."}
+      </p>
+      {ownerPortals.length > 0 && (
+        <div className="mt-4 rounded-lg border border-primary/30 bg-accent px-3 py-2.5 text-sm">
+          <p className="font-medium text-primary">
+            You are the owner of {many ? "these portals" : "this portal"}, so you rate {many ? "them" : "it"} only:
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {ownerPortals.map((p) => (
+              <span key={p} className="rounded-full border border-primary/30 bg-surface px-2.5 py-0.5 text-xs font-medium text-foreground">
+                {p}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {!survey.anonymous && (
           <>
             <label>
               <span className={label}>Your name</span>
-              <Input value={r.name} maxLength={120} onChange={(e) => onChange({ name: e.target.value })} />
+              <Input value={r.name} maxLength={120} disabled={!!fromHr?.name} onChange={(e) => onChange({ name: e.target.value })} />
+              {fromHr?.designation && <span className="mt-1 block text-[11px] text-muted">{fromHr.designation}</span>}
             </label>
             <label>
               <span className={label}>E-mail</span>
@@ -288,17 +364,17 @@ function About({
           <span className={label}>
             Department <span className="text-red">*</span>
           </span>
-          {departments.length ? (
-            <Select value={r.department} onChange={(e) => onChange({ department: e.target.value })}>
+          {deptChoices.length ? (
+            <Select value={r.department} disabled={hrDept} onChange={(e) => onChange({ department: e.target.value })}>
               <option value="">Choose…</option>
-              {departments.map((d) => (
+              {deptChoices.map((d) => (
                 <option key={d} value={d}>
                   {d}
                 </option>
               ))}
             </Select>
           ) : (
-            <Input value={r.department} maxLength={120} onChange={(e) => onChange({ department: e.target.value })} />
+            <Input value={r.department} maxLength={120} disabled={hrDept} onChange={(e) => onChange({ department: e.target.value })} />
           )}
         </label>
         <label>
