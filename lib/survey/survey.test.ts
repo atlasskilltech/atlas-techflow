@@ -1,0 +1,208 @@
+import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
+import { DEFAULT_PORTALS, SUGGESTED_QUESTIONS, cleanDef, cleanResponse, newSurvey, sectionsFor, surveyProblem, type SurveyResponse } from "./def";
+import { WEEKS_PER_MONTH, analyseSurvey } from "./analysis";
+import { inviteResponseId, surveyToken, verifySurveyToken } from "./token";
+import { insightsPrompt, normalizeInsights } from "./insights";
+import { renderSurveyInvite } from "./email";
+import { buildSurveyWorkbook } from "@/lib/export/survey";
+
+const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
+
+function answer(p: { id: string; dept: string; fn?: string; portals: Record<string, { sat: number; eff: number; hours: number; cost: number; reduced?: string[]; example?: string }>; org?: number; name?: string }): SurveyResponse {
+  const perPortal: SurveyResponse["perPortal"] = {};
+  for (const [portal, a] of Object.entries(p.portals)) {
+    perPortal[portal] = { q_satisfaction: a.sat, q_efficiency: a.eff, q_hours: a.hours, q_cost: a.cost, ...(a.reduced ? { q_reduced: a.reduced } : {}), ...(a.example ? { q_example: a.example } : {}) };
+  }
+  return {
+    id: p.id,
+    surveyId: def.id,
+    submittedAt: "2026-12-05T10:00:00.000Z",
+    respondent: { name: p.name ?? "", email: p.name ? `${p.name.toLowerCase()}@x.edu` : "", department: p.dept, function: p.fn ?? "Admissions & Outreach", level: "Manager / Lead", usage: "Every day" },
+    portals: Object.keys(p.portals),
+    perPortal,
+    overall: p.org ? { q_org: p.org } : {},
+  };
+}
+
+describe("survey definition", () => {
+  it("starts with the organisation's portals and 12 suggested questions (10 per portal, 2 overall)", () => {
+    expect(def.portals).toEqual(DEFAULT_PORTALS);
+    expect(def.questions).toHaveLength(12);
+    expect(def.questions.filter((q) => q.perPortal)).toHaveLength(10);
+    expect(new Set(def.questions.map((q) => q.type))).toEqual(new Set(["rating", "hours", "choice", "text"]));
+    expect(surveyProblem(def)).toBeNull();
+    expect(SUGGESTED_QUESTIONS[0].options).toBeUndefined();
+  });
+
+  it("builds one section per ticked portal, in the survey's order, then Overall", () => {
+    const s = sectionsFor(def, ["ATLAS HRMS", "ATLAS CRM", "Not a portal"]);
+    expect(s.map((x) => x.title)).toEqual(["ATLAS CRM", "ATLAS HRMS", "Overall"]);
+    expect(s[0].questions).toHaveLength(10);
+  });
+
+  it("cleans a saved definition: drops empty questions, dedups ids, keeps known types", () => {
+    const out = cleanDef(
+      {
+        title: "  T ",
+        hourlyCost: -5,
+        questions: [
+          { id: "a", text: "One", type: "rating", dimension: "cost", perPortal: true },
+          { id: "a", text: "Two", type: "bogus" as never, dimension: "nope" as never, perPortal: false },
+          { id: "c", text: "  ", type: "text", dimension: "time", perPortal: false },
+        ],
+      },
+      def,
+    );
+    expect(out.title).toBe("T");
+    expect(out.hourlyCost).toBe(def.hourlyCost);
+    expect(out.questions.map((q) => q.id)).toEqual(["a", "a_2"]);
+    expect(out.questions[1]).toMatchObject({ type: "rating", dimension: "satisfaction" });
+  });
+});
+
+describe("answers", () => {
+  it("needs a department, a portal and the required answers", () => {
+    expect(cleanResponse(def, { respondent: {}, portals: [] })).toEqual({ error: "Choose your department." });
+    expect(cleanResponse(def, { respondent: { department: "HR" }, portals: [] })).toEqual({ error: "Tick at least one portal you use." });
+    const r = cleanResponse(def, { respondent: { department: "HR" }, portals: ["ATLAS HRMS"], perPortal: { "ATLAS HRMS": { q_satisfaction: 4 } } });
+    expect("error" in r && r.error).toMatch(/ATLAS HRMS: please answer/);
+  });
+
+  it("keeps only valid values: ratings 1–5, hours capped, known options, unknown portals dropped", () => {
+    const r = cleanResponse(def, {
+      respondent: { department: "HR", name: "Asha", email: "ASHA@X.EDU" },
+      portals: ["ATLAS HRMS", "Fake"],
+      perPortal: { "ATLAS HRMS": { q_satisfaction: 4, q_efficiency: 5, q_hours: 500, q_cost: 3, q_reduced: ["Manual data entry", "hacked"], q_ease: 9 } },
+      overall: { q_org: 4, q_overall: "  More portals " },
+    });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.response.portals).toEqual(["ATLAS HRMS"]);
+    expect(r.response.perPortal["ATLAS HRMS"]).toEqual({ q_satisfaction: 4, q_efficiency: 5, q_hours: 60, q_cost: 3, q_reduced: ["Manual data entry"] });
+    expect(r.response.overall).toEqual({ q_org: 4, q_overall: "More portals" });
+    expect(r.response.respondent.email).toBe("asha@x.edu");
+  });
+
+  it("an anonymous survey drops name and e-mail", () => {
+    const r = cleanResponse({ ...def, anonymous: true }, { respondent: { department: "HR", name: "Asha", email: "a@x.edu" }, portals: ["ATLAS HRMS"], perPortal: { "ATLAS HRMS": { q_satisfaction: 4, q_efficiency: 5, q_hours: 2, q_cost: 3 } }, overall: { q_org: 3 } });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.response.respondent).toMatchObject({ name: "", email: "" });
+  });
+});
+
+describe("analysis", () => {
+  const responses = [
+    answer({ id: "r1", dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 5, hours: 6, cost: 4, reduced: ["Manual data entry", "Excel trackers"], example: "Leads are assigned automatically" } }, org: 5 }),
+    answer({ id: "r2", dept: "Admissions", portals: { "ATLAS CRM": { sat: 3, eff: 3, hours: 2, cost: 2, reduced: ["Manual data entry"] }, "ATLAS HRMS": { sat: 4, eff: 4, hours: 1, cost: 3 } }, org: 3 }),
+    answer({ id: "r3", dept: "Human Resources", fn: "Human Resources", portals: { "ATLAS HRMS": { sat: 5, eff: 5, hours: 4, cost: 5 } } }),
+  ];
+  const a = analyseSurvey({ ...def, hourlyCost: 500 }, responses);
+
+  it("adds up man-hours and turns them into money", () => {
+    expect(a.responses).toBe(3);
+    expect(a.hoursPerWeek).toBe(13);
+    expect(a.hoursPerMonth).toBeCloseTo(13 * WEEKS_PER_MONTH, 1);
+    expect(a.costPerMonth).toBe(Math.round(13 * WEEKS_PER_MONTH * 500));
+    expect(a.costPerYear).toBe(13 * 52 * 500);
+  });
+
+  it("ranks portals by hours saved with impact, satisfaction and what they reduced", () => {
+    expect(a.portals[0].name).toBe("ATLAS CRM");
+    const crm = a.portals[0];
+    expect(crm).toMatchObject({ respondents: 2, hoursPerWeek: 8, avgHours: 4, satisfaction: 4 });
+    // impact = average of efficiency + cost ratings (5,4,3,2 → 3.5) → (3.5-1)/4 = 62.5 → 63
+    expect(crm.impact).toBe(63);
+    expect(crm.reduced[0]).toEqual({ option: "Manual data entry", count: 2, share: 1 });
+    expect(a.portals.find((p) => p.name === "ATLAS Fordge")!.respondents).toBe(0);
+  });
+
+  it("breaks down by department, function and department × portal", () => {
+    expect(a.departmentStats.map((d) => d.name)).toEqual(["Admissions", "Human Resources"]);
+    expect(a.departmentStats[0]).toMatchObject({ respondents: 2, hoursPerWeek: 9 });
+    expect(a.grid.cells["Human Resources"]["ATLAS HRMS"]).toEqual({ impact: 100, n: 1 });
+    expect(a.grid.cells["Human Resources"]["ATLAS CRM"]).toEqual({ impact: null, n: 0 });
+    expect(a.functionStats.map((f) => f.name)).toContain("Human Resources");
+    expect(a.overallRatings[0].avg).toEqual({ avg: 4, n: 2 });
+  });
+
+  it("collects the written remarks with their context", () => {
+    expect(a.remarks).toHaveLength(1);
+    expect(a.remarks[0]).toMatchObject({ portal: "ATLAS CRM", department: "Admissions", text: "Leads are assigned automatically" });
+    expect(a.remarks[0].question).toContain("ATLAS CRM");
+  });
+
+  it("is empty but safe with no responses", () => {
+    const e = analyseSurvey(def, []);
+    expect(e).toMatchObject({ responses: 0, hoursPerWeek: 0, impact: null, satisfaction: null, remarks: [] });
+  });
+});
+
+describe("links", () => {
+  it("signs the open link and invitations, and rejects tampering", () => {
+    const open = surveyToken("sv_1", "", "s3cret");
+    expect(verifySurveyToken(open, "s3cret")).toEqual({ surveyId: "sv_1", email: "" });
+    const inv = surveyToken("sv_1", "Asha@X.edu", "s3cret");
+    expect(verifySurveyToken(inv, "s3cret")).toEqual({ surveyId: "sv_1", email: "asha@x.edu" });
+    expect(verifySurveyToken(inv, "other")).toBeNull();
+    expect(verifySurveyToken(`${inv.split(".")[0]}x.${inv.split(".")[1]}`, "s3cret")).toBeNull();
+    expect(inviteResponseId("sv_1", "A@x.edu")).toBe(inviteResponseId("sv_1", "a@x.edu"));
+  });
+});
+
+describe("AI insights", () => {
+  const r = answer({ id: "r1", name: "Asha", dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 5, hours: 6, cost: 4, example: "Saves a day a week" } } });
+  it("sends numbers and remarks without names or e-mails", () => {
+    const p = insightsPrompt(def, analyseSurvey(def, [r]));
+    expect(p.user).toContain("Saves a day a week");
+    expect(p.user).toContain("ATLAS CRM");
+    expect(p.user).not.toContain("Asha");
+    expect(p.user).not.toContain("asha@x.edu");
+    expect(p.remarksRead).toBe(1);
+    expect(p.system).toContain("JSON");
+  });
+
+  it("makes the AI's answer safe: bad parts dropped, levels defaulted", () => {
+    const out = normalizeInsights(
+      { summary: "ok", costDrivers: [{ parameter: "Paper", detail: "d", portals: ["ATLAS HRMS", 3] }, { detail: "no name" }], recommendations: [{ action: "Do X", priority: "urgent" }], portals: "nope" },
+      4,
+    );
+    expect(out.summary).toBe("ok");
+    expect(out.costDrivers).toEqual([{ parameter: "Paper", detail: "d", portals: ["ATLAS HRMS", "3"] }]);
+    expect(out.recommendations[0].priority).toBe("medium");
+    expect(out.portals).toEqual([]);
+    expect(out.remarksRead).toBe(4);
+    expect(normalizeInsights(null, 0).painPoints).toEqual([]);
+  });
+});
+
+describe("invitation e-mail", () => {
+  it("has the link, the portals and escapes names", () => {
+    const m = renderSurveyInvite(def, { name: "<Asha> K", link: "https://app/survey/abc", from: "Lead" });
+    expect(m.html).toContain("https://app/survey/abc");
+    expect(m.html).toContain("ATLAS Fordge");
+    expect(m.html).not.toContain("<Asha>");
+    expect(m.text).toContain("Take the survey: https://app/survey/abc");
+  });
+});
+
+describe("report export", () => {
+  it("has the summary, breakdowns, remarks and one response row per portal", async () => {
+    const rs = [
+      answer({ id: "r1", name: "Asha", dept: "Admissions", portals: { "ATLAS CRM": { sat: 5, eff: 5, hours: 6, cost: 4, example: "Great" }, "ATLAS HRMS": { sat: 4, eff: 4, hours: 1, cost: 3 } }, org: 4 }),
+    ];
+    const ai = normalizeInsights({ summary: "Portals save time.", costDrivers: [{ parameter: "Less paper", detail: "x", portals: [] }] }, 1);
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildSurveyWorkbook(def, rs, ai).xlsx.writeBuffer());
+    const names: string[] = [];
+    back.eachSheet((ws) => names.push(ws.name));
+    expect(names).toEqual(["Summary", "By portal", "By department", "By function", "Department x portal", "Remarks", "Responses"]);
+    const col = (ws: string, c: number) => {
+      const out: string[] = [];
+      back.getWorksheet(ws)!.eachRow((r) => out.push(String(r.getCell(c).value ?? "")));
+      return out;
+    };
+    expect(col("Summary", 1)).toEqual(expect.arrayContaining(["Man-hours saved per month", "Portals save time.", "Less paper"]));
+    expect(col("Responses", 8).filter((x) => x.startsWith("ATLAS"))).toEqual(["ATLAS CRM", "ATLAS HRMS"]);
+    expect(col("Remarks", 6)).toContain("Great");
+  });
+});

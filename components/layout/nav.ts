@@ -2,6 +2,7 @@ import {
   Blocks,
   BrainCircuit,
   ClipboardList,
+  ClipboardCheck,
   Ticket,
   Download,
   Grid3x3,
@@ -71,6 +72,7 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
               { label: "Team Roster", href: `${base}/roster`, icon: Users } as NavItem,
               ...(config.custom ? [] : [{ label: "Claude Projects", href: `${base}/claude`, icon: Sparkles } as NavItem]),
               { label: "KPI Targets & Settings", href: `${base}/targets`, icon: Settings } as NavItem,
+              { label: "Stakeholder Surveys", href: `${base}/surveys`, icon: ClipboardCheck } as NavItem,
               { label: "Export", href: `${base}/export`, icon: Download } as NavItem,
             ]),
         ...(isAdmin(role) ? [{ label: "Team Types", href: `${base}/team-types`, icon: Blocks } as NavItem] : []),
@@ -83,7 +85,7 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
 }
 
 /** Manage pages an employee (Member) can't use; they are hidden and redirect home. */
-export const MEMBER_HIDDEN_PAGES = ["roster", "claude", "targets", "export", "users", "team-types", "intelligence-os"];
+export const MEMBER_HIDDEN_PAGES = ["roster", "claude", "targets", "surveys", "export", "users", "team-types", "intelligence-os"];
 
 /**
  * Where a user lands in a workspace: employees go straight to the workspace's main log
