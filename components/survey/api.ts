@@ -17,6 +17,8 @@ export interface SurveyBundle {
   link: string;
   /** E-mails of the portal owners who have answered. */
   ownersAnswered: string[];
+  /** Portal owner's e-mail → their response id, for those who have answered. */
+  ownerResponses?: Record<string, string>;
 }
 
 export const surveyApi = {

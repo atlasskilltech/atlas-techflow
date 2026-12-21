@@ -246,6 +246,18 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
   const answered = new Set(bundle.ownersAnswered ?? []);
   const waiting = owners.filter((o) => !answered.has(o.email));
   const [mailing, setMailing] = useState<string | null>(null); // "all" or an owner's e-mail
+  const [exporting, setExporting] = useState(false);
+  const exportOwners = async () => {
+    setExporting(true);
+    try {
+      const { downloadOwnersExcel } = await import("@/lib/export/survey");
+      await downloadOwnersExcel(s, bundle.responses, bundle.ownerResponses ?? {});
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the portal owners.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const mailOwners = async (one?: (typeof owners)[number]) => {
     const list = one ? [one] : waiting;
@@ -353,6 +365,11 @@ function Share({ bundle, onOpen, onBuild }: { bundle: SurveyBundle; onOpen: () =
         <CardHeader
           title={`Portal owners (${owners.length})`}
           subtitle="Owners get a personal link: their details come from HRMS and they rate their own portal(s) only. Sent from the Tech mailbox."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void exportOwners()} disabled={exporting}>
+              <Download className="h-3.5 w-3.5" /> {exporting ? "Exporting…" : "Export"}
+            </Button>
+          }
         />
         {!owners.length ? (
           <CardBody>

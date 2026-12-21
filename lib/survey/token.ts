@@ -43,9 +43,22 @@ export function surveyLink(base: string, token: string): string {
   return `${base.replace(/\/$/, "")}/survey/${token}`;
 }
 
-/** Which of these people have answered: by their invitation's response id, or the e-mail they gave. */
-export function answeredBy(surveyId: string, responses: { id: string; respondent: { email: string } }[], emails: string[]): Set<string> {
+/** Each of these people's response id, for those who have answered: by their invitation's response id, or the e-mail they gave. */
+export function responsesOf(surveyId: string, responses: { id: string; respondent: { email: string } }[], emails: string[]): Record<string, string> {
   const ids = new Set(responses.map((r) => r.id));
-  const given = new Set(responses.map((r) => r.respondent.email.toLowerCase()).filter(Boolean));
-  return new Set(emails.map((e) => e.toLowerCase()).filter((e) => given.has(e) || ids.has(inviteResponseId(surveyId, e))));
+  const byEmail = new Map<string, string>();
+  for (const r of responses) if (r.respondent.email) byEmail.set(r.respondent.email.toLowerCase(), r.id);
+  const out: Record<string, string> = {};
+  for (const raw of emails) {
+    const e = raw.toLowerCase();
+    const inv = inviteResponseId(surveyId, e);
+    const id = ids.has(inv) ? inv : byEmail.get(e);
+    if (id) out[e] = id;
+  }
+  return out;
+}
+
+/** Which of these people have answered. */
+export function answeredBy(surveyId: string, responses: { id: string; respondent: { email: string } }[], emails: string[]): Set<string> {
+  return new Set(Object.keys(responsesOf(surveyId, responses, emails)));
 }

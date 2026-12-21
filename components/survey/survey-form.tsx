@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select, Textarea } from "@/components/ui/field";
+import { Input, Textarea } from "@/components/ui/field";
+import { Combobox } from "@/components/ui/combobox";
 import { cn } from "@/lib/utils";
 import {
   LEVELS,
@@ -365,50 +366,29 @@ function About({
             Department <span className="text-red">*</span>
           </span>
           {deptChoices.length ? (
-            <Select value={r.department} disabled={hrDept} onChange={(e) => onChange({ department: e.target.value })}>
-              <option value="">Choose…</option>
-              {deptChoices.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </Select>
+            <Combobox
+              value={r.department}
+              disabled={hrDept}
+              onChange={(v) => onChange({ department: v })}
+              options={deptChoices.map((d) => ({ value: d, label: d }))}
+              placeholder="Choose or search…"
+              aria-label="Department"
+            />
           ) : (
             <Input value={r.department} maxLength={120} disabled={hrDept} onChange={(e) => onChange({ department: e.target.value })} />
           )}
         </label>
         <label>
           <span className={label}>Function / area of work</span>
-          <Select value={r.function} onChange={(e) => onChange({ function: e.target.value })}>
-            <option value="">Choose…</option>
-            {survey.functions.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </Select>
+          <Combobox value={r.function} onChange={(v) => onChange({ function: v })} options={survey.functions.map((f) => ({ value: f, label: f }))} placeholder="Choose…" aria-label="Function / area of work" />
         </label>
         <label>
           <span className={label}>Your role level</span>
-          <Select value={r.level} onChange={(e) => onChange({ level: e.target.value })}>
-            <option value="">Choose…</option>
-            {LEVELS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </Select>
+          <Combobox value={r.level} onChange={(v) => onChange({ level: v })} options={LEVELS.map((f) => ({ value: f, label: f }))} placeholder="Choose…" aria-label="Your role level" />
         </label>
         <label>
           <span className={label}>How often do you use the portals?</span>
-          <Select value={r.usage} onChange={(e) => onChange({ usage: e.target.value })}>
-            <option value="">Choose…</option>
-            {USAGE.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </Select>
+          <Combobox value={r.usage} onChange={(v) => onChange({ usage: v })} options={USAGE.map((f) => ({ value: f, label: f }))} placeholder="Choose…" aria-label="How often do you use the portals?" />
         </label>
       </div>
     </div>

@@ -36,3 +36,11 @@ export function useHrDirectory(): HrDir | null {
   }, []);
   return dir;
 }
+
+/** One HRMS person as a Combobox value: their department and name (names repeat across departments). */
+const SEP = "\u001f";
+export const personKey = (department: string, name: string) => `${department}${SEP}${name}`;
+export const splitKey = (key: string) => {
+  const [department, ...rest] = key.split(SEP);
+  return { department, name: rest.join(SEP) };
+};

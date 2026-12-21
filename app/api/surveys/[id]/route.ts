@@ -1,7 +1,7 @@
 /**
  * One survey (Managers and Admins).
  *   GET    /api/surveys/[id]                       definition, responses, AI analysis, the open link,
- *                                                  which portal owners have answered
+ *                                                  which portal owners have answered (and their response ids)
  *   PUT    /api/surveys/[id] { survey }            save the definition (status included)
  *   DELETE /api/surveys/[id]                       delete it and its responses
  *   DELETE /api/surveys/[id]?response=<id>         delete one response
@@ -10,7 +10,7 @@ import type { NextRequest } from "next/server";
 import { cleanDef, ownerList, surveyProblem } from "@/lib/survey/def";
 import { managedSurvey } from "@/lib/survey/access";
 import { deleteResponse, deleteSurvey, listResponses, saveSurvey } from "@/lib/survey/store";
-import { answeredBy, surveyLink, surveyToken } from "@/lib/survey/token";
+import { responsesOf, surveyLink, surveyToken } from "@/lib/survey/token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,9 +25,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const responses = await listResponses(id);
     const base = (process.env.APP_URL ?? "").trim() || req.nextUrl.origin;
     const owners = ownerList(g.row.def).map((o) => o.email);
-    const answered = answeredBy(id, responses, owners);
+    const ownerResponses = responsesOf(id, responses, owners);
     return json({
-      ownersAnswered: owners.filter((e) => answered.has(e)),
+      ownersAnswered: Object.keys(ownerResponses),
+      ownerResponses,
       survey: g.row.def,
       responses,
       analysis: g.row.analysis,
