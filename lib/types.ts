@@ -186,6 +186,8 @@ export interface KpiDef {
    * credits it to a person, and the other fields it reads. Display only.
    */
   source?: KpiSource;
+  /** Added on KPI Targets & Settings (not part of the team type itself). */
+  added?: boolean;
   /** compute the raw actual value, or null when there is no data. */
   actual: (ctx: KpiContext) => number | null;
   /** classify a log record as a "red row" for this KPI's log (optional). */
@@ -262,8 +264,36 @@ export interface ConfigState {
   platformOwners?: Record<string, string>;
   /** KPIs that are N/A for one person (roster member id → KPI ids), on top of their role group's weights. */
   memberNa?: Record<string, string[]>;
+  /** KPI names changed on KPI Targets & Settings (KPI id → name shown everywhere). */
+  kpiNames?: Record<string, string>;
+  /** KPIs added on KPI Targets & Settings, on top of the team type's own (see lib/kpi/settings.ts). */
+  extraKpis?: ExtraKpi[];
   /** One-time list additions already applied to this team (see store.prepareWorkspace). */
   seeds?: string[];
+}
+
+/**
+ * A KPI added on KPI Targets & Settings: a formula over one log, like a
+ * Team Type Builder KPI, with the date field that places an entry in a period
+ * and the field that credits it to a person (any log, built-in ones included).
+ */
+export interface ExtraKpi {
+  id: string;
+  name: string;
+  logKey: string;
+  /** Same kinds as the Team Type Builder (KpiKind in lib/teamtypes/def). */
+  kind: "count" | "percent" | "average" | "sum" | "within";
+  field?: string;
+  values?: string[];
+  filterField?: string;
+  filterValues?: string[];
+  startField?: string;
+  endField?: string;
+  hours?: number;
+  /** Target set when it was added (percent / within as a fraction). */
+  target: number;
+  dateField: string;
+  byField: string;
 }
 
 export interface PeriodState {

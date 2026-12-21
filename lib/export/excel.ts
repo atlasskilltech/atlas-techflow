@@ -92,7 +92,8 @@ function writeRoster(ws: ExcelJS.Worksheet, config: WorkspaceConfig, state: Work
 
 function writeTargets(ws: ExcelJS.Worksheet, config: WorkspaceConfig, state: WorkspaceState) {
   const layout = TARGET_LAYOUT[config.id];
-  config.kpis.forEach((kpi, k) => {
+  // Only the team type's own KPIs have rows in the workbook template.
+  config.kpis.filter((kpi) => !kpi.added).forEach((kpi, k) => {
     const row = 4 + k;
     const t = state.config.targets[kpi.id];
     const w = state.config.weights[kpi.id];

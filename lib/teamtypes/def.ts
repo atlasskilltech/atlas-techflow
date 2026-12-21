@@ -7,7 +7,7 @@
  * works for it unchanged. Client-safe: no server imports.
  */
 import type { FieldType, KpiContext, KpiDef, KpiUnit, LogDef, LogField, LogRecord, WorkspaceConfig } from "@/lib/types";
-import { average, count, inPeriod, ownedBy, sum } from "@/lib/kpi/calc";
+import { average, count, inPeriod, isOneOf, ownedBy, sum } from "@/lib/kpi/calc";
 import { toDate } from "@/lib/utils";
 
 /** Field types offered in the builder (labels shown to admins). */
@@ -66,6 +66,10 @@ export interface CustomKpi {
   hours?: number;
   /** Whole-team target. percent/within as a fraction (0.9 = 90%). */
   target: number;
+  /** Field that places an entry in a period (default: the fixed "date"). */
+  dateField?: string;
+  /** Field that credits an entry to a person (default: the fixed "by"). */
+  byField?: string;
 }
 
 export interface TeamTypeDef {
@@ -110,10 +114,6 @@ export const KPI_UNIT: Record<KpiKind, KpiUnit> = {
 
 const listKeyOf = (logKey: string, fieldKey: string) => `${logKey}__${fieldKey}`;
 
-function str(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
-
 function logFields(log: CustomLog): LogField[] {
   return [
     { key: DATE_KEY, label: "Date", type: "date", required: true },
@@ -132,13 +132,15 @@ function logFields(log: CustomLog): LogField[] {
 }
 
 /** The KPI's formula over the log's entries, for one person (or the whole team). */
-function actualFor(k: CustomKpi): (ctx: KpiContext) => number | null {
+export function actualFor(k: CustomKpi): (ctx: KpiContext) => number | null {
+  const dateKey = k.dateField || DATE_KEY;
+  const byKey = k.byField || BY_KEY;
   return (ctx) => {
     const rows: LogRecord[] = ctx.records[k.logKey] ?? [];
     const filter = (r: LogRecord) =>
-      !k.filterField || !k.filterValues?.length || k.filterValues.includes(str(r[k.filterField]));
+      !k.filterField || !k.filterValues?.length || isOneOf(r, k.filterField, k.filterValues);
     const base = (r: LogRecord) =>
-      inPeriod(r[DATE_KEY], ctx.start, ctx.end) && ownedBy(r, BY_KEY, ctx.member) && filter(r);
+      inPeriod(r[dateKey], ctx.start, ctx.end) && ownedBy(r, byKey, ctx.member) && filter(r);
 
     switch (k.kind) {
       case "count":
@@ -151,8 +153,8 @@ function actualFor(k: CustomKpi): (ctx: KpiContext) => number | null {
         if (!k.field) return null;
         const total = count(rows, base);
         if (total === 0) return null;
-        const yes = new Set(k.values ?? []);
-        return count(rows, (r) => base(r) && yes.has(str(r[k.field!]))) / total;
+        const yes = k.values ?? [];
+        return count(rows, (r) => base(r) && isOneOf(r, k.field!, yes)) / total;
       }
       case "within": {
         if (!k.startField || !k.endField) return null;

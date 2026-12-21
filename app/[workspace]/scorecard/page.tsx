@@ -28,7 +28,6 @@ const STATUS_TILES: { status: KpiStatus; label: string; color: (typeof ATTAIN_CO
   { status: "Watch", label: "Watch", color: ATTAIN_COLOR.amber },
   { status: "Below target", label: "Below target", color: ATTAIN_COLOR.red },
   { status: "No data", label: "No data", color: TONES.slate },
-  { status: "Not applicable", label: "Not applicable", color: TONES.slate },
 ];
 
 type ReviewNotesValue = Pick<Review, "strengths" | "improve" | "actions" | "focus" | "comments">;
@@ -66,6 +65,10 @@ export default function ScorecardPage() {
       now,
     });
   }, [config, state, member, sc.start, sc.end, now]);
+
+  // Only the KPIs switched on for this person (their role, minus any set N/A for them).
+  const cells = useMemo(() => (result ? result.cells.filter((c) => c.status !== "Not applicable") : []), [result]);
+  const hidden = result ? result.cells.length - cells.length : 0;
 
   // review notes form
   const existing = member ? getReview(member.id, sc.start, sc.end) : undefined;
@@ -112,7 +115,7 @@ export default function ScorecardPage() {
         </Card>
       ) : !result ? null : (
         <div>
-          <StatGrid count={6}>
+          <StatGrid count={5}>
             <StatTile
               value={fmtPct(result.score, 0)}
               label="Score"
@@ -123,13 +126,13 @@ export default function ScorecardPage() {
               title="Show every KPI"
             />
             {STATUS_TILES.map((t) => {
-              const n = result.cells.filter((c) => c.status === t.status).length;
+              const n = cells.filter((c) => c.status === t.status).length;
               return (
                 <StatTile
                   key={t.status}
                   value={String(n)}
                   label={`${t.label} KPIs`}
-                  sub={`of ${result.cells.length}`}
+                  sub={`of ${cells.length}`}
                   color={t.color}
                   on={statusOnly === t.status}
                   onClick={() => setStatusOnly(statusOnly === t.status ? null : t.status)}
@@ -163,8 +166,9 @@ export default function ScorecardPage() {
                 <CardBody>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {config.areas.map((area) => {
-                      const cells = result.cells.filter((c) => config.kpis.find((k) => k.id === c.kpiId)?.area === area.key);
-                      const { attain, weight } = areaRollup(cells);
+                      const inArea = cells.filter((c) => config.kpis.find((k) => k.id === c.kpiId)?.area === area.key);
+                      if (!inArea.length) return null;
+                      const { attain, weight } = areaRollup(inArea);
                       return (
                         <div key={area.key} className="rounded-lg border border-border p-3">
                           <div className="flex items-center justify-between gap-2">
@@ -188,7 +192,11 @@ export default function ScorecardPage() {
           <Section
             id={sec("kpis")}
             title="KPI detail"
-            note={statusOnly ? `${statusOnly} only · click the tile again to show all` : "target, actual, attainment, weight, contribution and status for the role"}
+            note={
+              statusOnly
+                ? `${statusOnly} only · click the tile again to show all`
+                : `the KPIs switched on for ${member.roleGroup}${hidden ? ` · ${hidden} not applicable hidden` : ""}`
+            }
           >
           <Card className="overflow-hidden">
             <div className="scroll-thin overflow-x-auto">
@@ -205,13 +213,13 @@ export default function ScorecardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.cells.filter((c) => !statusOnly || c.status === statusOnly).map((cell) => {
+                  {cells.filter((c) => !statusOnly || c.status === statusOnly).map((cell) => {
                     const kpi = config.kpis.find((k) => k.id === cell.kpiId)!;
                     return (
                       <tr key={cell.kpiId} className="border-b border-border last:border-0">
                         <td className="px-3 py-2">
                           <div className="font-medium text-foreground">{kpi.shortName}</div>
-                          <div className="text-[11px] text-muted">{kpi.area}</div>
+                          <div className="text-[11px] text-muted">{config.areas.find((a) => a.key === kpi.area)?.label ?? kpi.area}</div>
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted">{formatTarget(kpi.unit, cell.target)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-foreground">{formatActual(kpi.unit, cell.actual)}</td>

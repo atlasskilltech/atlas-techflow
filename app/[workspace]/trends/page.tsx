@@ -14,15 +14,24 @@ import { useAuth } from "@/components/providers/auth";
 import { RATING_COLOR, Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { TILE_ACCENTS, TONES } from "@/lib/ui/tag-colors";
 import { cn } from "@/lib/utils";
+import { individualKpis, roleKpis, teamKpis } from "@/lib/kpi/settings";
 
 type Tab = "team" | "individual";
 
 export default function TrendsPage() {
   const { config, state, now, setTrendFirstMonth } = useWorkspace();
   const [tab, setTab] = useState<Tab>("team");
-  const [kpiId, setKpiId] = useState(config.kpis[0].id);
-
   const member = state.roster.find((m) => m.id === state.scorecard.memberId) ?? null;
+  // KPIs switched on for the tab: the whole team, or the member (their role, minus any set N/A for them).
+  const na = new Set(member ? (state.config.memberNa?.[member.id] ?? []) : []);
+  const kpis =
+    tab === "team"
+      ? teamKpis(config, state.config)
+      : member
+        ? roleKpis(config, state.config, member.roleGroup).filter((k) => !na.has(k.id))
+        : individualKpis(config, state.config);
+  const [picked, setKpiId] = useState(config.kpis[0]?.id ?? "");
+  const kpiId = kpis.some((k) => k.id === picked) ? picked : (kpis[0]?.id ?? "");
   const subject =
     tab === "team"
       ? { roleGroup: null, memberName: null }
@@ -31,7 +40,7 @@ export default function TrendsPage() {
   const series = trendSeries(config, state, subject, state.trendFirstMonth, now);
 
   const scoreData = series.map((m) => ({ label: m.label, score: m.score }));
-  const kpi = config.kpis.find((k) => k.id === kpiId)!;
+  const kpi = kpis.find((k) => k.id === kpiId) ?? null;
   const barData = series.map((m) => {
     const cell = m.cells.find((c) => c.kpiId === kpiId);
     return { label: m.label, value: cell?.actual ?? null };
@@ -124,12 +133,12 @@ export default function TrendsPage() {
                       label="KPI"
                       value={kpiId}
                       onChange={setKpiId}
-                      options={config.kpis.map((k) => ({ value: k.id, label: k.shortName }))}
+                      options={kpis.map((k) => ({ value: k.id, label: k.shortName }))}
                     />
                   }
                 />
                 <CardBody>
-                  <ValueBarChart data={barData} asPercent={kpi.unit === "ratio"} />
+                  <ValueBarChart data={barData} asPercent={kpi?.unit === "ratio"} />
                 </CardBody>
               </Card>
             </div>
@@ -150,7 +159,7 @@ export default function TrendsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {config.kpis.map((k) => (
+                    {kpis.map((k) => (
                       <tr key={k.id} className="border-b border-border last:border-0">
                         <td className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-xs font-medium text-foreground">
                           {k.shortName}

@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ChevronDown, ClipboardList, TriangleAlert } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, ClipboardList, Pencil, Trash2, TriangleAlert, X } from "lucide-react";
 import type { ConfigState, KpiDef, KpiTargets, WorkspaceConfig } from "@/lib/types";
 import { cn, round } from "@/lib/utils";
 import { Input, Switch } from "@/components/ui/field";
 import { toggleWeight } from "@/lib/kpi/weights";
+import { kpiReach } from "@/lib/kpi/settings";
 
 type Grids = Pick<ConfigState, "targets" | "weights">;
 
@@ -32,6 +33,9 @@ export function RoleTargets({
   canEdit,
   onCell,
   onWeights,
+  onRename,
+  onEditAdded,
+  onRemoveAdded,
 }: {
   config: WorkspaceConfig;
   grids: Grids;
@@ -39,6 +43,11 @@ export function RoleTargets({
   onCell: (field: "targets" | "weights", kpiId: string, col: string, value: number) => void;
   /** Set several weights of one role at once (switching a KPI on/off rebalances the rest). */
   onWeights: (col: string, weights: Record<string, number>) => void;
+  /** Rename a KPI everywhere (blank = back to its own name). */
+  onRename: (kpiId: string, name: string) => void;
+  /** Change / remove a KPI added on this page. */
+  onEditAdded: (kpiId: string) => void;
+  onRemoveAdded: (kpiId: string) => void;
 }) {
   const columns = ["wholeTeam", ...config.roleGroups];
   const [col, setCol] = useState(columns[0]);
@@ -139,8 +148,41 @@ export function RoleTargets({
                       </a>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="font-medium text-foreground">{k.shortName}</div>
-                      <div className="text-[11px] text-muted">{areaLabel.get(k.area) ?? k.area}</div>
+                      <KpiName
+                        name={k.shortName}
+                        canEdit={canEdit}
+                        onRename={(n) => onRename(k.id, n)}
+                      />
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                        <span>{areaLabel.get(k.area) ?? k.area}</span>
+                        <ReachBadges reach={kpiReach(grids, k.id, config.roleGroups)} />
+                        {k.added && (
+                          <>
+                            <span className="rounded bg-primary/10 px-1 text-[10px] font-semibold uppercase tracking-wide text-primary">Added</span>
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onEditAdded(k.id)}
+                                  className="rounded px-1 text-primary hover:bg-accent"
+                                  title="Change how this KPI is counted"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveAdded(k.id)}
+                                  className="inline-flex items-center rounded px-1 text-red hover:bg-red-soft"
+                                  title="Remove this KPI"
+                                  aria-label={`Remove ${k.shortName}`}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
                     <td className="hidden px-3 py-2 md:table-cell">
                       {k.source && logLabel.has(k.source.log) ? (
@@ -211,6 +253,80 @@ export function RoleTargets({
           still on, so the total stays 100% (switching it back on restores its weight).
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Where a KPI is switched on: Team (whole team) and / or Individual (at least one role). */
+function ReachBadges({ reach }: { reach: { team: boolean; individual: boolean } }) {
+  if (!reach.team && !reach.individual)
+    return <span className="rounded bg-surface-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Off everywhere</span>;
+  return (
+    <>
+      {reach.individual && (
+        <span className="rounded bg-green-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-green" title="On for at least one role: Productivity Matrix, Scorecard, Team Actuals">
+          Individual
+        </span>
+      )}
+      {reach.team && (
+        <span className="rounded bg-amber-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-amber" title="On for the whole team: Dashboard, Team Actuals' whole-team row">
+          Team
+        </span>
+      )}
+    </>
+  );
+}
+
+/** A KPI's name, with a pencil to rename it in place. */
+function KpiName({ name, canEdit, onRename }: { name: string; canEdit: boolean; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  if (!editing) {
+    return (
+      <div className="group/name flex items-center gap-1.5">
+        <span className="font-medium text-foreground">{name}</span>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => {
+              setValue(name);
+              setEditing(true);
+            }}
+            className="rounded p-0.5 text-muted opacity-60 hover:bg-surface-2 hover:text-primary group-hover/name:opacity-100"
+            title="Rename this KPI"
+            aria-label={`Rename ${name}`}
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  }
+  const done = () => {
+    setEditing(false);
+    if (value.trim() !== name) onRename(value.trim());
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <Input
+        autoFocus
+        value={value}
+        maxLength={60}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") done();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        className="h-7 w-52 text-sm"
+        aria-label="KPI name"
+        placeholder="Blank = its own name"
+      />
+      <button type="button" onClick={done} className="rounded p-1 text-green hover:bg-green-soft" aria-label="Save name">
+        <Check className="h-3.5 w-3.5" />
+      </button>
+      <button type="button" onClick={() => setEditing(false)} className="rounded p-1 text-muted hover:bg-surface-2" aria-label="Cancel">
+        <X className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 }
