@@ -1,17 +1,19 @@
 /**
  * "Export report" on a survey: the report as an Excel file. Summary (the cost
  * and efficiency parameters and the AI analysis), then By portal, By
- * department, By function, Department × portal, Remarks and every Response
- * (one row per person per portal). Built with ExcelJS, client-side.
+ * department, By function, Department × portal, Remarks, every Response
+ * (one row per person per portal) and the Survey setup (questions, portals and
+ * owners). Built with ExcelJS, client-side.
  */
 import ExcelJS from "exceljs";
-import { ownerList, questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
+import { DIMENSIONS, QUESTION_TYPES, ownerList, questionText, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat, type SurveySummary } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
 
 const HEAD_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
 const GREY = { argb: "FF6B7280" };
 const INR = '"₹"#,##0';
+const STATUS_LABEL = { draft: "Draft", open: "Open", closed: "Closed" } as const;
 
 function header(row: ExcelJS.Row) {
   row.eachCell((c) => {
@@ -154,7 +156,36 @@ export function buildSurveyWorkbook(def: SurveyDef, responses: SurveyResponse[],
   widths(r, [22, 26, 22, 22, 50, 80]);
 
   answersSheet(wb, "Responses", def, responses);
+  setupSheet(wb, def);
   return wb;
+}
+
+/** The survey as built: its questions, then its portals and their owners (useful before any answers too). */
+function setupSheet(wb: ExcelJS.Workbook, def: SurveyDef) {
+  const ws = wb.addWorksheet("Survey setup");
+  title(ws, "Survey setup", `${STATUS_LABEL[def.status]} · ${def.anonymous ? "anonymous" : "named"} · ₹${def.hourlyCost.toLocaleString("en-IN")} a man-hour · created by ${def.createdBy || "—"} on ${def.createdAt.slice(0, 10)}`);
+  header(ws.addRow(["#", "Question", "Type", "Measures", "Asked", "Required", "Options / help"]));
+  def.questions.forEach((q, i) => {
+    const row = ws.addRow([
+      i + 1,
+      q.text,
+      QUESTION_TYPES.find((t) => t.type === q.type)?.label ?? q.type,
+      DIMENSIONS.find((d) => d.key === q.dimension)?.label ?? q.dimension,
+      q.perPortal ? "For every portal" : "Once (Overall)",
+      q.required ? "Yes" : "No",
+      [q.options?.join(", "), q.help].filter(Boolean).join(" · "),
+    ]);
+    row.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    row.getCell(7).alignment = { wrapText: true, vertical: "top" };
+  });
+  ws.addRow([]);
+  header(ws.addRow(["#", "Portal", "Owner", "Designation", "Department", "E-mail", ""]));
+  def.portals.forEach((portal, i) => {
+    const owners = def.owners?.[portal] ?? [];
+    if (!owners.length) ws.addRow([i + 1, portal, "No owner yet"]).getCell(3).font = { italic: true, color: GREY };
+    owners.forEach((o, j) => ws.addRow([j ? null : i + 1, j ? null : portal, o.name || o.email, o.designation, o.department, o.email]));
+  });
+  widths(ws, [6, 60, 22, 22, 26, 32, 50]);
 }
 
 /** Every answer: one row per person per portal, their Overall answers on the first row. */
@@ -338,7 +369,6 @@ export interface SurveyListItem {
   summary?: SurveySummary;
 }
 
-const STATUS_LABEL = { draft: "Draft", open: "Open", closed: "Closed" } as const;
 
 /**
  * "Export" on the survey list: one row per survey with its headline numbers

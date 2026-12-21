@@ -211,7 +211,7 @@ describe("report export", () => {
     await back.xlsx.load(await buildSurveyWorkbook(def, rs, ai).xlsx.writeBuffer());
     const names: string[] = [];
     back.eachSheet((ws) => names.push(ws.name));
-    expect(names).toEqual(["Summary", "By portal", "By department", "By function", "Department x portal", "Remarks", "Responses"]);
+    expect(names).toEqual(["Summary", "By portal", "By department", "By function", "Department x portal", "Remarks", "Responses", "Survey setup"]);
     const col = (ws: string, c: number) => {
       const out: string[] = [];
       back.getWorksheet(ws)!.eachRow((r) => out.push(String(r.getCell(c).value ?? "")));
@@ -438,5 +438,22 @@ describe("survey list export", () => {
       ["Survey B", "Draft", "Procurement", 0],
     ]);
     expect(surveyListFilename("Tech Team", new Date("2026-12-21T00:00:00Z"))).toBe("ATLAS_TechFlow_Stakeholder_Surveys_Tech_Team_2026-12-21.xlsx");
+  });
+});
+
+describe("report export before any answers", () => {
+  it("still has the survey's setup: questions, portals and owners", async () => {
+    const asha = { email: "asha@atlas.edu", name: "Asha Rao", department: "Admissions", designation: "Manager" };
+    const d = { ...def, portals: ["ATLAS CRM", "Procurement"], owners: { "ATLAS CRM": [asha] } };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildSurveyWorkbook(d, [], null).xlsx.writeBuffer());
+    const ws = back.getWorksheet("Survey setup")!;
+    const rows: unknown[][] = [];
+    ws.eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+    expect(rows.find((r) => r[0] === 1)?.slice(1, 6)).toEqual([def.questions[0].text, "Rating (1–5)", "Satisfaction", "For every portal", "Yes"]);
+    expect(rows.filter((r) => r[1] === "ATLAS CRM" || r[1] === "Procurement").map((r) => r.slice(1, 3))).toEqual([
+      ["ATLAS CRM", "Asha Rao"],
+      ["Procurement", "No owner yet"],
+    ]);
   });
 });

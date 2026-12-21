@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeIndianRupee, Clock, Download, Gauge, MessageSquareText, Smile, Sparkles, Users, Building2 } from "lucide-react";
+import { BadgeIndianRupee, Clock, Gauge, MessageSquareText, Smile, Sparkles, Users, Building2 } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -97,7 +97,6 @@ export function SurveyReport({
   analysedAt,
   analysing,
   onAnalyse,
-  onExport,
   sec,
 }: {
   survey: SurveyDef;
@@ -106,7 +105,6 @@ export function SurveyReport({
   analysedAt: string | null;
   analysing: boolean;
   onAnalyse: () => void;
-  onExport: () => void;
   sec: (name: string) => string;
 }) {
   const a = useMemo(() => analyseSurvey(survey, responses), [survey, responses]);
@@ -119,7 +117,10 @@ export function SurveyReport({
   if (!responses.length) {
     return (
       <Card>
-        <EmptyState title="No answers yet" message="Open the survey and share the link (Share tab). The report fills in as answers arrive." />
+        <EmptyState
+          title="No answers yet"
+          message="Open the survey and share the link (Share tab). The report fills in as answers arrive. Export report already gives the survey's questions, portals and owners."
+        />
       </Card>
     );
   }
@@ -128,12 +129,6 @@ export function SurveyReport({
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <Button variant="outline" onClick={onExport}>
-          <Download className="h-4 w-4" /> Export report
-        </Button>
-      </div>
-
       <StatGrid count={6} className="mb-2">
         <StatTile icon={<Users />} label="Responses" value={String(a.responses)} color={TILE_ACCENTS[0]} />
         <StatTile icon={<Building2 />} label="Departments" value={String(a.departments)} sub={`${a.portalsUsed} portals used`} color={TILE_ACCENTS[1]} />
