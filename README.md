@@ -195,6 +195,13 @@ the ATLAS Agent API (`atlas-agent-api/1`) at **`${APP_URL}/agent-api`**:
   delete `delete`; `external` + not reversible when the entry is pushed to a connected portal;
   `count` 1. A reject note is kept (`decision_note`); the same fix (`dedupe_key`) is not proposed
   again while one waits or for 14 days after a person rejected it.
+- **Goal missions**: TARA's standing missions are the daily analysis (07:00 IST; may prepare
+  changes — auto-run or waiting, per the Autonomy setting), the hourly watcher (alerts) and the
+  nightly eval (no data). The hourly watcher also PROPOSES the one clear fix it can see — an open
+  entry with nobody assigned, on one platform whose Platform owner is in the Platform Health Log →
+  assign that owner (`lib/agent/watcher-fixes.ts`; origin `watcher`, one proposal per entry, always
+  waiting for a person). The daily analysis gets the last 14 days' rejections, with their notes, in
+  its context before it proposes.
 - **Email Log & Block List (contract v1)**: IntelligenceOS registers with `POST /connect`
   `{ callbackUrl, webhookSecret }` (stored in `agent_settings_techtrack` key `intos_events`, the
   secret encrypted) and then receives signed `email.sent` events (`x-atlas-signature: sha256=<hex
