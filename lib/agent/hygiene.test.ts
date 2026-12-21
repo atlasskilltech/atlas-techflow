@@ -78,6 +78,7 @@ describe("TARA hygiene: the sweep", () => {
           if (/^SELECT value FROM agent_settings/.test(sql)) return [settings[String(args[0])] ? [{ value: settings[String(args[0])] }] : []];
           if (/^INSERT INTO agent_settings/.test(sql)) return ((settings[String(args[0])] = String(args[1])), [{}]);
           if (/^SELECT id, cards/.test(sql)) return [messages.filter((m) => m.id > Number(args[0]))];
+          if (/^SELECT id FROM agent_proposals_techtrack WHERE status = 'pending'/.test(sql)) return [[{ id: "p1" }, { id: "p2" }]];
           if (/^UPDATE agent_proposals_techtrack SET status = 'expired'/.test(sql)) return [{ affectedRows: 2 }];
           if (/^UPDATE agent_messages_techtrack/.test(sql)) return (updates.push(args), [{}]);
           return [[]];

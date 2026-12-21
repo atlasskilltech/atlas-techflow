@@ -96,6 +96,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "users_techtrack", column: "active", ddl: "TINYINT(1) NOT NULL DEFAULT 1 AFTER team_id" },
   { table: "agent_activity_techtrack", column: "source", ddl: "VARCHAR(16) NULL AFTER user_id" },
   { table: "agent_activity_techtrack", column: "mission", ddl: "VARCHAR(160) NULL AFTER source" },
+  { table: "agent_proposals_techtrack", column: "dedupe_key", ddl: "VARCHAR(200) NULL AFTER note" },
+  { table: "agent_proposals_techtrack", column: "decision_note", ddl: "VARCHAR(500) NULL AFTER dedupe_key" },
+  { table: "agent_proposals_techtrack", column: "meta", ddl: "MEDIUMTEXT NULL AFTER decision_note" },
 ];
 
 /**

@@ -70,6 +70,8 @@ describe("TARA missions: each card is auto-run or sent to the owner", () => {
           return { ok: true, id: "w2", workspace: "internal", logKey: "workItems", logLabel: "Work Item Log" };
         },
         insert: async (p) => (inserted.push(p), `p${inserted.length}`),
+        propose: async (p) => (inserted.push({ ...p, status: "pending" }), { id: `p${inserted.length}` }),
+        block: async () => null,
         notifyOwner: (item) => void waiting.push(item.id),
       },
     );
@@ -93,6 +95,7 @@ describe("TARA missions: each card is auto-run or sent to the owner", () => {
     }, {
       execute: async () => ({ ok: true, id: "x", workspace: "internal", logKey: "workItems", logLabel: "Work Item Log" }),
       insert: async () => "p",
+      block: async () => null,
       notifyOwner: () => undefined,
     });
     expect(out).toHaveLength(2);

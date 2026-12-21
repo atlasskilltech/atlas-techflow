@@ -11,12 +11,16 @@
  * buffered in memory and flushed DETACHED every ~30 s or at 50 items (≤ 200 per
  * event). Never blocks or fails a send; dropped with a console warning when
  * IntelligenceOS is not connected or the post fails. No bodies, no attachments.
+ *
+ * action.proposed / action.decided (Approvals, AGENT_API_SPEC §2d): sent one by one, detached,
+ * by lib/agent/proposal-events.ts when a mission's change starts waiting for TARA's owner and when
+ * it is approved, rejected, expired or done — wherever it was decided.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { getSetting, putSetting } from "@/lib/agent/settings-store";
 import { decryptSecret, encryptSecret } from "@/lib/sync/connections";
 
-export const EVENTS = ["email.sent"] as const;
+export const EVENTS = ["email.sent", "action.proposed", "action.decided"] as const;
 export type EventName = (typeof EVENTS)[number];
 export const PORTAL = "techtrack";
 const KEY = "intos_events";

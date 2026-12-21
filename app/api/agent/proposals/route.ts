@@ -1,7 +1,7 @@
 /**
  * Changes TARA prepared by herself (a mission's), waiting for her owner (Agent Autonomy Standard v1).
  *   GET  — { waiting: [...], recent: [...] }
- *   POST — { id, decision: "confirm" | "cancel" } — the owner, backup or a Super Admin. A confirmed
+ *   POST — { id, decision: "confirm" | "cancel", note? } — the owner, backup or a Super Admin. A confirmed
  *          change goes through POST /api/workspace/[id] as the person who approved it.
  */
 import type { NextRequest } from "next/server";
@@ -26,11 +26,11 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const g = await ownerOrSuperAdmin();
   if ("response" in g) return g.response;
-  const body = (await req.json().catch(() => ({}))) as { id?: unknown; decision?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { id?: unknown; decision?: unknown; note?: unknown };
   const id = typeof body.id === "string" ? body.id : "";
   const decision = body.decision === "confirm" ? "confirm" : body.decision === "cancel" ? "cancel" : null;
   if (!id || !decision) return json({ error: "Send { id, decision: confirm | cancel }." }, 400);
-  const out = await decideProposal(req, g.me, id, decision);
+  const out = await decideProposal(req, g.me, id, decision, { note: typeof body.note === "string" ? body.note : null });
   if (!out.ok) return json({ error: out.error }, out.status);
   return json(out);
 }
