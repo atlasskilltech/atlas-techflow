@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.1.0";
+  var VERSION = "1.1.1";
 
   // ------------------------------------------------------------------ helpers
   function h(tag, attrs) {
@@ -368,7 +368,7 @@
       rail.appendChild(R.mem.el);
       return rail;
     }
-    function debounce(fn, ms) { var t; return function () { var a = arguments, self = this; clearTimeout(t); t = setTimeout(function () { fn.apply(self, a); }, ms); }; }
+    function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
     function emptyLine(el, text) { clear(el).appendChild(h("li", { class: "aui-muted aui-small", text: text })); }
 
     function loadHistory() {
@@ -963,7 +963,7 @@
   /** Floating launcher for every other page of the portal: opens the agent page (?embed=1) as a slide-over. */
   function launcher(o) {
     o = o || {};
-    if (document.querySelector(".aui-launcher")) return;
+    if (launcher.current) return launcher.current;
     var panel = null;
     var btn = h("button", { class: "aui-launcher", type: "button", "aria-label": "Ask " + (o.name || "the agent"), title: "Ask " + (o.name || "the agent"), style: o.color ? { background: o.color } : null },
       o.avatar ? h("img", { src: o.avatar, alt: "" }) : (o.name || "AI").slice(0, 2));
@@ -976,11 +976,19 @@
     });
     // o.key: a letter; Alt+<key> opens or closes the slide-over, Esc closes it.
     var key = typeof o.key === "string" && /^[a-z]$/i.test(o.key) ? o.key.toLowerCase() : null;
-    document.addEventListener("keydown", function (e) {
+    function onKey(e) {
       if (key && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Key" + key.toUpperCase()) { e.preventDefault(); btn.click(); }
       else if (e.key === "Escape" && panel) { panel.remove(); panel = null; }
-    });
+    }
+    document.addEventListener("keydown", onKey);
     document.body.appendChild(btn);
+    // For single-page apps: destroy() removes the button, the slide-over and the key listener.
+    launcher.current = {
+      open: function () { if (!panel) btn.click(); },
+      close: function () { if (panel) { panel.remove(); panel = null; } },
+      destroy: function () { document.removeEventListener("keydown", onKey); if (panel) panel.remove(); panel = null; btn.remove(); launcher.current = null; },
+    };
+    return launcher.current;
   }
 
   global.AtlasAgentUI = { version: VERSION, mount: mount, launcher: launcher, _md: md };
