@@ -18,6 +18,7 @@ import { ATTAIN_COLOR, RATING_COLOR, StatGrid, StatTile } from "@/components/ui/
 import { TILE_ACCENTS, colorFor } from "@/lib/ui/tag-colors";
 import type { Rating } from "@/lib/types";
 import { individualKpis } from "@/lib/kpi/settings";
+import { ScoreDrill, type Drill, type DrillMember } from "@/components/kpi/score-drill";
 
 type SortKey = "roster" | "score-desc" | "score-asc" | "name";
 
@@ -29,6 +30,9 @@ const cellTone: Record<AttainTone, string> = {
   red: "bg-red-soft text-red ring-red/20",
   muted: "",
 };
+
+/** A matrix value that opens what is behind it (the drill-down). */
+const CELL_BTN = "rounded-md transition-shadow hover:ring-2 hover:ring-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
 
 const barTone: Record<AttainTone, string> = {
   green: "bg-green",
@@ -48,6 +52,8 @@ export default function MatrixPage() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("roster");
   const [ratingOnly, setRatingOnly] = useState<Rating | null>(null);
+  // the cell clicked: a pop-up with the person's KPI breakdown or one KPI's entries
+  const [drill, setDrill] = useState<Drill | null>(null);
 
   const weightWarnings = useMemo(() => {
     const bad: string[] = [];
@@ -230,6 +236,8 @@ export default function MatrixPage() {
                     ? config.kpis.find((k) => k.id === row.weakestKpiId)?.shortName
                     : null;
                   const scoreTone = row.score === null ? "muted" : attainTone(row.score, st);
+                  const who: DrillMember = { id: row.member.id, name: row.member.name, roleGroup: row.member.roleGroup };
+                  const openScore = () => setDrill({ kind: "team", member: who });
                   return (
                     <tr key={row.member.id} className="group">
                       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface px-4 py-2.5 group-hover:bg-surface-2">
@@ -261,21 +269,29 @@ export default function MatrixPage() {
                             ) : noData ? (
                               <span className="text-muted/50">·</span>
                             ) : (
-                              <span
+                              <button
+                                type="button"
+                                onClick={() => setDrill({ kind: "kpi", kpiId: cell.kpiId, member: who })}
                                 className={cn(
                                   "inline-flex w-14 justify-center rounded-md py-1 text-xs font-semibold tabular-nums ring-1 ring-inset",
                                   cellTone[tone],
+                                  CELL_BTN,
                                 )}
                               >
                                 {fmtPct(cell.attainment, 0)}
-                              </span>
+                              </button>
                             )}
                           </td>
                         );
                       })}
                       <td className="border-b border-l border-border px-4 py-2.5 group-hover:bg-surface-2/60">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-10 text-sm font-bold tabular-nums text-foreground">
+                        <button
+                          type="button"
+                          onClick={openScore}
+                          className={cn("-mx-1.5 flex items-center gap-2.5 px-1.5 py-1", CELL_BTN)}
+                          title={`See the KPIs behind ${row.member.name}'s score`}
+                        >
+                          <span className="w-10 text-left text-sm font-bold tabular-nums text-foreground">
                             {fmtPct(row.score, 0)}
                           </span>
                           <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2">
@@ -284,17 +300,28 @@ export default function MatrixPage() {
                               style={{ width: `${Math.min(1, Math.max(0, row.score ?? 0)) * 100}%` }}
                             />
                           </div>
-                        </div>
+                        </button>
                       </td>
                       <td className="border-b border-border px-4 py-2.5 group-hover:bg-surface-2/60">
-                        <RatingBadge rating={row.rating} />
+                        {row.rating ? (
+                          <button type="button" onClick={openScore} className={CELL_BTN} title={`See the KPIs behind ${row.member.name}'s score`}>
+                            <RatingBadge rating={row.rating} />
+                          </button>
+                        ) : (
+                          <RatingBadge rating={row.rating} />
+                        )}
                       </td>
                       <td className="border-b border-border px-4 py-2.5 group-hover:bg-surface-2/60">
-                        {weakest ? (
-                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
+                        {weakest && row.weakestKpiId ? (
+                          <button
+                            type="button"
+                            onClick={() => setDrill({ kind: "kpi", kpiId: row.weakestKpiId!, member: who })}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-xs text-muted hover:text-primary hover:underline"
+                            title={`See the entries behind ${weakest}`}
+                          >
                             <TrendingDown className="h-3.5 w-3.5 text-red/80" />
                             {weakest}
-                          </span>
+                          </button>
                         ) : (
                           <span className="text-xs text-muted">—</span>
                         )}
@@ -309,11 +336,13 @@ export default function MatrixPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-2/40 px-4 py-2.5 text-xs text-muted">
           <span>
             Showing {visible.length} of {rows.length} members · <span className="text-muted/60">·</span> = no data ·{" "}
-            N/A = KPI not applicable to role
+            N/A = KPI not applicable to role · click a value for what is behind it
           </span>
           <span>Weights differ by role — see KPI Targets &amp; Settings.</span>
         </div>
       </Card>
+
+      <ScoreDrill drill={drill} onChange={setDrill} onClose={() => setDrill(null)} config={config} state={state} period={period} now={now} />
     </div>
   );
 }
