@@ -263,3 +263,4 @@
 .aui .aui-nav a.aui-nav-item, .aui .aui-nav a.aui-nav-item:hover, .aui .aui-nav a.aui-nav-item:visited { color: var(--aui-ink); text-decoration: none; }
 .aui .aui-nav a.aui-nav-item.aui-on { color: #fff; }
 .aui .aui-nav a.aui-nav-item * { text-decoration: none; }
+.aui-page-body > .aui-btn { align-self: flex-start; }
