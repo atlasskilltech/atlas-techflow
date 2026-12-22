@@ -627,8 +627,8 @@ describe("agent page contract — permissions", () => {
     expect((await call("POST", `noticed/${n.body.items[0].id}/fix`)).status).toBe(403);
     as("boss");
     const boot = await call("GET", "boot");
-    expect(boot.body.links.settings).toBe("/internal/intelligence-os");
-    expect(boot.body.links.connect).toBe("/internal/intelligence-os#keys");
+    expect(boot.body.links.settings).toBe("/internal/intelligence-os?from=agent");
+    expect(boot.body.links.connect).toBe("/internal/intelligence-os?from=agent#keys");
     expect(boot.body.user.isAdmin).toBe(true);
   });
 

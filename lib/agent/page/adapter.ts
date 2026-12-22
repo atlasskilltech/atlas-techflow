@@ -62,6 +62,7 @@ import { cleanImages, type AgentCard, type AgentMessage } from "../types";
 import { aiHealth } from "./health";
 import { classicPage } from "./flags";
 import { ACCEPT, MAX_FILES, readFiles } from "./files";
+import { settingsLinkFor } from "./settings-return";
 import {
   addMemory,
   canDo,
@@ -207,9 +208,9 @@ async function boot(c: Ctx) {
     modes,
     links: {
       // owner / autonomy / missions / IntelligenceOS keys live on the IntelligenceOS page
-      settings: manage ? `/${encodeURIComponent(ws)}/intelligence-os` : null,
+      settings: manage ? settingsLinkFor(ws) : null,
       // TechTrack has no MCP server: AI tools connect through an IntelligenceOS key (Super Admins)
-      connect: isSuperAdmin(me.role) ? `/${encodeURIComponent(ws)}/intelligence-os#keys` : null,
+      connect: isSuperAdmin(me.role) ? settingsLinkFor(ws, "#keys") : null,
       portalHome: `/${encodeURIComponent(ws)}/dashboard`,
     },
     // kit 1.6: every section is served at its own address (app/[workspace]/agent/[section])
