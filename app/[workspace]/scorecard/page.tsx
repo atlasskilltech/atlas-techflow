@@ -7,7 +7,7 @@ import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
 import { areaRollup, scoreSubject } from "@/lib/kpi/engine";
 import { contextMetrics } from "@/lib/kpi/context";
-import { toDate, fmtPct } from "@/lib/utils";
+import { fmtDate, toDate, fmtPct } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge, RatingBadge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -345,7 +345,7 @@ function ReviewNotes({
     <Card>
       <CardHeader
         title="Review notes"
-        subtitle={existing ? `Last saved ${new Date(existing.updatedAt).toLocaleDateString("en-GB")}` : "Not saved yet"}
+        subtitle={existing ? `Last saved ${fmtDate(existing.updatedAt)}` : "Not saved yet"}
         action={
           canEdit ? (
             <Button size="sm" onClick={() => onSave(notes)}>

@@ -59,44 +59,79 @@ export function round(n: number, decimals = 0): number {
   return Math.round(n * f) / f;
 }
 
-/** Format an ISO/stored date as a short local date (e.g. 30 Nov 2026). */
+/** Every date and time in TechTrack is Indian Standard Time, whatever the browser or server is set to. */
+export const IST_ZONE = "Asia/Kolkata";
+
+/** A Date whose LOCAL getters read IST wall-clock time, whatever the machine's timezone. */
+export function istClock(now: Date = new Date()): Date {
+  return new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60_000);
+}
+
+/** "YYYY-MM-DDTHH:mm:ss" in IST of a moment. */
+const istIso = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 19);
+
+/** "YYYY-MM-DD" in IST of a moment (default: now). */
+export function istDay(at: Date | string = new Date()): string {
+  const d = toDate(at);
+  return d ? istIso(d).slice(0, 10) : "";
+}
+
+/** "YYYY-MM-DD HH:mm" in IST of a moment, for exports. */
+export function istStamp(at: Date | string): string {
+  const d = toDate(at);
+  return d ? istIso(d).slice(0, 16).replace("T", " ") : "";
+}
+
+/**
+ * The wall-clock "YYYY-MM-DDTHH:mm:ss" a value stands for:
+ *  - a moment (ISO text with Z / an offset, or epoch ms) is read in IST;
+ *  - text without a zone ("2026-12-23", "2026-12-23T00:03") already IS the IST wall clock;
+ *  - a Date object is a calendar date built from local parts (period starts, istClock()), read as such.
+ */
+function wallClock(value: unknown): string | null {
+  const d = toDate(value);
+  if (!d) return null;
+  if (typeof value === "string") {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?)?$/.exec(value.trim());
+    if (m) return `${m[1]}T${m[2] ?? "00:00"}${m[3] ?? ":00"}`;
+    if (/(?:z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) return istIso(d);
+  }
+  if (typeof value === "number") return istIso(d);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+}
+
+/** Format an ISO/stored date as a short IST date (e.g. 30 Nov 2026). */
 export function fmtDate(value: unknown): string {
-  const d = toDate(value);
-  if (!d) return "";
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const w = wallClock(value);
+  if (!w) return "";
+  return new Date(`${w}Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-/** Format a date-time (e.g. 30 Nov 2026, 10:15). */
+/** The IST time of a value (e.g. 10:15). */
+export function fmtTime(value: unknown): string {
+  return wallClock(value)?.slice(11, 16) ?? "";
+}
+
+/** fmtTime, or "" when only the day is known (stored as exactly midnight IST), so no 00:00 is invented. */
+export function fmtKnownTime(value: unknown): string {
+  const w = wallClock(value);
+  return w && !w.endsWith("T00:00:00") ? w.slice(11, 16) : "";
+}
+
+/** Format a date-time in IST (e.g. 30 Nov 2026, 10:15). */
 export function fmtDateTime(value: unknown): string {
-  const d = toDate(value);
-  if (!d) return "";
-  return d.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const day = fmtDate(value);
+  return day ? `${day}, ${fmtTime(value)}` : "";
 }
 
-/** For a date input value="YYYY-MM-DD". */
+/** For a date input value="YYYY-MM-DD" (IST). */
 export function toDateInput(value: unknown): string {
-  const d = toDate(value);
-  if (!d) return "";
-  const m = `${d.getMonth() + 1}`.padStart(2, "0");
-  const day = `${d.getDate()}`.padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+  return wallClock(value)?.slice(0, 10) ?? "";
 }
 
-/** For a datetime-local input value="YYYY-MM-DDTHH:mm". */
+/** For a datetime-local input value="YYYY-MM-DDTHH:mm" (IST). */
 export function toDateTimeInput(value: unknown): string {
-  const d = toDate(value);
-  if (!d) return "";
-  const m = `${d.getMonth() + 1}`.padStart(2, "0");
-  const day = `${d.getDate()}`.padStart(2, "0");
-  const h = `${d.getHours()}`.padStart(2, "0");
-  const min = `${d.getMinutes()}`.padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}T${h}:${min}`;
+  return wallClock(value)?.slice(0, 16) ?? "";
 }
 
 /** Format a ratio as a percentage string. */
@@ -124,7 +159,7 @@ export function uid(prefix = "id"): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Today's date at local midnight. The whole app reads "now" through here. */
+/** Today's date in India, at local midnight. The whole app reads "now" through here. */
 export function today(): Date {
-  return startOfDay(new Date());
+  return startOfDay(istClock());
 }

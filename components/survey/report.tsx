@@ -10,7 +10,7 @@ import { FilterBar, FilterSelect } from "@/components/ui/filter-pills";
 import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { TILE_ACCENTS } from "@/lib/ui/tag-colors";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
+import { cn, fmtDateTime } from "@/lib/utils";
 import type { SurveyDef, SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, type GroupStat } from "@/lib/survey/analysis";
 import type { AiSurveyInsights, Level } from "@/lib/survey/insights";
@@ -164,7 +164,7 @@ export function SurveyReport({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted">
                 {insights
-                  ? `Analysed ${new Date(analysedAt ?? "").toLocaleString("en-GB")} from ${insights.remarksRead} remark${insights.remarksRead === 1 ? "" : "s"}.${stale ? " New answers have come in since: run it again to include them." : ""}`
+                  ? `Analysed ${fmtDateTime(analysedAt)} from ${insights.remarksRead} remark${insights.remarksRead === 1 ? "" : "s"}.${stale ? " New answers have come in since: run it again to include them." : ""}`
                   : `${a.remarks.length} written remark${a.remarks.length === 1 ? "" : "s"} so far. The AI reads them (without names or e-mails) with the numbers above.`}
               </p>
               <div className="flex flex-wrap gap-2">

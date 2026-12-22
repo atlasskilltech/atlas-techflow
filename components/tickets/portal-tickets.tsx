@@ -17,7 +17,7 @@ import { Modal } from "@/components/ui/modal";
 import { ActiveFilters, DateRangeFilter, MultiFilter, Segmented, ToggleChip, type ActiveChip } from "@/components/ui/filters";
 import { FiltersButton, SearchFilter } from "@/components/ui/filter-pills";
 import { pageNumbers } from "@/lib/ui/page-numbers";
-import { fmtDate, fmtDateTime, cn } from "@/lib/utils";
+import { fmtDate, fmtDateTime, istDay, cn } from "@/lib/utils";
 import { portalLabel } from "@/lib/sync/display";
 import {
   activeCount,
@@ -299,7 +299,7 @@ function TicketsView({ uid }: { uid: string }) {
                 const blob = new Blob([csvOf(sorted)], { type: "text/csv;charset=utf-8" });
                 const a = document.createElement("a");
                 a.href = URL.createObjectURL(blob);
-                a.download = `portal-tickets-${new Date().toISOString().slice(0, 10)}.csv`;
+                a.download = `portal-tickets-${istDay()}.csv`;
                 a.click();
                 URL.revokeObjectURL(a.href);
               }}

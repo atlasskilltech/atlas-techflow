@@ -7,7 +7,7 @@
  */
 import { useId, type ReactNode } from "react";
 import { Calendar, Check, ChevronDown, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate } from "@/lib/utils";
 import { ClearX, MultiSelectPill, pill, pillIdle, pillOn, usePopover } from "./filter-pills";
 
 export function FilterField({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
@@ -121,7 +121,7 @@ export function DateRangeFilter({
   const { open, setOpen, close, triggerRef, panel } = usePopover(400);
   const isOn = preset !== "any";
   const which = fields && fields.length > 1 ? (fields.find((x) => x.value === field)?.label ?? label) : label;
-  const fmt = (iso: string) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "…");
+  const fmt = (iso: string) => (iso ? fmtDate(iso) : "…");
   const shown =
     preset === "custom" ? `${fmt(from)} – ${fmt(to)}` : (RANGE_PRESETS.find((p) => p.value === preset)?.label ?? "Any time");
   const box =

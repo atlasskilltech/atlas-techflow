@@ -4,6 +4,7 @@
  * (client-side), so added and renamed KPIs are included as they are shown.
  */
 import ExcelJS from "exceljs";
+import { istDay } from "@/lib/utils";
 import type { ConfigState, KpiDef, WorkspaceConfig } from "@/lib/types";
 
 const HEAD_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F766E" } };
@@ -113,7 +114,7 @@ export function buildTargetsWorkbook(config: WorkspaceConfig, grids: Grids): Exc
 
 export function targetsFilename(config: WorkspaceConfig, date = new Date()): string {
   const slug = config.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "Team";
-  return `ATLAS_TechFlow_${slug}_KPI_Targets_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_KPI_Targets_${istDay(date)}.xlsx`;
 }
 
 export async function downloadTargetsExcel(config: WorkspaceConfig, grids: Grids): Promise<void> {
