@@ -119,3 +119,18 @@ describe("releases in repos live from staging", () => {
     expect(isDirectDeployRepo("Procurement")).toBe(true);
   });
 });
+
+describe("the shared GitHub account is not a person", () => {
+  it("isSharedLogin matches the org login only", async () => {
+    const { isSharedLogin } = await import("./sources/github");
+    expect(isSharedLogin("atlasskilltech")).toBe(true);
+    expect(isSharedLogin("AtlasSkillTech")).toBe(true);
+    expect(isSharedLogin("prasunpakhira19")).toBe(false);
+    expect(isSharedLogin(null)).toBe(false);
+  });
+  it("a release with no released person is credited to the latest commit author", async () => {
+    const { primaryCredit } = await import("./map");
+    const faizan = { member: { email: "f@x", name: "Faizan Shaikh" }, roles: new Set(["author" as const]), lastAt: new Date("2026-12-22T10:00:00Z") };
+    expect(primaryCredit([faizan] as never)?.member.name).toBe("Faizan Shaikh");
+  });
+});

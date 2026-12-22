@@ -228,6 +228,16 @@ export function releaseWorkflows(_repo: string, flows: GhWorkflow[]): { wf: GhWo
   return flows.filter((w) => /deploy/i.test(`${w.name} ${w.path}`)).map((wf) => ({ wf, mode: "deploy" as const }));
 }
 
+/**
+ * The shared GitHub account (the org/owner login, "atlasskilltech") is not a
+ * person: pushes made through it (e.g. from AI coding sessions) start deploy runs
+ * that belong to whoever wrote the commits, not to "ATLAS Tech".
+ */
+export function isSharedLogin(login: string | null | undefined): boolean {
+  const l = String(login ?? "").trim().toLowerCase();
+  return !!l && l === org().toLowerCase();
+}
+
 /** Pull request numbers named in commit messages ("Merge pull request #12", "Title (#12)"). */
 export function prNumbersIn(messages: string[]): number[] {
   const out = new Set<number>();
@@ -376,7 +386,10 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
           }
         }
         const prs = prNumbersIn(commits.map((c) => c.commit.message));
-        const releaser = run.triggering_actor?.login ?? run.actor?.login ?? null;
+        const ran = run.triggering_actor?.login ?? run.actor?.login ?? null;
+        // a run started by the shared account (atlasskilltech) is credited to the commit
+        // authors it shipped; with no commits to go by it stays with the account
+        const releaser = isSharedLogin(ran) && commits.length ? null : ran;
         items.push({
           source: "github",
           kind: "release",
@@ -390,7 +403,7 @@ async function fetchGithub(cursor: string | null, since: Date): Promise<SourceRe
           resolvedAt: at,
           url: run.html_url,
           people: [
-            { login: releaser, role: "released", at },
+            ...(releaser ? [{ login: releaser, role: "released" as const, at }] : []),
             ...commits.map((c) => ({
               login: c.author?.login ?? null,
               name: c.commit.author?.name ?? null,
