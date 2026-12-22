@@ -5,7 +5,10 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.3.1";
+  var VERSION = "1.6.0";
+  // The section addresses every portal serves (boot.features.pages): <agent page>/<slug>.
+  var ID_TO_SLUG = { waiting: "waiting", inbox: "inbox", missions: "missions", automations: "workflows", activity: "activity", history: "history", memory: "memory", noticed: "noticed", catalogue: "capabilities" };
+  var SLUG_TO_ID = { waiting: "waiting", inbox: "inbox", missions: "missions", workflows: "automations", automations: "automations", activity: "activity", history: "history", memory: "memory", noticed: "noticed", capabilities: "catalogue", catalogue: "catalogue" };
 
   // ------------------------------------------------------------------ helpers
   function h(tag, attrs) {
@@ -228,12 +231,30 @@
       if (keep) return;
       S.view = ""; root.classList.remove("aui-viewing", "aui-rail-open"); paintNav(); setUrl("");
     }
+    // Section addresses. With boot.features.pages the portal serves every section at its own path
+    // (<agent page>/workflows, /missions, …); otherwise the section rides in ?open=<id>.
+    function usePaths() { return !opts.embed && !!((S.boot && S.boot.features) || {}).pages; }
+    function pageRoot() {
+      var p = (global.location && global.location.pathname || "/").replace(/\/+$/, "");
+      var m = p.match(/\/([a-z-]+)$/);
+      if (m && SLUG_TO_ID.hasOwnProperty(m[1])) p = p.slice(0, -m[0].length);
+      return p || "/";
+    }
+    function viewFromPath() {
+      var m = (global.location && global.location.pathname || "").replace(/\/+$/, "").match(/\/([a-z-]+)$/);
+      return m && SLUG_TO_ID.hasOwnProperty(m[1]) ? SLUG_TO_ID[m[1]] : "";
+    }
+    function hrefFor(view) {
+      if (usePaths()) return pageRoot().replace(/\/$/, "") + (view ? "/" + ID_TO_SLUG[view] : "") || "/";
+      return view ? "?open=" + view : "?";
+    }
     function setUrl(view) {
       if (opts.embed || !global.history || !global.history.replaceState) return;
       try {
         var u = new URL(global.location.href);
-        if (view) { u.searchParams.set("open", view); } else u.searchParams.delete("open");
         u.searchParams.delete("focus");
+        if (usePaths()) { u.searchParams.delete("open"); u.pathname = hrefFor(view); }
+        else if (view) u.searchParams.set("open", view); else u.searchParams.delete("open");
         global.history.replaceState(global.history.state, "", u.pathname + u.search + u.hash);
       } catch (e) { /* old browser */ }
     }
@@ -257,11 +278,10 @@
       R.nav = h("nav", { class: "aui-nav", "aria-label": N() + " sections" });
       R.navBtns = {};
       navItems().forEach(function (it) {
-        var a = h("a", { class: "aui-nav-item", href: "?open=" + it[0], "data-nav": it[0], onclick: function (e) {
+        var a = h("a", { class: "aui-nav-item", href: hrefFor(it[0] === "chat" ? "" : it[0]), "data-nav": it[0], onclick: function (e) {
           if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return; // new tab keeps working
           e.preventDefault(); it[3]();
         } }, h("span", { class: "aui-nav-icon", "aria-hidden": "true", text: it[1] }), h("span", { class: "aui-nav-label", text: it[2] }));
-        if (it[0] === "chat") a.href = "?";
         if (it[4] && it[4].count) a.appendChild(it[4].count); // the count the section refresh writes
         R.navBtns[it[0]] = a;
         R.nav.appendChild(a);
@@ -455,6 +475,34 @@
       /* in the menu bar */
       return rail;
     }
+    // One search / filter / sort bar for every section page (the same controls on every agent).
+    // cfg: { id, label, text(item) → searchable string, filters: [[key, label, pred]], sorts: [[key, label, cmp]], onChange }
+    // The choice is kept per section (layout prefs). apply(items) returns the visible items, in order.
+    function listTools(cfg) {
+      L.tools = L.tools || {};
+      var st = L.tools[cfg.id] = Object.assign({ q: "", f: (cfg.filters || [])[0] ? cfg.filters[0][0] : "", s: (cfg.sorts || [])[0] ? cfg.sorts[0][0] : "" }, L.tools[cfg.id] || {});
+      if (cfg.filters && !cfg.filters.some(function (x) { return x[0] === st.f; })) st.f = cfg.filters[0][0];
+      if (cfg.sorts && !cfg.sorts.some(function (x) { return x[0] === st.s; })) st.s = cfg.sorts[0][0];
+      var count = h("span", { class: "aui-muted aui-small aui-tools-count", role: "status" });
+      var bar = h("div", { class: "aui-tools" },
+        cfg.text ? h("input", { class: "aui-input aui-tools-q", type: "search", value: st.q, placeholder: "Search " + (cfg.label || "") + "…", "aria-label": "Search " + (cfg.label || ""), oninput: debounce(function (e) { st.q = e.target.value; saveLayout(); cfg.onChange(); }, 200) }) : null,
+        (cfg.filters || []).length > 1 ? seg(cfg.filters.map(function (x) { return [x[0], x[1]]; }), st.f, function (v) { st.f = v; saveLayout(); cfg.onChange(); }, "Show") : null,
+        (cfg.sorts || []).length > 1 ? h("label", { class: "aui-tools-sort aui-small" }, "Sort ", h("select", { class: "aui-input", "aria-label": "Sort " + (cfg.label || ""), onchange: function (e) { st.s = e.target.value; saveLayout(); cfg.onChange(); } }, cfg.sorts.map(function (x) { return h("option", { value: x[0], text: x[1], selected: x[0] === st.s ? true : null }); }))) : null,
+        count);
+      function apply(items) {
+        var q = st.q.trim().toLowerCase();
+        var f = (cfg.filters || []).filter(function (x) { return x[0] === st.f; })[0];
+        var so = (cfg.sorts || []).filter(function (x) { return x[0] === st.s; })[0];
+        var out = (items || []).filter(function (it) { return (!f || !f[2] || f[2](it)) && (!q || String(cfg.text ? cfg.text(it) : "").toLowerCase().indexOf(q) >= 0); });
+        if (so && so[2]) out = out.slice().sort(so[2]);
+        count.textContent = (items || []).length ? out.length + " of " + (items || []).length : "";
+        return out;
+      }
+      return { el: bar, apply: apply, state: st };
+    }
+    function byTime(key, dir) { return function (a, b) { var x = Date.parse(a[key]) || 0, y = Date.parse(b[key]) || 0; return dir * (y - x); }; }
+    function byText(key) { return function (a, b) { return String(a[key] || "").localeCompare(String(b[key] || "")); }; }
+    function noMatch(list, items, shown) { if (items.length && !shown.length) emptyLine(list, "Nothing matches the search or filter."); }
     function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
     function emptyLine(el, text) { clear(el).appendChild(h("li", { class: "aui-muted aui-small", text: text })); }
 
@@ -490,8 +538,20 @@
             var sel = h("select", { class: "aui-input", "aria-label": "Person", onchange: function (e) { S.history.user = e.target.value; loadHistory(); openHistory(); } }, h("option", { value: "", text: "Every user" }), r.users.map(function (u) { return h("option", { value: u.id, text: u.name, selected: String(u.id) === String(S.history.user) ? true : null }); }));
             body.insertBefore(sel, list);
           }
-          if (!(r.items || []).length) return emptyLine(list, "No conversations yet.");
-          r.items.forEach(function (c) { list.appendChild(historyRow(c, true)); });
+          var all = r.items || [];
+          var tools = listTools({ id: "history", label: "conversations", text: function (c) { return [c.title, c.user && c.user.name].join(" "); },
+            filters: [["all", "All"], ["agent", "Agent", function (c) { return c.kind === "agent"; }], ["chat", "Chat", function (c) { return c.kind === "chat"; }], ["pinned", "Pinned", function (c) { return !!c.pinned; }]],
+            sorts: [["new", "Newest first", byTime("at", 1)], ["old", "Oldest first", byTime("at", -1)], ["title", "Title A–Z", byText("title")]],
+            onChange: paintList });
+          body.insertBefore(tools.el, list);
+          function paintList() {
+            clear(list);
+            if (!all.length) return emptyLine(list, "No conversations yet.");
+            var shown = tools.apply(all);
+            shown.forEach(function (c) { list.appendChild(historyRow(c, true)); });
+            noMatch(list, all, shown);
+          }
+          paintList();
         }).catch(function (e) { emptyLine(list, e.message); });
       }, "history");
     }
@@ -516,12 +576,19 @@
           clear(list).appendChild(h("p", { class: "aui-muted", text: "Loading…" }));
           api.get("/waiting" + qs({ status: status, q: q })).then(function (r) {
             clear(list);
-            if (!(r.items || []).length) return list.appendChild(h("p", { class: "aui-muted", text: status === "waiting" ? "Nothing is waiting for you. When " + N() + " prepares a change that needs a person, it appears here first." : "Nothing decided yet." }));
-            r.items.forEach(function (p) { var c = proposalCard(p, { approveLabel: "Approve", rejectLabel: "Say no", onDecide: function (pp, ok, card) { decideProposal(pp, ok, card, true); } }); if (focusId && String(p.id) === focusId) { c.classList.add("aui-focus"); setTimeout(function () { if (c.scrollIntoView) c.scrollIntoView({ block: "center" }); }, 0); } list.appendChild(c); });
+            if (!(r.items || []).length) { tools.apply([]); return list.appendChild(h("p", { class: "aui-muted", text: status === "waiting" ? "Nothing is waiting for you. When " + N() + " prepares a change that needs a person, it appears here first." : "Nothing decided yet." })); }
+            var shown = tools.apply(r.items);
+            if (!shown.length) list.appendChild(h("p", { class: "aui-muted", text: "Nothing matches the filter." }));
+            shown.forEach(function (p) { var c = proposalCard(p, { approveLabel: "Approve", rejectLabel: "Say no", onDecide: function (pp, ok, card) { decideProposal(pp, ok, card, true); } }); if (focusId && String(p.id) === focusId) { c.classList.add("aui-focus"); setTimeout(function () { if (c.scrollIntoView) c.scrollIntoView({ block: "center" }); }, 0); } list.appendChild(c); });
           }).catch(function (e) { clear(list).appendChild(h("p", { class: "aui-error", text: e.message })); });
         }
+        var tools = listTools({ id: "waiting", label: "approvals",
+          filters: [["all", "Every kind"]].concat(Object.keys(CATEGORY).map(function (k) { return [k, CATEGORY[k], function (p) { return p.category === k; }]; })),
+          sorts: [["new", "Newest first", byTime("createdAt", 1)], ["old", "Oldest first", byTime("createdAt", -1)], ["count", "Most records", function (a, b) { return (b.count || 0) - (a.count || 0); }], ["title", "Title A–Z", byText("title")]],
+          onChange: paint });
         body.appendChild(h("div", { class: "aui-row" }, seg([["waiting", "Waiting for you"], ["decided", "Already decided"]], status, function (v) { status = v; paint(); }),
           h("input", { class: "aui-input", type: "search", placeholder: "Search…", "aria-label": "Search approvals", oninput: debounce(function (e) { q = e.target.value; paint(); }, 300) })));
+        body.appendChild(tools.el);
         body.appendChild(list);
         paint();
       }, "waiting");
@@ -545,8 +612,10 @@
         function paint() {
           api.get("/inbox" + qs({ status: status })).then(function (r) {
             clear(list);
-            if (!(r.items || []).length) return emptyLine(list, "Nothing here.");
-            r.items.forEach(function (m) {
+            if (!(r.items || []).length) { tools.apply([]); return emptyLine(list, "Nothing here."); }
+            var shown = tools.apply(r.items);
+            noMatch(list, r.items, shown);
+            shown.forEach(function (m) {
               list.appendChild(h("li", { class: "aui-item" + (m.read ? "" : " aui-unread") },
                 h("strong", { text: m.title }), h("div", { class: "aui-muted aui-small", text: when(m.at) }),
                 m.text ? h("div", { class: "aui-md" }, md(m.text)) : null,
@@ -555,7 +624,12 @@
             });
           }).catch(function (e) { emptyLine(list, e.message); });
         }
+        var tools = listTools({ id: "inbox", label: "inbox", text: function (m) { return m.title + " " + (m.text || ""); },
+          filters: [["all", "All"], ["unread", "Unread", function (m) { return !m.read; }], ["read", "Read", function (m) { return !!m.read; }]],
+          sorts: [["new", "Newest first", byTime("at", 1)], ["old", "Oldest first", byTime("at", -1)], ["title", "Title A–Z", byText("title")]],
+          onChange: paint });
         body.appendChild(seg([["todo", "To do"], ["done", "Done"], ["all", "Everything"]], status, function (v) { status = v; paint(); }));
+        body.appendChild(tools.el);
         body.appendChild(list);
         paint();
       }, "inbox");
@@ -564,7 +638,7 @@
     function missionRow(m, full) {
       var row = h("li", { class: "aui-item aui-mission" },
         h("div", { class: "aui-row" }, h("span", { class: "aui-pill" + (m.on ? " aui-ok" : ""), text: m.on ? "On" : "Off" }), h("strong", { text: m.name })),
-        h("div", { class: "aui-muted aui-small", text: [m.scheduleText || m.schedule, m.mayPrepare ? "may prepare changes" : "reports only", m.nextAt && m.on ? "next " + when(m.nextAt) : "", m.lastRun && m.lastRun.at ? "last " + when(m.lastRun.at) + (m.lastRun.status ? " (" + m.lastRun.status + ")" : "") : ""].filter(Boolean).join(" · ") }),
+        h("div", { class: "aui-muted aui-small", text: [m.scheduleText || m.schedule, m.mayPrepare ? "may prepare changes" : "reports only", m.onlyWhenAlert ? "only when something new" : m.onlyWhenAlert === false ? "sends every run" : "", m.nextAt && m.on ? "next " + when(m.nextAt) : "", m.lastRun && m.lastRun.at ? "last " + when(m.lastRun.at) + (m.lastRun.status ? " (" + m.lastRun.status + ")" : "") : ""].filter(Boolean).join(" · ") }),
         full && m.lastRun && m.lastRun.summary ? h("div", { class: "aui-small aui-md" }, md(m.lastRun.summary)) : null,
         h("div", { class: "aui-row aui-small" },
           h("button", { class: "aui-btn aui-sm", type: "button", text: "Run now", onclick: function (e) { var b = e.target; b.disabled = true; api.post("/missions/" + enc(m.id) + "/run").then(function (r) { toast((r.result && r.result.summary) || "“" + m.name + "” ran.", "ok"); refreshMissions(); refreshInbox(); refreshWaiting(); refreshActivity(); }).catch(fail).then(function () { b.disabled = false; }); } }),
@@ -591,8 +665,20 @@
         var list = h("ul", { class: "aui-list" });
         body.appendChild(list);
         api.get("/missions").then(function (r) {
-          if (!(r.items || []).length) emptyLine(list, "No missions yet.");
-          (r.items || []).forEach(function (m) { list.appendChild(missionRow(m, true)); });
+          var all = r.items || [];
+          var tools = listTools({ id: "missions", label: "missions", text: function (m) { return [m.name, m.prompt, m.scheduleText || m.schedule].join(" "); },
+            filters: [["all", "All"], ["on", "On", function (m) { return !!m.on; }], ["off", "Off", function (m) { return !m.on; }], ["prep", "May prepare changes", function (m) { return !!m.mayPrepare; }], ["fail", "Last run failed", function (m) { return !!(m.lastRun && /fail|error/i.test(m.lastRun.status || "")); }]],
+            sorts: [["name", "Name A–Z", byText("name")], ["next", "Next run", function (a, b) { return (Date.parse(a.nextAt) || Infinity) - (Date.parse(b.nextAt) || Infinity); }], ["last", "Last run", function (a, b) { return (Date.parse((b.lastRun || {}).at) || 0) - (Date.parse((a.lastRun || {}).at) || 0); }], ["on", "On first", function (a, b) { return (b.on ? 1 : 0) - (a.on ? 1 : 0); }]],
+            onChange: paintList });
+          body.insertBefore(tools.el, list);
+          function paintList() {
+            clear(list);
+            if (!all.length) return emptyLine(list, "No missions yet.");
+            var shown = tools.apply(all);
+            shown.forEach(function (m) { list.appendChild(missionRow(m, true)); });
+            noMatch(list, all, shown);
+          }
+          paintList();
           if ((r.templates || []).length && r.canCreate !== false) {
             body.appendChild(h("h4", { text: "Start from a template" }));
             var tl = h("ul", { class: "aui-list" });
@@ -616,15 +702,17 @@
         var sched = h("select", { class: "aui-input", "aria-label": "When" }, list.map(function (s) { return h("option", { value: s[0], text: s[1], selected: s[0] === cur ? true : null }); }));
         if (m && !list.some(function (s) { return s[0] === cur; })) sched.appendChild(h("option", { value: cur, text: m.scheduleText || cur, selected: true }));
         var may = h("input", { type: "checkbox", checked: m && m.mayPrepare ? true : null });
+        var quiet = h("input", { type: "checkbox", checked: !m || m.onlyWhenAlert !== false ? true : null });
         body.appendChild(h("div", { class: "aui-stack" },
           h("label", { class: "aui-label", text: "Name" }), name,
           h("label", { class: "aui-label", text: "What should " + N() + " do?" }), prompt,
           h("label", { class: "aui-label", text: "When (India time)" }), sched,
           h("label", { class: "aui-check" }, may, " May prepare changes (they wait in Waiting for you)"),
+          h("label", { class: "aui-check" }, quiet, " Only send when something new is found (a run that finds nothing sends nothing)"),
           h("div", { class: "aui-row aui-end" },
             h("button", { class: "aui-btn", type: "button", text: "Cancel", onclick: openMissions }),
             h("button", { class: "aui-btn aui-primary", type: "button", text: "Save", onclick: function () {
-              var data = { name: name.value.trim(), prompt: prompt.value.trim(), schedule: sched.value, mayPrepare: may.checked };
+              var data = { name: name.value.trim(), prompt: prompt.value.trim(), schedule: sched.value, mayPrepare: may.checked, onlyWhenAlert: quiet.checked };
               if (!data.name || !data.prompt) return toast("Give it a name and say what it should do.", "error");
               (m ? api.patch("/missions/" + enc(m.id), data) : api.post("/missions", data)).then(function () { toast("Saved.", "ok"); refreshMissions(); openMissions(); }).catch(fail);
             } }))));
@@ -645,18 +733,71 @@
     function openAutomations() {
       drawer("Workflows", function (body) {
         var list = h("ul", { class: "aui-list" });
+        body.appendChild(h("div", { class: "aui-row" },
+          h("button", { class: "aui-btn aui-primary", type: "button", text: "＋ New workflow", onclick: function () { workflowForm(); } }),
+          safeUrl((S.boot.links || {}).workflows) ? h("a", { class: "aui-btn", href: safeUrl(S.boot.links.workflows), text: "Open the workflow builder" }) : null));
         body.appendChild(list);
         api.get("/automations").then(function (r) {
           body.insertBefore(h("p", { class: "aui-muted", text: (r.active || 0) + " of " + (r.total || 0) + " automations are on." }), list);
-          if (!(r.items || []).length) emptyLine(list, "Nothing runs by itself yet.");
-          (r.items || []).forEach(function (a) { list.appendChild(h("li", { class: "aui-item" }, h("div", { class: "aui-row" }, h("span", { class: "aui-pill" + (a.on ? " aui-ok" : ""), text: a.on ? "On" : "Off" }), h("strong", { text: a.name })), a.trigger ? h("div", { class: "aui-muted aui-small", text: a.trigger }) : null, safeUrl(a.url) ? h("a", { class: "aui-small", href: safeUrl(a.url), text: "Open" }) : null)); });
+          var all = r.items || [];
+          var tools = listTools({ id: "automations", label: "workflows", text: function (a) { return [a.name, a.trigger, a.text].join(" "); },
+            filters: [["all", "All"], ["on", "On", function (a) { return !!a.on; }], ["off", "Off", function (a) { return !a.on; }]],
+            sorts: [["name", "Name A–Z", byText("name")], ["on", "On first", function (a, b) { return (b.on ? 1 : 0) - (a.on ? 1 : 0); }], ["trigger", "Trigger", byText("trigger")]],
+            onChange: paintList });
+          body.insertBefore(tools.el, list);
+          function paintList() {
+            clear(list);
+            if (!all.length) return emptyLine(list, "No workflows yet. ＋ New workflow describes one in your own words; " + N() + " prepares it as a draft for you to approve.");
+            var shown = tools.apply(all);
+            shown.forEach(function (a) { list.appendChild(h("li", { class: "aui-item" }, h("div", { class: "aui-row" }, h("span", { class: "aui-pill" + (a.on ? " aui-ok" : ""), text: a.on ? "On" : "Off" }), h("strong", { text: a.name })), a.trigger ? h("div", { class: "aui-muted aui-small", text: a.trigger }) : null, a.text ? h("div", { class: "aui-small", text: a.text }) : null, safeUrl(a.url) ? h("a", { class: "aui-small", href: safeUrl(a.url), text: "Open" }) : null)); });
+            noMatch(list, all, shown);
+          }
+          paintList();
           if ((r.advice || []).length) {
             body.appendChild(h("h4", { text: "What your data calls for" }));
             var al = h("ul", { class: "aui-list" });
-            r.advice.forEach(function (a) { al.appendChild(h("li", { class: "aui-item" }, h("strong", { text: a.title }), a.text ? h("div", { class: "aui-muted aui-small", text: a.text }) : null, a.prompt ? h("button", { class: "aui-btn aui-sm", type: "button", text: "Ask " + N(), onclick: function () { closeDrawer(); send(a.prompt); } }) : null)); });
+            r.advice.forEach(function (a) { al.appendChild(h("li", { class: "aui-item" }, h("strong", { text: a.title }), a.text ? h("div", { class: "aui-muted aui-small", text: a.text }) : null, a.prompt ? h("div", { class: "aui-row aui-small" }, h("button", { class: "aui-btn aui-sm aui-primary", type: "button", text: "Make this a workflow", onclick: function () { workflowForm({ steps: a.title + ". " + a.prompt }); } }), h("button", { class: "aui-btn aui-sm", type: "button", text: "Ask " + N(), onclick: function () { closeDrawer(); send(a.prompt); } })) : null)); });
             body.appendChild(al);
           }
         }).catch(function (e) { emptyLine(list, e.message); });
+      }, "automations");
+    }
+    // ＋ New workflow: the person describes it; the agent prepares a DRAFT and the proposal is shown
+    // right here to approve (nothing is created until a person approves). Uses the same /ask contract
+    // as the chat, so every portal supports it; boot.features.createWorkflow lets a portal take the
+    // form directly (POST /automations).
+    function workflowForm(pre) {
+      pre = pre || {};
+      drawer("New workflow", function (body) {
+        var what = h("textarea", { class: "aui-input", rows: 6, maxlength: 3000, "aria-label": "Describe the workflow", placeholder: "In a few simple words, e.g. “When a POC is assigned for a test or mock interview, tell the student and copy Sagar” or “Every morning, remind counsellors about leads nobody opened”" });
+        what.value = pre.steps || "";
+        var quiet = h("input", { type: "checkbox", checked: true });
+        var out = h("div", { class: "aui-stack" });
+        var save = h("button", { class: "aui-btn aui-primary", type: "button", text: "Prepare draft", onclick: function () {
+          var d = { description: what.value.trim(), onlyWhenAlert: quiet.checked };
+          if (!d.description) return toast("Say in your own words what it should do.", "error");
+          save.disabled = true; clear(out).appendChild(h("p", { class: "aui-muted", text: N() + " is working it out and preparing the draft…" }));
+          var msg = "Create a DRAFT workflow (switched off until approved) from my description below. Work out everything yourself from what you know of " + (S.boot.agent.portal || "the portal") +
+            ": a clear name, what triggers it (an event, or a schedule that scans for it), the exact conditions, the records it looks at, who is told or what is changed, and the wording. " +
+            (d.onlyWhenAlert ? "It must act ONLY when it finds something new that matches since its last run: a run that finds nothing does nothing and sends nothing (no 'nothing found' report). " : "") +
+            "If something important is unclear, make the sensible choice and say what you assumed. Description: " + d.description;
+          var req = (S.boot.features || {}).createWorkflow ? api.post("/automations", d) : api.post("/ask", { message: msg, mode: "agent", act: "ask", replyLang: "auto" });
+          req.then(function (r) {
+            clear(out);
+            if (r.answer && r.answer.text) out.appendChild(h("div", { class: "aui-md aui-small" }, md(r.answer.text)));
+            (r.proposals || []).forEach(function (pp) { out.appendChild(proposalCard(pp, { approveLabel: "Approve", rejectLabel: "Say no", onDecide: function (p, ok, card) { decideProposal(p, ok, card, false); if (ok) setTimeout(function () { refreshAutomations(); refreshMissions(); }, 800); } })); });
+            if (r.item || r.automation) { toast("Draft saved.", "ok"); refreshAutomations(); }
+            if (!(r.proposals || []).length && !r.item && !r.automation && !(r.answer && r.answer.text)) out.appendChild(h("p", { class: "aui-muted", text: "Done." }));
+            refreshWaiting(); refreshActivity();
+          }).catch(function (e) { clear(out).appendChild(h("p", { class: "aui-error", text: e.message })); }).then(function () { save.disabled = false; });
+        } });
+        body.appendChild(h("div", { class: "aui-stack" },
+          h("p", { class: "aui-muted aui-small", text: "Describe it in a few simple words. " + N() + " works out the trigger, the conditions, who is told and the wording, prepares a draft (switched off) and shows it here — nothing is created until you approve it." }),
+          h("label", { class: "aui-label", text: "What should happen?" }), what,
+          h("label", { class: "aui-check" }, quiet, " Only act when something new is found (a run that finds nothing sends nothing)"),
+          h("div", { class: "aui-row aui-end" }, h("button", { class: "aui-btn", type: "button", text: "Cancel", onclick: openAutomations }), save),
+          out));
+        what.focus();
       }, "automations");
     }
 
@@ -689,25 +830,39 @@
               top.appendChild(h("label", { class: "aui-check" }, cb, " Show everyone"));
             }
             clear(list);
-            if (!(r.items || []).length) return emptyLine(list, "Nothing yet.");
-            r.items.forEach(function (a) { list.appendChild(activityRow(a)); });
+            if (!(r.items || []).length) { tools.apply([]); return emptyLine(list, "Nothing yet."); }
+            var shown = tools.apply(r.items);
+            shown.forEach(function (a) { list.appendChild(activityRow(a)); });
+            noMatch(list, r.items, shown);
           }).catch(function (e) { emptyLine(list, e.message); });
         }
-        body.appendChild(tiles); body.appendChild(top); body.appendChild(list);
+        var tools = listTools({ id: "activity", label: "",
+          filters: [["all", "All"], ["done", "Done", function (a) { return a.status === "done"; }], ["waiting", "Waiting", function (a) { return a.status === "waiting"; }], ["failed", "Did not work", function (a) { return a.status === "failed"; }], ["declined", "Said no", function (a) { return a.status === "declined" || a.status === "cancelled"; }]],
+          sorts: [["new", "Newest first", byTime("at", 1)], ["old", "Oldest first", byTime("at", -1)]],
+          onChange: paint });
+        body.appendChild(tiles); body.appendChild(top); body.appendChild(tools.el); body.appendChild(list);
         paint();
       }, "activity");
     }
 
     function openMemory() {
       drawer("What I remember", function (body) {
+        var refocus = false;
         function paint() {
           clear(body).appendChild(h("p", { class: "aui-muted", text: "Loading…" }));
           api.get("/memory").then(function (r) {
             clear(body);
+            var mq = (L.tools && L.tools.memory && L.tools.memory.q) || "";
+            var search = h("input", { class: "aui-input", type: "search", value: mq, placeholder: "Search what I remember…", "aria-label": "Search memory", oninput: debounce(function (e) { L.tools = L.tools || {}; L.tools.memory = { q: e.target.value }; saveLayout(); refocus = true; paint(); }, 300) });
+            body.appendChild(search);
+            if (refocus) { refocus = false; search.focus(); try { search.setSelectionRange(mq.length, mq.length); } catch (e2) {} }
             function block(title, items, scope, canAdd) {
+              var all = items;
+              items = items.filter(function (m) { return !mq || String(m.text || "").toLowerCase().indexOf(mq.toLowerCase()) >= 0; });
               body.appendChild(h("h4", { text: title }));
               var ul = h("ul", { class: "aui-list" });
-              if (!items.length) ul.appendChild(h("li", { class: "aui-muted aui-small", text: scope === "me" ? "Nothing yet. Tell " + N() + " “remember that …” or add it here." : "No rules yet." }));
+              if (all.length && !items.length) ul.appendChild(h("li", { class: "aui-muted aui-small", text: "Nothing matches the search." }));
+              else if (!items.length) ul.appendChild(h("li", { class: "aui-muted aui-small", text: scope === "me" ? "Nothing yet. Tell " + N() + " “remember that …” or add it here." : "No rules yet." }));
               items.forEach(function (m) { ul.appendChild(h("li", { class: "aui-item aui-row" }, h("span", { class: "aui-grow", text: m.text }), h("button", { class: "aui-link aui-danger-text", type: "button", text: "Forget", onclick: function () { api.del("/memory/" + enc(m.id)).then(paint).catch(fail); } }))); });
               body.appendChild(ul);
               if (canAdd) {
@@ -1041,7 +1196,7 @@
       var params = new URLSearchParams(location.search);
       if (params.get("chat")) openChat(params.get("chat"));
       var OPENERS = { catalogue: openCatalogue, waiting: function () { openWaiting(params.get("focus")); }, noticed: function () { openNoticed(false); }, inbox: openInbox, missions: openMissions, memory: openMemory, history: openHistory, activity: openActivity, automations: openAutomations };
-      var which = params.get("open");
+      var which = params.get("open") || viewFromPath();
       if (which && OPENERS.hasOwnProperty(which) && (which !== "inbox" || (b.features || {}).inbox !== false) && (which !== "automations" || (b.features || {}).automations !== false)) OPENERS[which]();
       if (params.get("talk") === "1" && R.talkSeg) { var tb = R.talkSeg.querySelector('[data-value="talk"]'); if (tb) tb.click(); }
       // A link may only fill the box (?q=); sending is the person's choice. Page code may send with opts.ask.

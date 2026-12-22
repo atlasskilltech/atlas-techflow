@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { isNothingNew, lastReport, QUIET_PREFIX } from "./missions-core";
+import { isAgentPagePath, isAgentSection } from "./page/sections";
 import { alertKey, missionHealth, parseAlertStamp, nextRunAt, scheduleLabel, watcherDecision, DAILY_KEY } from "./missions-core";
 
 describe("TARA missions: schedules", () => {
@@ -68,5 +70,29 @@ describe("agent page schedules", () => {
     expect(nextRunAt("weekdays", 540, new Date("2026-12-18T04:30:00Z")).toISOString()).toBe("2026-12-21T03:30:00.000Z");
     expect(nextRunAt("weekdays", 540, new Date("2026-12-21T03:00:00Z")).toISOString()).toBe("2026-12-21T03:30:00.000Z");
     expect(scheduleLabel("weekdays", 540)).toBe("Weekdays (Mon–Fri) at 09:00 IST");
+  });
+});
+
+describe("only act when something new is found (agent page 1.6)", () => {
+  it("reads the agent's NOTHING_NEW answer", () => {
+    expect(isNothingNew("NOTHING_NEW")).toBe(true);
+    expect(isNothingNew("  nothing new\n")).toBe(true);
+    expect(isNothingNew("**NOTHING_NEW**")).toBe(true);
+    expect(isNothingNew("3 new P1 issues: …")).toBe(false);
+    expect(isNothingNew("")).toBe(false);
+  });
+  it("a quiet run keeps the previous report for the next run", () => {
+    expect(lastReport("Report A")).toBe("Report A");
+    expect(lastReport(`${QUIET_PREFIX}\n---\nReport A`)).toBe("Report A");
+    expect(lastReport(QUIET_PREFIX)).toBe("");
+    expect(lastReport(null)).toBe("");
+  });
+  it("section addresses: only the kit's slugs", () => {
+    ["waiting", "inbox", "missions", "workflows", "automations", "activity", "history", "memory", "noticed", "capabilities"].forEach((s) => expect(isAgentSection(s)).toBe(true));
+    expect(isAgentSection("ui")).toBe(false);
+    expect(isAgentPagePath("/internal/agent")).toBe(true);
+    expect(isAgentPagePath("/internal/agent/workflows")).toBe(true);
+    expect(isAgentPagePath("/internal/agent/ui/boot")).toBe(false);
+    expect(isAgentPagePath("/internal/agent/nope")).toBe(false);
   });
 });

@@ -210,7 +210,8 @@ async function boot(c: Ctx) {
       connect: isSuperAdmin(me.role) ? `/${encodeURIComponent(ws)}/intelligence-os#keys` : null,
       portalHome: `/${encodeURIComponent(ws)}/dashboard`,
     },
-    features: { inbox: true, automations: admin, report: false, allUsers: admin, rebuildMemory: admin, orgMemory: admin },
+    // kit 1.6: every section is served at its own address (app/[workspace]/agent/[section])
+    features: { pages: true, inbox: true, automations: admin, report: false, allUsers: admin, rebuildMemory: admin, orgMemory: admin },
     cards: cardsFor(me),
     starters: ["Raise a ticket", "What are my open work items?", "How many tickets were done this month?", "Show my portal tickets"],
     catalogue: catalogueFor(me),
@@ -558,6 +559,7 @@ function missionView(m: MissionView & { prompt?: string | null }, canEdit: boole
     scheduleText: scheduleLabel(m.schedule, m.atMinute),
     on: m.enabled,
     mayPrepare: m.mayPrepare !== false,
+    onlyWhenAlert: m.onlyWhenAlert === true,
     nextAt: m.enabled ? m.nextRunAt : null,
     lastRun: m.lastRunAt ? { at: m.lastRunAt, status: m.lastOk === false ? "failed" : "ok", summary: (m.lastSummary ?? "").slice(0, 600) } : null,
     canEdit,
@@ -583,7 +585,7 @@ async function missions(c: Ctx, M: string, id?: string, action?: string): Promis
     const sched = parseSchedule(t ? t.schedule : (b.schedule ?? "daily 07:00"));
     if (!name || !prompt) return fail("Give it a name and say what it should do.", 400);
     if (!sched) return fail(`${AGENT_NAME} runs missions every hour, every day or on weekdays (Mon–Fri) for now.`, 400);
-    const mid = await createMission({ name, prompt, ...sched, mayPrepare: t ? false : b.mayPrepare === true }, c.me);
+    const mid = await createMission({ name, prompt, ...sched, mayPrepare: t ? false : b.mayPrepare === true, onlyWhenAlert: b.onlyWhenAlert !== false }, c.me);
     return json({ mission: missionView((await getMission(mid))!, true) });
   }
   if (!id) return fail("Not found.", 404);
@@ -593,7 +595,7 @@ async function missions(c: Ctx, M: string, id?: string, action?: string): Promis
   }
   if (M === "POST" && action === "run") {
     if (!(await runMissionNow(id))) return fail("No such mission, or it is already running.", 409);
-    return json({ mission: missionView((await getMission(id))!, true), result: { summary: "Started — the report arrives in your Inbox when it is done." } });
+    return json({ mission: missionView((await getMission(id))!, true), result: { summary: "Started — the report arrives in your Inbox when it is done (a mission set to act only when something new is found sends nothing when nothing new matches; its last run shows here)." } });
   }
   if (M === "PATCH" && !action) {
     const b = await body(c.req);
@@ -606,6 +608,7 @@ async function missions(c: Ctx, M: string, id?: string, action?: string): Promis
         ...(typeof b.prompt === "string" && b.prompt.trim() ? { prompt: b.prompt.trim() } : {}),
         ...(sched ?? {}),
         ...(typeof b.mayPrepare === "boolean" ? { mayPrepare: b.mayPrepare } : {}),
+        ...(typeof b.onlyWhenAlert === "boolean" ? { onlyWhenAlert: b.onlyWhenAlert } : {}),
       },
       c.me,
     );
