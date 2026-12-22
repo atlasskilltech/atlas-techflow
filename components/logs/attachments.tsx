@@ -39,7 +39,7 @@ async function upload(ws: string, file: File, name: string): Promise<AttachmentI
   const body = new FormData();
   body.append("file", file, name);
   const res = await fetch(base(ws), { method: "POST", body });
-  if (res.status === 413) throw new Error("The file is too large (the limit is 10 MB).");
+  if (res.status === 413) throw new Error("The file is too large (the limit is 50 MB).");
   const data = (await res.json().catch(() => ({}))) as { attachment?: AttachmentInfo; error?: string };
   if (!res.ok || !data.attachment) throw new Error(data.error || `Upload failed (HTTP ${res.status}).`);
   return data.attachment;

@@ -48,7 +48,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (g.error) return g.error;
   const me = g.me;
   const declared = Number(req.headers.get("content-length") ?? 0);
-  if (declared > MAX_FILE_BYTES + 64 * 1024) return json({ error: "The file is larger than 10 MB." }, 413);
+  if (declared > MAX_FILE_BYTES + 64 * 1024) return json({ error: `The file is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB.` }, 413);
   let form: FormData;
   try {
     form = await req.formData();

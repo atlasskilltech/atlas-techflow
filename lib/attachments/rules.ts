@@ -4,7 +4,7 @@
  */
 
 /** One file at most this big (screenshots and documents, not videos). */
-export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Files one save may join to an entry. */
 export const MAX_FILES_PER_SAVE = 10;
 /** Files one entry may hold in all. */
@@ -40,7 +40,7 @@ const TYPES: Record<string, string> = {
 export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(",");
 
 /** Shown in the form. */
-export const ALLOWED_LABEL = "Images, PDF, Word, Excel, PowerPoint, text, CSV, ZIP · up to 10 MB each";
+export const ALLOWED_LABEL = "Images, PDF, Word, Excel, PowerPoint, text, CSV, ZIP · up to 50 MB each";
 
 export function extOf(name: string): string {
   const m = /\.([a-z0-9]+)$/i.exec(name.trim());

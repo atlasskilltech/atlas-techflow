@@ -335,7 +335,7 @@ Only work since **1 July 2026** (`SYNC_SINCE`) by people on the Software Develop
 Any log entry (e.g. a Work Item) can carry files: a reference screenshot or document when it
 is raised, a screenshot of the fix when it is done. In the entry form, choose files, drag them
 in, or paste a screenshot (Ctrl+V). Images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP,
-up to 10 MB each, 10 per save, 30 per entry. Files are stored in MySQL
+up to 50 MB each, 10 per save, 30 per entry. Files are stored in MySQL
 (`attachments_techtrack`, `lib/attachments/`) and are uploaded first, then joined to the entry
 when it is saved (a file left behind by a cancelled form is removed after a day). On the Work
 Item Log, the files added in a save go out with that save's ticket mail as attachments (up to
@@ -343,7 +343,7 @@ about 18 MB per mail; anything larger is listed by name, to open in TechTrack). 
 without changing the status sends a "Files added" mail. Anyone who can open the workspace can
 view the files; the person who attached a file, or a manager, can remove it. A 📎 count shows
 next to the entry in the table. If a proxy sits in front of the app, its request size limit
-must allow 10 MB uploads (e.g. nginx `client_max_body_size 12m;`).
+must allow 50 MB uploads (e.g. nginx `client_max_body_size 52m;`). Files sent to a portal by the two-way ticket sync stay at 10 MB each (the portal contract).
 
 **Where it shows**
 
