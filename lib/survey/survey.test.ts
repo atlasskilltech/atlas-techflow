@@ -21,7 +21,7 @@ import { insightsPrompt, normalizeInsights } from "./insights";
 import { renderOwnerInvite, renderSurveyInvite } from "./email";
 import { personByEmail, type HrDirectory } from "@/lib/hr/directory";
 import { recipientCount } from "@/components/survey/recipients";
-import { buildAiWorkbook, buildOwnersWorkbook, buildPortalsWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
+import { buildAiWorkbook, buildOwnersWorkbook, buildPortalsWorkbook, buildQuestionsWorkbook, buildResponsesWorkbook, buildSetupWorkbook, buildShareWorkbook, buildSurveyListWorkbook, buildSurveyWorkbook, responsesFilename, surveyListFilename } from "@/lib/export/survey";
 
 const def = newSurvey({ id: "sv_test", workspace: "internal", createdBy: "Lead", now: new Date("2026-12-01T00:00:00Z") });
 
@@ -558,5 +558,22 @@ describe("portals editor export", () => {
       [1, "ATLAS CRM", 2, "Ravi K"],
       [2, "Procurement", 0, "No owner yet"],
     ]);
+  });
+});
+
+describe("questions editor export", () => {
+  it("lists every question with its settings, then the survey as respondents see it", async () => {
+    const d = { ...def, portals: ["ATLAS CRM", "ATLAS HRMS"] };
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await buildQuestionsWorkbook(d, { unsaved: true }, new Date("2026-12-21T00:00:00Z")).xlsx.writeBuffer());
+    const q = back.getWorksheet("Questions")!;
+    expect(String(q.getCell("A2").value)).toBe("10 asked for every portal · 2 asked once (Overall) · exported 2026-12-21 · includes changes not saved yet");
+    expect((q.getRow(5).values as unknown[]).slice(1, 7)).toEqual([1, "For every portal", def.questions[0].text, "Rating (1–5)", "Satisfaction", "Yes"]);
+    expect(q.rowCount).toBe(4 + 12);
+    const lines: string[] = [];
+    back.getWorksheet("As respondents see it")!.eachRow((r) => lines.push(String(r.getCell(1).value ?? "") + "|" + String(r.getCell(2).value ?? "")));
+    const sections = lines.slice(2).filter((l) => l.endsWith("|") && !l.startsWith("|")).map((l) => l.slice(0, -1));
+    expect(sections).toEqual(["About you", "Portals you use", "ATLAS CRM", "ATLAS HRMS", "Overall"]);
+    expect(lines).toContain("1|Overall, how satisfied are you with ATLAS HRMS? *");
   });
 });

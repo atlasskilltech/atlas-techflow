@@ -100,6 +100,18 @@ export function SurveyBuilder({
   const set = (p: Partial<SurveyDef>) => onChange({ ...survey, ...p });
   const toast = useToast();
   const [exportingPortals, setExportingPortals] = useState(false);
+  const [exportingQuestions, setExportingQuestions] = useState(false);
+  const exportQuestions = async () => {
+    setExportingQuestions(true);
+    try {
+      const { downloadQuestionsExcel } = await import("@/lib/export/survey");
+      await downloadQuestionsExcel(survey, { unsaved });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export the questions.");
+    } finally {
+      setExportingQuestions(false);
+    }
+  };
   const exportPortals = async () => {
     setExportingPortals(true);
     try {
@@ -199,9 +211,24 @@ export function SurveyBuilder({
             title={`${g.title} (${survey.questions.filter((q) => q.perPortal === g.per).length})`}
             subtitle={g.note}
             action={
-              <Button size="sm" variant="outline" onClick={() => addQ(g.per)}>
-                <Plus className="h-3.5 w-3.5" /> Add question
-              </Button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void exportQuestions()}
+                  disabled={exportingQuestions || !survey.questions.length}
+                  title={
+                    unsaved
+                      ? "Every question (both groups) as on screen, changes not saved yet included"
+                      : "Every question (both groups), and the survey as respondents see it, as an Excel file"
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" /> {exportingQuestions ? "Exporting…" : "Export questions"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => addQ(g.per)}>
+                  <Plus className="h-3.5 w-3.5" /> Add question
+                </Button>
+              </div>
             }
           />
           <div className="divide-y divide-border">
