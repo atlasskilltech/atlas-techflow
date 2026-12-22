@@ -369,9 +369,9 @@ must allow 10 MB uploads (e.g. nginx `client_max_body_size 12m;`).
   team members whose commits it shipped (since the previous promotion), platform = the portal
   the repo serves (`uat-crm` → CRM, `uat-hr` → HRMS, … see `REPO_PLATFORMS` in
   `lib/sync/map.ts`). `SYNC_RELEASE_WORKFLOW` (a regex) overrides which workflow counts.
-  Repos that are **live straight from `staging`** (`uat-hr`, `uat-international`,
-  `uat-webinsight`; add more with `SYNC_DIRECT_DEPLOY_REPOS`) have no promotion step, so each
-  successful run of their deploy workflow started by a push is a release. The GitHub token
+  Every repo **without** a Promote to Production workflow is live straight from a push
+  (`uat-hr`, `uat-international`, `uat-webinsight`, `atlas-techflow`, …), so each successful
+  run of its deploy workflow started by a push is a release, credited to whoever pushed. The GitHub token
   needs read access to **Actions**; the Connections **Test** button checks it. Type and outcome
   are only filled while blank.
 - **Platform uptime from Web Insights.** Connect **Web Insights (uptime)** on Portal Activity →

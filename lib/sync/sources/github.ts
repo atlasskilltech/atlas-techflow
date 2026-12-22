@@ -200,9 +200,10 @@ export function isPromoteWorkflow(w: Pick<GhWorkflow, "name" | "path">): boolean
 }
 
 /**
- * Repos that are LIVE from their staging branch (no Promote to Production step):
- * every successful deploy on a push is a release. SYNC_DIRECT_DEPLOY_REPOS (comma
- * list) adds more.
+ * Repos named here are treated as LIVE from their staging branch. Since Dec 2026
+ * every repo WITHOUT a Promote to Production workflow is (see releaseWorkflows),
+ * so this list only documents the original three; SYNC_DIRECT_DEPLOY_REPOS is
+ * still honoured.
  */
 export const DIRECT_DEPLOY_REPOS = ["uat-hr", "uat-international", "uat-webinsight"];
 
@@ -217,13 +218,13 @@ export function isDirectDeployRepo(repo: string): boolean {
 
 /**
  * The workflows whose successful runs are releases: the Promote to Production
- * workflow; or, in a repo that goes live straight from staging, its deploy workflow
- * (runs started by a push only).
+ * workflow when the repo has one; otherwise (the repo goes live straight from a
+ * push, e.g. atlas-techflow's "Deploy to EC2 Server") its deploy workflow, runs
+ * started by a push only. Owner rule (Dec 2026): every repo's live deploy counts.
  */
-export function releaseWorkflows(repo: string, flows: GhWorkflow[]): { wf: GhWorkflow; mode: "promote" | "deploy" }[] {
+export function releaseWorkflows(_repo: string, flows: GhWorkflow[]): { wf: GhWorkflow; mode: "promote" | "deploy" }[] {
   const promote = flows.filter(isPromoteWorkflow);
   if (promote.length) return promote.map((wf) => ({ wf, mode: "promote" as const }));
-  if (!isDirectDeployRepo(repo)) return [];
   return flows.filter((w) => /deploy/i.test(`${w.name} ${w.path}`)).map((wf) => ({ wf, mode: "deploy" as const }));
 }
 

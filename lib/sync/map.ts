@@ -347,6 +347,7 @@ export const REPO_PLATFORMS: Record<string, string> = {
   "uat-learnx": "Academics / LMS platform",
   "uat-webinsight": "Web Insights",
   procurement: "Procurement",
+  "atlas-techflow": "TechTrack",
 };
 
 export function platformForRepo(repo: string): string {
