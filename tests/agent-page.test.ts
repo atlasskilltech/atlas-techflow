@@ -453,15 +453,26 @@ describe("agent page contract — ＋ New workflow makes a draft (kit 1.6 create
 
     const au = await call("GET", "automations");
     const item = au.body.items.find((i: { id: string }) => i.id === r.body.item.id);
-    expect(item).toMatchObject({ on: false });
+    expect(item).toMatchObject({ on: false, canToggle: true });
+    expect(r.body.item.canToggle).toBe(true);
+    // the portal syncs follow SYNC_ENABLED — nobody switches them from the Workflows list
+    au.body.items.filter((i: { id: string }) => !i.id.startsWith("mission_")).forEach((i: Record<string, unknown>) => expect(i.canToggle).toBeUndefined());
     expect(au.body).toMatchObject({ active: 1, total: 3 });
 
-    expect((await call("POST", `automations/${r.body.item.id}/on`)).body.item.on).toBe(true);
+    const onR = await call("POST", `automations/${r.body.item.id}/on`);
+    expect(onR.status).toBe(200);
+    expect(onR.body.item).toMatchObject({ id: r.body.item.id, on: true, canToggle: true });
     expect(m.enabled).toBe(true);
     expect((await call("GET", "automations")).body.active).toBe(2);
     expect((await call("POST", `automations/${r.body.item.id}/off`)).body.item.on).toBe(false);
     expect((await call("POST", "automations/crm/off")).status).toBe(400);
     expect((await call("POST", "automations/mission_md/on")).status).toBe(404); // a standing mission is not a workflow
+    expect((await call("POST", "automations/mission_nope/on")).status).toBe(404);
+    expect((await call("POST", "automations/no-such-thing/on")).status).toBe(404);
+    // the switch is re-checked on the server: someone who is not TARA's manager is refused
+    as("member");
+    expect((await call("POST", `automations/${r.body.item.id}/on`)).status).toBe(403);
+    expect(m.enabled).toBe(false);
   });
 
   it("a bad AI answer or a failed call falls back to a plain draft", async () => {
