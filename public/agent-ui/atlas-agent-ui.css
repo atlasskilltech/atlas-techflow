@@ -240,3 +240,26 @@
 @media (max-width: 1100px) { .aui-head { flex-wrap: wrap; } .aui-head-actions { flex-wrap: wrap; } }
 .aui-composer { flex: none; }
 .aui-embed .aui-suggest-toggle { display: none; }
+
+/* 1.3.0 — one menu bar, and every section as its own full page */
+.aui-nav { display: flex; gap: .25rem; padding: .35rem .75rem; border-bottom: 1px solid var(--aui-line); background: var(--aui-card); overflow-x: auto; scrollbar-width: thin; flex: none; }
+.aui-nav-item { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .7rem; border-radius: 999px; font-size: .85rem; color: var(--aui-ink); text-decoration: none; white-space: nowrap; border: 1px solid transparent; }
+.aui-nav-item:hover { background: var(--aui-bg); }
+.aui-nav-item.aui-on { background: var(--aui-color); color: #fff; }
+.aui-nav-item:focus-visible { outline: 2px solid var(--aui-color); outline-offset: 1px; }
+.aui-nav-item .aui-count { font-size: .72rem; min-width: 1.2rem; text-align: center; padding: 0 .35rem; border-radius: 999px; background: var(--aui-bg); color: var(--aui-muted); }
+.aui-nav-item .aui-count:empty { display: none; }
+.aui-nav-item.aui-on .aui-count { background: rgba(255,255,255,.25); color: #fff; }
+.aui-nav-item .aui-count.aui-hot { background: var(--aui-err); color: #fff; }
+.aui-page { flex: 1; min-height: 0; overflow-y: auto; display: none; flex-direction: column; }
+.aui-page-head { display: flex; align-items: center; gap: .75rem; padding: .9rem 1.5rem .2rem; position: sticky; top: 0; background: var(--aui-bg); z-index: 2; }
+.aui-page-head h2 { margin: 0; font-size: 1.2rem; }
+.aui-page-body { padding: .75rem 1.5rem 1.5rem; max-width: 1100px; width: 100%; box-sizing: border-box; overflow: visible; }
+.aui.aui-viewing .aui-page { display: flex; }
+.aui.aui-viewing .aui-main, .aui.aui-viewing .aui-composer, .aui.aui-viewing .aui-rail { display: none; }
+@media (max-width: 900px) { .aui-page-head, .aui-page-body { padding-left: 1rem; padding-right: 1rem; } .aui-nav-label { font-size: .8rem; } }
+.aui-embed .aui-nav-label { display: none; }
+.aui-embed .aui-nav-item.aui-on .aui-nav-label { display: inline; }
+.aui .aui-nav a.aui-nav-item, .aui .aui-nav a.aui-nav-item:hover, .aui .aui-nav a.aui-nav-item:visited { color: var(--aui-ink); text-decoration: none; }
+.aui .aui-nav a.aui-nav-item.aui-on { color: #fff; }
+.aui .aui-nav a.aui-nav-item * { text-decoration: none; }
