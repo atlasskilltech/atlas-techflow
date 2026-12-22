@@ -115,3 +115,13 @@ describe("Requested by fills the department", () => {
     expect(dependentValue(person, dir, { department: "Finance", requestedBy: "Reshma Chaugule" })).toBe("Reshma Chaugule");
   });
 });
+
+describe("Bug & Incident Log asks for the requester, not the department", () => {
+  it("requestedBy fills reportedBy, which is not shown", async () => {
+    const { internalConfig } = await import("@/lib/config/internal");
+    const bugs = internalConfig.logs.find((l) => l.key === "bugs")!;
+    const req = bugs.fields.find((f) => f.key === "requestedBy")!;
+    expect(req).toMatchObject({ hrSource: "people", dependsOn: "reportedBy", departmentFromPeople: true, requiredOnAdd: true });
+    expect(bugs.fields.some((f) => f.key === "reportedBy")).toBe(true);
+  });
+});
