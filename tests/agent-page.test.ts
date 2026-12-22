@@ -264,7 +264,7 @@ describe("agent page contract — shapes", () => {
     expect(r.body.usage).toEqual({ questions: { used: 2, limit: null }, changes: { used: 0, limit: null } });
     has(r.body.modes, ["mode", "act", "replyLang", "speechLang", "rate", "canDo", "languages"]);
     expect(r.body.modes).toMatchObject({ mode: "agent", act: "ask", canDo: false });
-    has(r.body.features, ["inbox", "automations", "report", "allUsers", "rebuildMemory", "orgMemory"]);
+    has(r.body.features, ["pages", "inbox", "automations", "report", "allUsers", "rebuildMemory", "orgMemory"]);
     has(r.body.links, ["settings", "connect"]);
     r.body.cards.forEach((c: Record<string, unknown>) => has(c, ["icon", "title", "text", "prompt"]));
     r.body.catalogue.forEach((c: Record<string, unknown>) => expect(["look", "change"]).toContain(c.kind));
@@ -360,7 +360,7 @@ describe("agent page contract — shapes", () => {
 
     const ms = await call("GET", "missions");
     expect(keys(ms.body)).toEqual(["canCreate", "items", "templates"]);
-    expect(keys(ms.body.items[0])).toEqual(["canEdit", "id", "lastRun", "mayPrepare", "name", "nextAt", "on", "prompt", "schedule", "scheduleText"].sort());
+    expect(keys(ms.body.items[0])).toEqual(["canEdit", "id", "lastRun", "mayPrepare", "name", "nextAt", "on", "onlyWhenAlert", "prompt", "schedule", "scheduleText"].sort());
     expect(ms.body.items[0]).toMatchObject({ schedule: "daily 07:00", scheduleText: "Every day at 07:00 IST", on: true, lastRun: { status: "ok" } });
     ms.body.templates.forEach((t: Record<string, unknown>) => expect(keys(t)).toEqual(["id", "name", "text"]));
 
@@ -403,6 +403,17 @@ describe("agent page contract — shapes", () => {
     expect((await call("POST", `missions/${id}/off`)).body.mission.on).toBe(false);
     expect((await call("DELETE", `missions/${id}`)).body).toEqual({ ok: true });
     expect((await call("DELETE", "missions/md")).status).toBe(400); // a standing mission is only turned off
+  });
+
+  it("missions: only act when something new is found (kit 1.6) — stored, returned, editable", async () => {
+    as("boss");
+    const a = await call("POST", "missions", { name: "New issues", prompt: "New P1 issues", schedule: "hourly" });
+    expect(a.body.mission.onlyWhenAlert).toBe(true); // default for a new mission
+    const b = await call("POST", "missions", { name: "Every run", prompt: "Daily digest", schedule: "daily 09:00", onlyWhenAlert: false });
+    expect(b.body.mission.onlyWhenAlert).toBe(false);
+    expect((await call("PATCH", `missions/${b.body.mission.id}`, { onlyWhenAlert: true })).body.mission.onlyWhenAlert).toBe(true);
+    const list = await call("GET", "missions");
+    list.body.items.forEach((m: Record<string, unknown>) => expect(typeof m.onlyWhenAlert).toBe("boolean"));
   });
 });
 

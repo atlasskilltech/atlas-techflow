@@ -16,6 +16,7 @@ import { HeaderExport } from "@/components/export/header-export";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 import { AgentPanel } from "@/components/agent/agent-panel";
 import { AgentLauncher } from "@/components/agent/agent-launcher";
+import { isAgentPagePath } from "@/lib/agent/page/sections";
 import { NotificationBell, NotificationPopup, RightRail, useNotifications, useRightRail } from "./right-rail";
 
 /** Desktop sidebar collapsed state, persisted in localStorage. */
@@ -199,7 +200,7 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
   const classicAgent = useClassicAgent(config.id);
-  const onAgentPage = /^\/[^/]+\/agent\/?$/.test(pathname ?? "");
+  const onAgentPage = isAgentPagePath(pathname);
   const { user } = useAuth();
   const isAdmin = isAdminRole(user?.role);
   const collapsed = useSyncExternalStore(subscribeCollapse, readCollapse, () => false);
