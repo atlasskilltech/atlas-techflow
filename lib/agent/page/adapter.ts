@@ -18,7 +18,8 @@
  *   waiting                    listPendingFor (what this person may decide) + their own live chat cards
  *   inbox                      TARA's notices to this person (notifications_techtrack, log "agent")
  *   missions                   lib/agent/missions (owner / backup / Super Admin)
- *   automations                the portal syncs (lib/sync) — Admins
+ *   automations                the portal syncs (lib/sync) — Admins; TARA's workflows (custom missions,
+ *                              canToggle) switch on / off with POST automations/mission_<id>/on|off
  *   activity                   TARA's activity log (lib/intos/activity: own; Admins everyone)
  *   memory                     ./store memory; the data memory is buildMemory (IntelligenceOS tara_memory)
  *   noticed                    buildBrain observations (IntelligenceOS tara_brain); the stored fix is
@@ -628,9 +629,14 @@ async function missions(c: Ctx, M: string, id?: string, action?: string): Promis
 
 const MISSION_ITEM = "mission_";
 
-/** A custom mission as a Workflows item (the id carries its kind, so on/off reaches the mission). */
+/**
+ * A custom mission as a Workflows item (the id carries its kind, so on/off reaches the mission).
+ * Only TARA's managers (owner / backup / Super Admin) are ever handed one, and that is exactly the
+ * rule POST /automations/<id>/on|off re-checks — so every mission item carries canToggle.
+ */
 function missionItem(m: MissionView, ws: string) {
   return {
+    canToggle: true,
     id: `${MISSION_ITEM}${m.id}`,
     name: m.name,
     on: m.enabled,
@@ -645,7 +651,12 @@ async function automationsRoute(c: Ctx, M: string, id?: string, action?: string)
   if (M === "POST" && !id) return await newWorkflow(c);
   if (M === "POST" && id && (action === "on" || action === "off")) {
     // only TARA's workflows (custom missions) switch from here; the portal syncs follow SYNC_ENABLED
-    if (!id.startsWith(MISSION_ITEM)) return fail("The portal syncs are switched on the Portal Activity page.", 400);
+    // (no canToggle on them) — a sync id is a 400, anything else an unknown item (404)
+    if (!id.startsWith(MISSION_ITEM)) {
+      const { resolveSources } = await import("@/lib/sync/engine");
+      const sources = await resolveSources().catch(() => []);
+      return sources.some((s) => s.id === id) ? fail("The portal syncs are switched on the Portal Activity page.", 400) : fail("No such workflow.", 404);
+    }
     if (!(await managerAs(c.me))) return fail(NOT_MANAGER, 403);
     const mid = id.slice(MISSION_ITEM.length);
     const m = await getMission(mid);

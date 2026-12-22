@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.6.0";
+  var VERSION = "1.7.0";
   // The section addresses every portal serves (boot.features.pages): <agent page>/<slug>.
   var ID_TO_SLUG = { waiting: "waiting", inbox: "inbox", missions: "missions", automations: "workflows", activity: "activity", history: "history", memory: "memory", noticed: "noticed", catalogue: "capabilities" };
   var SLUG_TO_ID = { waiting: "waiting", inbox: "inbox", missions: "missions", workflows: "automations", automations: "automations", activity: "activity", history: "history", memory: "memory", noticed: "noticed", capabilities: "catalogue", catalogue: "catalogue" };
@@ -738,7 +738,8 @@
           safeUrl((S.boot.links || {}).workflows) ? h("a", { class: "aui-btn", href: safeUrl(S.boot.links.workflows), text: "Open the workflow builder" }) : null));
         body.appendChild(list);
         api.get("/automations").then(function (r) {
-          body.insertBefore(h("p", { class: "aui-muted", text: (r.active || 0) + " of " + (r.total || 0) + " automations are on." }), list);
+          var countLine = h("p", { class: "aui-muted", text: (r.active || 0) + " of " + (r.total || 0) + " automations are on." });
+          body.insertBefore(countLine, list);
           var all = r.items || [];
           var tools = listTools({ id: "automations", label: "workflows", text: function (a) { return [a.name, a.trigger, a.text].join(" "); },
             filters: [["all", "All"], ["on", "On", function (a) { return !!a.on; }], ["off", "Off", function (a) { return !a.on; }]],
@@ -749,7 +750,21 @@
             clear(list);
             if (!all.length) return emptyLine(list, "No workflows yet. ＋ New workflow describes one in your own words; " + N() + " prepares it as a draft for you to approve.");
             var shown = tools.apply(all);
-            shown.forEach(function (a) { list.appendChild(h("li", { class: "aui-item" }, h("div", { class: "aui-row" }, h("span", { class: "aui-pill" + (a.on ? " aui-ok" : ""), text: a.on ? "On" : "Off" }), h("strong", { text: a.name })), a.trigger ? h("div", { class: "aui-muted aui-small", text: a.trigger }) : null, a.text ? h("div", { class: "aui-small", text: a.text }) : null, safeUrl(a.url) ? h("a", { class: "aui-small", href: safeUrl(a.url), text: "Open" }) : null)); });
+            shown.forEach(function (a) {
+              // canToggle: the portal lets this person switch it here (POST /automations/:id/on|off).
+              var sw = a.canToggle ? h("button", { class: "aui-btn aui-sm" + (a.on ? "" : " aui-primary"), type: "button", text: a.on ? "Switch off" : "Switch on", "aria-label": (a.on ? "Switch off " : "Switch on ") + a.name, onclick: function (e) {
+                var b = e.target, want = !a.on; b.disabled = true;
+                api.post("/automations/" + enc(a.id) + (want ? "/on" : "/off")).then(function (r) {
+                  a.on = r && r.item && typeof r.item.on === "boolean" ? r.item.on : want;
+                  var on = all.filter(function (x) { return x.on; }).length;
+                  if (countLine) countLine.textContent = on + " of " + all.length + " automations are on.";
+                  toast("“" + a.name + "” is " + (a.on ? "on" : "off") + ".", "ok");
+                  paintList(); refreshAutomations(); refreshMissions(); refreshActivity();
+                }).catch(function (err) { b.disabled = false; fail(err); });
+              } }) : null;
+              list.appendChild(h("li", { class: "aui-item" }, h("div", { class: "aui-row" }, h("span", { class: "aui-pill" + (a.on ? " aui-ok" : ""), text: a.on ? "On" : "Off" }), h("strong", { text: a.name })), a.trigger ? h("div", { class: "aui-muted aui-small", text: a.trigger }) : null, a.text ? h("div", { class: "aui-small", text: a.text }) : null,
+                (sw || safeUrl(a.url)) ? h("div", { class: "aui-row aui-small" }, sw, safeUrl(a.url) ? h("a", { class: "aui-small", href: safeUrl(a.url), text: "Open" }) : null) : null));
+            });
             noMatch(list, all, shown);
           }
           paintList();
