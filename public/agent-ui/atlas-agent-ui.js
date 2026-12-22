@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.2.0";
+  var VERSION = "1.3.0";
 
   // ------------------------------------------------------------------ helpers
   function h(tag, attrs) {
@@ -205,19 +205,79 @@
       });
     }
 
-    // ---------------- drawer
-    function drawer(title, build) {
-      closeDrawer();
-      var body = h("div", { class: "aui-drawer-body" });
-      var d = h("div", { class: "aui-drawer-back", onclick: function (e) { if (e.target === d) closeDrawer(); } },
-        h("aside", { class: "aui-drawer", role: "dialog", "aria-label": title },
-          h("div", { class: "aui-drawer-head" }, h("h3", { text: title }), h("button", { class: "aui-icon", type: "button", "aria-label": "Close", text: "✕", onclick: closeDrawer })),
-          body));
-      R.drawer = d;
-      root.appendChild(d);
+    // ---------------- section pages
+    // Every section (Waiting, Inbox, Missions, Workflows, Activity, History, Memory, What I can do,
+    // What I noticed) opens as a full page in place of the chat, picked from the one menu bar (R.nav).
+    function drawer(title, build, id) {
+      closeDrawer(true);
+      var body = h("div", { class: "aui-drawer-body aui-page-body" });
+      var pg = h("section", { class: "aui-page", role: "region", "aria-label": title },
+        h("div", { class: "aui-page-head" },
+          h("button", { class: "aui-btn aui-sm", type: "button", text: "← Back to chat", onclick: function () { closeDrawer(); } }),
+          h("h2", { text: title })),
+        body);
+      R.drawer = pg; S.view = id || "";
+      R.center.appendChild(pg);
+      root.classList.add("aui-viewing");
+      paintNav(); setUrl(S.view);
       build(body);
+      if (pg.scrollTo) pg.scrollTo(0, 0);
     }
-    function closeDrawer() { if (R.drawer) { R.drawer.remove(); R.drawer = null; } }
+    function closeDrawer(keep) {
+      if (R.drawer) { R.drawer.remove(); R.drawer = null; }
+      if (keep) return;
+      S.view = ""; root.classList.remove("aui-viewing", "aui-rail-open"); paintNav(); setUrl("");
+    }
+    function setUrl(view) {
+      if (opts.embed || !global.history || !global.history.replaceState) return;
+      try {
+        var u = new URL(global.location.href);
+        if (view) { u.searchParams.set("open", view); } else u.searchParams.delete("open");
+        u.searchParams.delete("focus");
+        global.history.replaceState(global.history.state, "", u.pathname + u.search + u.hash);
+      } catch (e) { /* old browser */ }
+    }
+    // The menu bar: the same items, in the same order, on every agent page.
+    function navItems() {
+      var b = S.boot, f = b.features || {};
+      return [
+        ["chat", "💬", "Chat", function () { closeDrawer(); }],
+        ["waiting", "⏳", "Waiting for you", function () { openWaiting(); }, R.wait],
+        f.inbox ? ["inbox", "📥", "Inbox", openInbox, R.inbox] : null,
+        ["missions", "🎯", "Missions", openMissions, R.miss],
+        f.automations ? ["automations", "⚙️", "Workflows", openAutomations, R.auto] : null,
+        ["activity", "📋", "Activity", openActivity, R.act],
+        ["history", "🕘", "History", openHistory, null],
+        ["memory", "🧠", "Memory", openMemory, R.mem],
+        ["noticed", "💡", "What I noticed", function () { openNoticed(false); }],
+        (b.catalogue || []).length ? ["catalogue", "🧰", "What I can do", openCatalogue] : null,
+      ].filter(Boolean);
+    }
+    function buildNav() {
+      R.nav = h("nav", { class: "aui-nav", "aria-label": N() + " sections" });
+      R.navBtns = {};
+      navItems().forEach(function (it) {
+        var a = h("a", { class: "aui-nav-item", href: "?open=" + it[0], "data-nav": it[0], onclick: function (e) {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return; // new tab keeps working
+          e.preventDefault(); it[3]();
+        } }, h("span", { class: "aui-nav-icon", "aria-hidden": "true", text: it[1] }), h("span", { class: "aui-nav-label", text: it[2] }));
+        if (it[0] === "chat") a.href = "?";
+        if (it[4] && it[4].count) a.appendChild(it[4].count); // the count the section refresh writes
+        R.navBtns[it[0]] = a;
+        R.nav.appendChild(a);
+      });
+      paintNav();
+      return R.nav;
+    }
+    function paintNav() {
+      if (!R.navBtns) return;
+      var cur = S.view || "chat";
+      Object.keys(R.navBtns).forEach(function (k) {
+        var on = k === cur;
+        R.navBtns[k].classList.toggle("aui-on", on);
+        if (on) R.navBtns[k].setAttribute("aria-current", "page"); else R.navBtns[k].removeAttribute("aria-current");
+      });
+    }
 
     // ---------------- proposals (shared card)
     function proposalCard(p, o) {
@@ -288,7 +348,6 @@
         h("div", { class: "aui-head-actions" },
           h("button", { class: "aui-btn", type: "button", text: "＋ New chat", onclick: newChat }),
           h("button", { class: "aui-btn", type: "button", text: "↻ Re-read", title: "Re-read " + (a.portal || "the portal") + " and update What I noticed", onclick: reRead }),
-          (b.catalogue || []).length ? h("button", { class: "aui-btn", type: "button", text: "What I can do", onclick: openCatalogue }) : null,
           safeUrl(links.connect) ? h("a", { class: "aui-btn", href: safeUrl(links.connect), text: "Connect AI tools" }) : null,
           b.user.isAdmin && safeUrl(links.settings) ? h("a", { class: "aui-btn", href: safeUrl(links.settings), text: "⚙ Settings" }) : null,
           (opts.headerActions || []).filter(function (x) { return x && x.label && typeof x.onClick === "function"; }).map(function (x) { return h("button", { class: "aui-btn", type: "button", text: String(x.label), onclick: function () { x.onClick(); } }); })));
@@ -328,7 +387,7 @@
           h("input", { class: "aui-input", type: "search", placeholder: "Search…", "aria-label": "Search what I can do", oninput: function (e) { q = e.target.value.toLowerCase(); paint(); } })));
         body.appendChild(list);
         paint();
-      });
+      }, "catalogue");
     }
 
     // ---------------- segmented control
@@ -379,21 +438,21 @@
       rail.appendChild(R.hist.el);
       // Waiting for you
       R.wait = section("waiting", "Waiting for you", { open: openWaiting });
-      rail.appendChild(R.wait.el);
+      /* in the menu bar */
       // Inbox
-      if (f.inbox) { R.inbox = section("inbox", "Inbox", { open: openInbox }); rail.appendChild(R.inbox.el); }
+      if (f.inbox) { R.inbox = section("inbox", "Inbox", { open: openInbox }); /* in the menu bar */ }
       // Missions
-      R.miss = section("missions", "Missions", { open: openMissions, extra: (R.missNew = h("button", { class: "aui-link", type: "button", text: "＋ New", onclick: function () { missionForm(null); } })) });
-      rail.appendChild(R.miss.el);
-      // Runs by itself
-      if (f.automations) { R.auto = section("automations", "Runs by itself", { open: openAutomations }); rail.appendChild(R.auto.el); }
+      R.miss = section("missions", "Missions", { open: openMissions });
+      /* in the menu bar */
+      // Workflows
+      if (f.automations) { R.auto = section("automations", "Workflows", { open: openAutomations }); /* in the menu bar */ }
       // What X did
       R.act = section("activity", "What " + N() + " did", { open: openActivity, extra: h("button", { class: "aui-link", type: "button", text: "Refresh", onclick: function () { refreshActivity(); } }) });
-      rail.appendChild(R.act.el);
+      /* in the menu bar */
       // Memory
       R.mem = section("memory", "What I remember", { open: openMemory });
       R.mem.body.appendChild(h("p", { class: "aui-muted aui-small", text: "What you taught " + N() + ", and its memory of the data." }));
-      rail.appendChild(R.mem.el);
+      /* in the menu bar */
       return rail;
     }
     function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
@@ -434,7 +493,7 @@
           if (!(r.items || []).length) return emptyLine(list, "No conversations yet.");
           r.items.forEach(function (c) { list.appendChild(historyRow(c, true)); });
         }).catch(function (e) { emptyLine(list, e.message); });
-      });
+      }, "history");
     }
 
     function refreshWaiting() {
@@ -465,7 +524,7 @@
           h("input", { class: "aui-input", type: "search", placeholder: "Search…", "aria-label": "Search approvals", oninput: debounce(function (e) { q = e.target.value; paint(); }, 300) })));
         body.appendChild(list);
         paint();
-      });
+      }, "waiting");
     }
 
     function refreshInbox() {
@@ -499,7 +558,7 @@
         body.appendChild(seg([["todo", "To do"], ["done", "Done"], ["all", "Everything"]], status, function (v) { status = v; paint(); }));
         body.appendChild(list);
         paint();
-      });
+      }, "inbox");
     }
 
     function missionRow(m, full) {
@@ -517,7 +576,6 @@
     function refreshMissions() {
       return api.get("/missions").then(function (r) {
         S.missions = r;
-        if (R.missNew) R.missNew.hidden = r.canCreate === false;
         var items = r.items || [];
         R.miss.count.textContent = items.length ? items.filter(function (m) { return m.on; }).length + "/" + items.length : "";
         var ul = h("ul", { class: "aui-list aui-compact" });
@@ -542,7 +600,7 @@
             body.appendChild(tl);
           }
         }).catch(function (e) { emptyLine(list, e.message); });
-      });
+      }, "missions");
     }
     // boot.schedules: [{ value, text }] — only the schedules this portal supports; default SCHEDULES.
     function schedules() {
@@ -571,7 +629,7 @@
               (m ? api.patch("/missions/" + enc(m.id), data) : api.post("/missions", data)).then(function () { toast("Saved.", "ok"); refreshMissions(); openMissions(); }).catch(fail);
             } }))));
         name.focus();
-      });
+      }, "missions");
     }
 
     function refreshAutomations() {
@@ -585,7 +643,7 @@
       }).catch(function () {});
     }
     function openAutomations() {
-      drawer("Runs by itself", function (body) {
+      drawer("Workflows", function (body) {
         var list = h("ul", { class: "aui-list" });
         body.appendChild(list);
         api.get("/automations").then(function (r) {
@@ -599,7 +657,7 @@
             body.appendChild(al);
           }
         }).catch(function (e) { emptyLine(list, e.message); });
-      });
+      }, "automations");
     }
 
     function activityRow(a) {
@@ -637,7 +695,7 @@
         }
         body.appendChild(tiles); body.appendChild(top); body.appendChild(list);
         paint();
-      });
+      }, "activity");
     }
 
     function openMemory() {
@@ -667,7 +725,7 @@
           }).catch(function (e) { clear(body).appendChild(h("p", { class: "aui-error", text: e.message })); });
         }
         paint();
-      });
+      }, "memory");
     }
 
     // ---------------- main: welcome + noticed + log
@@ -689,7 +747,7 @@
       R.main.addEventListener("drop", function (e) { e.preventDefault(); R.main.classList.remove("aui-drop"); addFiles(e.dataTransfer.files); });
       return R.main;
     }
-    function openNoticed(refresh) { drawer("What I noticed", function (body) { var box = h("div", { class: "aui-noticed aui-noticed-drawer" }); body.appendChild(box); loadNoticed(refresh, box); }); }
+    function openNoticed(refresh) { drawer("What I noticed", function (body) { var box = h("div", { class: "aui-noticed aui-noticed-drawer" }); body.appendChild(box); loadNoticed(refresh, box); }, "noticed"); }
     function reRead() { if (R.welcome.hidden) openNoticed(true); else loadNoticed(true); }
     function loadNoticed(refresh, target) {
       var T = target || R.noticed;
@@ -825,6 +883,7 @@
     }
 
     function send(text) {
+      if (R.drawer) closeDrawer();
       if (S.busy) return;
       if (S.readOnly) return toast("This is someone else's chat — start a New chat to ask.", "error");
       var msg = (text != null ? String(text) : R.input.value).trim();
@@ -864,12 +923,14 @@
       else R.transcript.hidden = true;
     }
     function newChat() {
+      if (R.drawer) closeDrawer();
       stopSpeaking();
       S.chatId = null; S.messages = []; S.readOnly = false;
       clear(R.log); R.welcome.hidden = false; root.classList.remove("aui-readonly");
       paintTranscript(); loadHistory(); R.input.focus();
     }
     function openChat(id) {
+      if (R.drawer) closeDrawer();
       api.get("/history/" + enc(id)).then(function (c) {
         stopSpeaking();
         S.chatId = c.id; S.messages = c.messages || []; S.readOnly = Boolean(c.readOnly);
@@ -966,7 +1027,9 @@
       if (b.agent.color) root.style.setProperty("--aui-color", b.agent.color);
       root.appendChild(buildHeader());
       if (b.notice && b.notice.text) root.appendChild(h("div", { class: "aui-notice aui-notice-" + (b.notice.tone === "warn" || b.notice.tone === "error" ? b.notice.tone : "info"), role: "status", text: String(b.notice.text) }));
-      root.appendChild(h("div", { class: "aui-body" }, buildRail(), h("div", { class: "aui-center" }, buildMain(), buildComposer())));
+      var rail = buildRail();
+      root.appendChild(buildNav());
+      root.appendChild(h("div", { class: "aui-body" }, rail, (R.center = h("div", { class: "aui-center" }, buildMain(), buildComposer()))));
       paintStatus(b.status); paintUsage(b.usage);
       paintLayout(); fit();
       var onResize = function () { fit(); paintLayout(); };
@@ -977,7 +1040,7 @@
       var poll = setInterval(function () { if (!document.hidden) { refreshUsage(); refreshWaiting(); refreshInbox(); } }, 60000);
       var params = new URLSearchParams(location.search);
       if (params.get("chat")) openChat(params.get("chat"));
-      var OPENERS = { waiting: function () { openWaiting(params.get("focus")); }, noticed: function () { openNoticed(false); }, inbox: openInbox, missions: openMissions, memory: openMemory, history: openHistory, activity: openActivity, automations: openAutomations };
+      var OPENERS = { catalogue: openCatalogue, waiting: function () { openWaiting(params.get("focus")); }, noticed: function () { openNoticed(false); }, inbox: openInbox, missions: openMissions, memory: openMemory, history: openHistory, activity: openActivity, automations: openAutomations };
       var which = params.get("open");
       if (which && OPENERS.hasOwnProperty(which) && (which !== "inbox" || (b.features || {}).inbox !== false) && (which !== "automations" || (b.features || {}).automations !== false)) OPENERS[which]();
       if (params.get("talk") === "1" && R.talkSeg) { var tb = R.talkSeg.querySelector('[data-value="talk"]'); if (tb) tb.click(); }
