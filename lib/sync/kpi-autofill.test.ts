@@ -261,3 +261,27 @@ describe("default work type rules", () => {
     expect(kpi.actual(ctx)).toBe(8);
   });
 });
+
+describe("portal tickets get 5 story points", () => {
+  const rules = { storyPoints: { Feature: 8, Support: 2 } };
+  const portal = (r: Record<string, unknown>): LogRecord => ({ id: "p", source: "sync", ...r }) as LogRecord;
+
+  it("a ticket synced from a portal gets 5, whatever its work type", () => {
+    expect(autoWorkItem(portal({ workType: "Feature" }), rules)).toMatchObject({ storyPoints: 5, autoStoryPoints: 5 });
+    expect(autoWorkItem(portal({ workType: "Support" }), rules)).toMatchObject({ storyPoints: 5 });
+    expect(autoWorkItem(portal({}), rules)).toMatchObject({ storyPoints: 5 });
+  });
+
+  it("one already filled from its work type moves to 5", () => {
+    expect(autoWorkItem(portal({ workType: "Feature", storyPoints: 8, autoStoryPoints: 8 }), rules)).toMatchObject({ storyPoints: 5 });
+  });
+
+  it("a value typed by hand is kept", () => {
+    expect(autoWorkItem(portal({ workType: "Feature", storyPoints: 3, autoStoryPoints: 5 }), rules)?.storyPoints).toBeUndefined();
+    expect(autoWorkItem(portal({ storyPoints: 13 }), rules)?.storyPoints).toBeUndefined();
+  });
+
+  it("a work item added in TechTrack keeps its work type's default", () => {
+    expect(autoWorkItem(rec({ workType: "Feature" }), rules)?.storyPoints).toBe(8);
+  });
+});

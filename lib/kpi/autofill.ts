@@ -8,7 +8,8 @@
  * rules or the work type changed); a field someone changed by hand no longer
  * equals its marker and is left alone.
  *
- *  - Work Item Log · Story points: the work type's default (largest of several).
+ *  - Work Item Log · Story points: 5 for a ticket raised on a portal (synced in); otherwise the
+ *    work type's default (largest of several).
  *  - Work Item Log · Committed date: date created + the work type's turnaround
  *    days, when nothing (the portal's due date, a person) set one.
  *  - Release Log · Post-release defects (7 days) and Critical defect within 7
@@ -27,6 +28,9 @@ export interface AutoRules {
 }
 
 const DAY_MS = 86_400_000;
+
+/** Story points a ticket raised on a portal gets when it arrives in TechTrack (portals have no such field). */
+export const PORTAL_STORY_POINTS = 5;
 
 function blank(v: unknown): boolean {
   return v === null || v === undefined || (typeof v === "string" && v.trim() === "");
@@ -81,7 +85,9 @@ function put(out: Record<string, LogValue>, rec: LogRecord, field: string, marke
 export function autoWorkItem(rec: LogRecord, rules: AutoRules): Record<string, LogValue> | null {
   const out: Record<string, LogValue> = {};
   if (isAuto(rec, "storyPoints", "autoStoryPoints")) {
-    put(out, rec, "storyPoints", "autoStoryPoints", ruleFor(rec.workType, rules.storyPoints));
+    // a ticket raised on a portal arrives with none: it counts as 5 (a value typed by hand is kept)
+    const points = rec.source === "sync" ? PORTAL_STORY_POINTS : ruleFor(rec.workType, rules.storyPoints);
+    put(out, rec, "storyPoints", "autoStoryPoints", points);
   }
   if (isAuto(rec, "committedDate", "autoCommittedDate")) {
     const days = ruleFor(rec.workType, rules.turnaroundDays);
