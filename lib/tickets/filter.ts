@@ -103,8 +103,8 @@ function inRange(iso: string | null, f: TicketFilters, now: Date): boolean {
   const at = new Date(iso).getTime();
   if (!Number.isFinite(at)) return false;
   if (f.datePreset === "custom") {
-    const from = f.from ? new Date(`${f.from}T00:00:00`).getTime() : -Infinity;
-    const to = f.to ? new Date(`${f.to}T23:59:59.999`).getTime() : Infinity;
+    const from = f.from ? new Date(`${f.from}T00:00:00+05:30`).getTime() : -Infinity;
+    const to = f.to ? new Date(`${f.to}T23:59:59.999+05:30`).getTime() : Infinity;
     return at >= from && at <= to;
   }
   const days = Number(f.datePreset);

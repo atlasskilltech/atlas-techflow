@@ -4,6 +4,7 @@
  * is assigned to who is on the roster with an e-mail. Pure — unit tested.
  */
 import type { LogRecord, Member } from "@/lib/types";
+import { timeForDate } from "@/lib/log/created";
 import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
 import type { ActivityRow } from "./store";
@@ -42,7 +43,7 @@ export function techtrackActivity(
   const inRange = (x: string | null) => !!x && new Date(x) >= from && new Date(x) <= to;
   for (const r of records) {
     if (r.source === "sync") continue; // portal tickets already come from the portal
-    const eventAt = iso(r.dateCreated, true);
+    const eventAt = iso(timeForDate(r.dateCreated, r.createdTime)) ?? iso(r.dateCreated, true);
     const resolvedAt = String(r.status ?? "").toLowerCase() === "done" ? iso(r.doneAt) ?? iso(r.completedDate, true) : null;
     const actedAt = resolvedAt ?? iso(r.startedAt);
     if (!inRange(eventAt) && !inRange(actedAt)) continue;

@@ -6,7 +6,7 @@ import { StatusTag } from "@/components/ui/tags";
 import { useState } from "react";
 import { Clock } from "lucide-react";
 import type { LogDef, LogField, LogRecord, LogValue, WorkspaceConfig, Member } from "@/lib/types";
-import { fmtDateTime, toDateInput, toDateTimeInput } from "@/lib/utils";
+import { fmtDateTime, istClock, istDay, toDateInput, toDateTimeInput } from "@/lib/utils";
 import { parseStatusLog, stampStatus } from "@/lib/log/status";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -79,7 +79,7 @@ function initialFormFrom(
   if (!record) {
     // New entry: today's date and the starting status are filled in for you.
     const dateField = log.fields.find((f) => f.key === log.dateKey);
-    if (dateField?.type === "date" && !out[dateField.key]) out[dateField.key] = toDateInput(new Date());
+    if (dateField?.type === "date" && !out[dateField.key]) out[dateField.key] = istDay();
     if (log.statusFlow && !out[log.statusFlow.field]) out[log.statusFlow.field] = log.statusFlow.initial;
     // "Released by", "Assigned to" etc. start with the person adding the entry, when they're on the team
     for (const f of log.fields) {
@@ -230,7 +230,7 @@ export function LogEntryForm({
       else if (f.type === "number" || f.type === "rating") values[f.key] = Number(raw);
       else values[f.key] = raw;
     }
-    if (log.statusFlow) Object.assign(values, stampStatus(log.statusFlow, record, values, new Date(), actor));
+    if (log.statusFlow) Object.assign(values, stampStatus(log.statusFlow, record, values, istClock(), actor));
     onSubmit(values, readyIds(pending));
   };
 

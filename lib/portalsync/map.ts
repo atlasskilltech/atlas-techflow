@@ -12,7 +12,7 @@
 import type { LogRecord, LogValue, Member, StatusFlow } from "@/lib/types";
 import { joinMulti, splitMulti } from "@/lib/log/multi";
 import { stampStatus } from "@/lib/log/status";
-import { toDateInput } from "@/lib/utils";
+import { istClock, toDateInput } from "@/lib/utils";
 
 /** The portals that can hold a ticket (TechTrack source ids). */
 export const PORTAL_SOURCES = ["crm", "career", "international", "hr", "dashboard", "procurement"] as const;
@@ -374,7 +374,7 @@ export function patchFromTicket(
     const st = fromCanonical(t.status);
     if (st && st.status !== str(rec.status)) {
       patch.status = st.status;
-      Object.assign(patch, flow ? stampStatus(flow, rec, { ...rec, status: st.status }, now, PORTAL_LABELS[source]) : {});
+      Object.assign(patch, flow ? stampStatus(flow, rec, { ...rec, status: st.status }, istClock(now), PORTAL_LABELS[source]) : {});
       changes.push(`Status ${str(rec.status) || "—"} → ${st.status}`);
     }
     if (st?.reopened && str(rec.reworked) !== "Yes") patch.reworked = "Yes";

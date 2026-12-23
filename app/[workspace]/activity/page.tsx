@@ -12,7 +12,7 @@ import { DateRangeFilter, FilterBar, FilterSelect, SearchFilter } from "@/compon
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";
-import { fmtDate } from "@/lib/utils";
+import { fmtDate, fmtKnownTime, istDay } from "@/lib/utils";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { PersonTag, StatusTag, ValueTag } from "@/components/ui/tags";
@@ -102,11 +102,6 @@ const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
 /** Work items shown per page. */
 const PAGE_SIZE = 10;
 
-function todayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 /** One activity row with every field in the shape the page expects, whatever the API sent. */
 function cleanRow(raw: unknown): Activity | null {
   if (!raw || typeof raw !== "object") return null;
@@ -160,7 +155,7 @@ export default function PortalActivityPage() {
   const isAdmin = isAdminRole(user?.role);
 
   const [from, setFrom] = useState("2026-07-01");
-  const [to, setTo] = useState(todayIso());
+  const [to, setTo] = useState(() => istDay());
   const [member, setMember] = useState("all");
   const [portal, setPortal] = useState("all");
   const [kind, setKind] = useState("all");
@@ -499,7 +494,7 @@ export default function PortalActivityPage() {
       <Section
         id={sec("items")}
         title="Work items"
-        note={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first`}
+        note={`${items.length} item${items.length === 1 ? "" : "s"}${items.length !== allItems.length ? ` (of ${allItems.length})` : ""} · newest first · times in IST`}
       >
       <Card className="mb-5 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
@@ -582,8 +577,8 @@ export default function PortalActivityPage() {
                         </p>
                       ))}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap text-xs text-muted">{fmtDate(row.eventAt)}</td>
-                    <td className="px-4 py-2 whitespace-nowrap text-xs text-muted">{row.resolvedAt ? fmtDate(row.resolvedAt) : "—"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-xs text-muted"><When at={row.eventAt} /></td>
+                    <td className="px-4 py-2 whitespace-nowrap text-xs text-muted"><When at={row.resolvedAt} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -624,6 +619,18 @@ export default function PortalActivityPage() {
       )}
       {isAdmin && status && <ConnectionsPanel status={status} onChanged={loadStatus} />}
     </div>
+  );
+}
+
+/** Date, with its IST time under it when the time is known. */
+function When({ at }: { at: string | null }) {
+  if (!at) return <>—</>;
+  const time = fmtKnownTime(at);
+  return (
+    <>
+      <p className="tabular-nums">{fmtDate(at)}</p>
+      {time && <p className="text-[11px] tabular-nums">{time} IST</p>}
+    </>
   );
 }
 

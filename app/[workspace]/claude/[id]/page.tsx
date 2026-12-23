@@ -24,13 +24,12 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { WeeklyWorkChart } from "@/components/charts/charts";
-import { cn, fmtDate } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime } from "@/lib/utils";
 import type { ProjectDetail } from "@/lib/claude/types";
 
 const KIND_LABEL: Record<string, string> = { repo: "Repository", portal: "Portal", other: "Other" };
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+const when = (iso: string | null) => fmtDateTime(iso) || "—";
 
 export default function ClaudeProjectDetailPage() {
   const { config } = useWorkspace();

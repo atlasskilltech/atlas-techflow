@@ -12,7 +12,7 @@ import { AttachmentList } from "./attachments";
 import { PortalDetails } from "./portal-links";
 import { can } from "@/lib/auth";
 import { deriveFields, isRedRow, storyPointDefaults } from "@/lib/kpi/derive";
-import { cn, fmtDate, fmtDateTime, today, toDate } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime, fmtTime, today, toDate } from "@/lib/utils";
 import { timeForDate } from "@/lib/log/created";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -90,9 +90,8 @@ function useSavedChoice<T extends string>(key: string, initial: T, allowed: read
 function dateParts(field: LogDef["fields"][number], v: LogValue | undefined, rec: LogRecord): [string, string | null] | null {
   if (v === null || v === undefined || v === "") return null;
   const t = field.type === "datetime" ? v : field.type === "date" && field.timeKey ? timeForDate(v, rec[field.timeKey]) : null;
-  const d = t ? toDate(t) : null;
-  if (!d) return [fmtDate(v), null];
-  return [fmtDate(d), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })];
+  if (!t || !toDate(t)) return [fmtDate(v), null];
+  return [fmtDate(t), fmtTime(t)];
 }
 
 function savedColumnPrefs(key: string): ColumnPrefs {

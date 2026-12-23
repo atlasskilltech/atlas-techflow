@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtDate } from "@/lib/utils";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -112,7 +113,7 @@ export default function SurveysPage() {
                   <Badge tone={STATUS_TONE[r.def.status]}>{r.def.status === "open" ? "Open" : r.def.status === "closed" ? "Closed" : "Draft"}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-muted">
-                  {r.def.portals.length} portals · {r.def.questions.length} questions · created {new Date(r.def.createdAt).toLocaleDateString("en-GB")}
+                  {r.def.portals.length} portals · {r.def.questions.length} questions · created {fmtDate(r.def.createdAt)}
                 </p>
                 <p className="mt-3 text-2xl font-bold tabular-nums text-foreground">
                   {r.responses} <span className="text-sm font-medium text-muted">response{r.responses === 1 ? "" : "s"}</span>
@@ -128,7 +129,7 @@ export default function SurveysPage() {
                     {r.summary.ownersAnswered} of {r.summary.owners} portal owner{r.summary.owners === 1 ? "" : "s"} answered
                   </p>
                 )}
-                <p className="mt-1 text-[11px] text-muted">{r.analysedAt ? `AI analysis ${new Date(r.analysedAt).toLocaleDateString("en-GB")}` : "Not analysed yet"}</p>
+                <p className="mt-1 text-[11px] text-muted">{r.analysedAt ? `AI analysis ${fmtDate(r.analysedAt)}` : "Not analysed yet"}</p>
               </Card>
             </Link>
           ))}
