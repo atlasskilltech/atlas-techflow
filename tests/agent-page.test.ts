@@ -36,6 +36,7 @@ const S = {
   decided: [] as { id: string; decision: string; note: string | null | undefined; by: string }[],
   missions: [] as Record<string, unknown>[],
   notices: [] as { id: number; email: string; read: boolean }[],
+  ai: null as null | ((m: unknown) => Promise<unknown>),
 };
 vi.mock("@/lib/agent/chats", () => {
   const own = (u: string, id: string) => S.chats.find((c) => c.id === id && c.userId === u);
@@ -100,7 +101,17 @@ vi.mock("@/lib/agent/page/store", async (orig) => {
 });
 
 // ---- TARA's engine: one stubbed turn. "raise" prepares a new-ticket card, "change" in Chat mode asks for Agent mode
-vi.mock("@/lib/agent/openai", async (orig) => ({ ...(await orig<typeof import("@/lib/agent/openai")>()), aiKey: () => "sk-test" }));
+vi.mock("@/lib/agent/openai", async (orig) => {
+  const o = await orig<typeof import("@/lib/agent/openai")>();
+  return {
+    ...o,
+    aiKey: () => "sk-test",
+    completeJson: async (m: unknown) => {
+      if (!S.ai) throw new o.AiError("no AI in this test", 504);
+      return S.ai(m);
+    },
+  };
+});
 vi.mock("@/lib/agent/agent", () => ({
   runAgent: async (input: { me: User; history: { content: string }[]; save?: (a: AgentAction) => Promise<{ ok: boolean; logKey?: string }>; chatOnly?: boolean; extraContext?: string }) => {
     S.runs.push({ save: !!input.save, chatOnly: !!input.chatOnly, extra: input.extraContext ?? "" });
@@ -245,7 +256,7 @@ const PROPOSAL_FIELDS = ["id", "title", "summary", "status", "category", "audien
 
 beforeEach(() => {
   as("member");
-  Object.assign(S, { chats: [], seq: 0, prefs: new Map(), policy: { doRoles: [], questionsPerDay: null, changesPerDay: null }, memory: [], feedback: [], saved: [], runs: [], decided: [], notices: [] });
+  Object.assign(S, { ai: null, chats: [], seq: 0, prefs: new Map(), policy: { doRoles: [], questionsPerDay: null, changesPerDay: null }, memory: [], feedback: [], saved: [], runs: [], decided: [], notices: [] });
   S.missions = [
     { id: "md", key: "tara_daily_analysis", name: "TARA daily analysis", kind: "analysis", schedule: "daily", atMinute: 420, enabled: true, nextRunAt: "2026-12-22T01:30:00.000Z", lastRunAt: "2026-12-21T01:30:00.000Z", lastOk: true, lastSummary: "All clear.", prompt: "Analyse", mayPrepare: true },
   ];
@@ -417,6 +428,78 @@ describe("agent page contract — shapes", () => {
   });
 });
 
+
+describe("agent page contract — ＋ New workflow makes a draft (kit 1.6 createWorkflow)", () => {
+  it("boot says so for TARA's managers only", async () => {
+    as("boss");
+    expect((await call("GET", "boot")).body.features).toMatchObject({ createWorkflow: true, automations: true });
+    as("member");
+    expect((await call("GET", "boot")).body.features.createWorkflow).toBe(false);
+  });
+
+  it("the AI writes it; it is saved switched off, only-when-new kept, and listed in Workflows", async () => {
+    as("boss");
+    let asked: unknown = null;
+    S.ai = async (m) => ((asked = m), { name: "Tell owners about new P1 tickets", prompt: "Look at new P1 work items and tell the assignee.", schedule: "hourly" });
+    const r = await call("POST", "automations", { description: "When a P1 ticket comes in, tell the assignee", onlyWhenAlert: true });
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(asked)).toMatch(/P1 ticket/);
+    expect(r.body.item).toMatchObject({ name: "Tell owners about new P1 tickets", on: false, trigger: "Every hour at :05" });
+    expect(r.body.item.id).toMatch(/^mission_/);
+    expect(r.body.answer.text).toMatch(/Draft \*\*Tell owners about new P1 tickets\*\* saved, switched off/);
+    const m = S.missions.find((x) => x.name === "Tell owners about new P1 tickets")!;
+    expect(m).toMatchObject({ enabled: false, onlyWhenAlert: true, mayPrepare: false, schedule: "hourly" });
+    expect(String(m.prompt)).toMatch(/NOTHING_NEW/);
+
+    const au = await call("GET", "automations");
+    const item = au.body.items.find((i: { id: string }) => i.id === r.body.item.id);
+    expect(item).toMatchObject({ on: false, canToggle: true });
+    expect(r.body.item.canToggle).toBe(true);
+    // the portal syncs follow SYNC_ENABLED — nobody switches them from the Workflows list
+    au.body.items.filter((i: { id: string }) => !i.id.startsWith("mission_")).forEach((i: Record<string, unknown>) => expect(i.canToggle).toBeUndefined());
+    expect(au.body).toMatchObject({ active: 1, total: 3 });
+
+    const onR = await call("POST", `automations/${r.body.item.id}/on`);
+    expect(onR.status).toBe(200);
+    expect(onR.body.item).toMatchObject({ id: r.body.item.id, on: true, canToggle: true });
+    expect(m.enabled).toBe(true);
+    expect((await call("GET", "automations")).body.active).toBe(2);
+    expect((await call("POST", `automations/${r.body.item.id}/off`)).body.item.on).toBe(false);
+    expect((await call("POST", "automations/crm/off")).status).toBe(400);
+    expect((await call("POST", "automations/mission_md/on")).status).toBe(404); // a standing mission is not a workflow
+    expect((await call("POST", "automations/mission_nope/on")).status).toBe(404);
+    expect((await call("POST", "automations/no-such-thing/on")).status).toBe(404);
+    // the switch is re-checked on the server: someone who is not TARA's manager is refused
+    as("member");
+    expect((await call("POST", `automations/${r.body.item.id}/on`)).status).toBe(403);
+    expect(m.enabled).toBe(false);
+  });
+
+  it("a bad AI answer or a failed call falls back to a plain draft", async () => {
+    as("boss");
+    S.ai = async () => ({ name: "x", schedule: "weekly" });
+    const a = await call("POST", "automations", { description: "Every morning remind people about stuck work items", onlyWhenAlert: false });
+    expect(a.status).toBe(200);
+    const ma = S.missions.find((x) => x.id === a.body.item.id.slice(8))!;
+    expect(ma).toMatchObject({ enabled: false, onlyWhenAlert: false, schedule: "daily", atMinute: 540, prompt: "Every morning remind people about stuck work items" });
+    S.ai = null; // the call throws
+    const b = await call("POST", "automations", { description: "Watch for new portal tickets", onlyWhenAlert: true });
+    expect(b.status).toBe(200);
+    expect(S.missions.find((x) => x.id === b.body.item.id.slice(8))).toMatchObject({ schedule: "hourly", enabled: false, name: "Watch for new portal tickets" });
+  });
+
+  it("refuses an empty or too-long description, and anyone who is not TARA's manager", async () => {
+    as("boss");
+    expect((await call("POST", "automations", { description: "  " })).status).toBe(400);
+    expect((await call("POST", "automations", { description: "x".repeat(3001) })).status).toBe(400);
+    as("member");
+    const n = S.missions.length;
+    expect((await call("POST", "automations", { description: "Do something" })).status).toBe(403);
+    expect(S.missions.length).toBe(n);
+    expect((await call("GET", "automations")).body).toMatchObject({ total: 0, items: [] });
+  });
+});
+
 describe("agent page contract — the ticket bug: a new ticket waits for Confirm", () => {
   it("a ticket asked for in chat is a proposal, saved only on Confirm", async () => {
     const r = await call("POST", "ask", { message: "raise a ticket: CRM export fails", mode: "agent", act: "ask" });
@@ -544,8 +627,8 @@ describe("agent page contract — permissions", () => {
     expect((await call("POST", `noticed/${n.body.items[0].id}/fix`)).status).toBe(403);
     as("boss");
     const boot = await call("GET", "boot");
-    expect(boot.body.links.settings).toBe("/internal/intelligence-os");
-    expect(boot.body.links.connect).toBe("/internal/intelligence-os#keys");
+    expect(boot.body.links.settings).toBe("/internal/intelligence-os?from=agent");
+    expect(boot.body.links.connect).toBe("/internal/intelligence-os?from=agent#keys");
     expect(boot.body.user.isAdmin).toBe(true);
   });
 

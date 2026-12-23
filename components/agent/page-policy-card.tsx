@@ -6,7 +6,7 @@
  * daily question / change limits per person. For TARA's owner, the backup and Super Admins.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { ROLES, roleLabel } from "@/lib/auth/roles";
 import { AGENT_NAME } from "@/lib/agent/persona";
 import type { Role } from "@/lib/auth/types";
+import { returnAfterSave } from "@/lib/agent/page/settings-return";
 
 interface Policy {
   doRoles: Role[];
@@ -26,7 +27,9 @@ interface Policy {
 export function PagePolicyCard() {
   const toast = useToast();
   const params = useParams();
-  const base = `/${encodeURIComponent(String(params.workspace ?? "internal"))}/agent/ui/policy`;
+  const router = useRouter();
+  const ws = String(params.workspace ?? "internal");
+  const base = `/${encodeURIComponent(ws)}/agent/ui/policy`;
   const [data, setData] = useState<Policy | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [q, setQ] = useState("");
@@ -66,6 +69,8 @@ export function PagePolicyCard() {
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || "Could not save");
       toast.success("Saved — the change is in TARA's activity log");
+      // opened from TARA's agent page (?from=agent): go back there
+      if (returnAfterSave(ws, (to) => router.push(to))) return;
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

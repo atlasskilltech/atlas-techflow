@@ -6,6 +6,7 @@
  * For TARA's owner, the backup and Super Admins (the APIs check again).
  */
 import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { Check, Play, X } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { AGENT_NAME } from "@/lib/agent/persona";
 import { scheduleLabel, type MissionView } from "@/lib/agent/missions-core";
 import { fmtDate } from "@/lib/utils";
 import { PagePolicyCard } from "./page-policy-card";
+import { returnAfterSave } from "@/lib/agent/page/settings-return";
 
 interface KindView {
   id: string;
@@ -66,6 +68,8 @@ export function useAgentAccess(): "loading" | "yes" | "no" {
 
 function AutonomyCard() {
   const toast = useToast();
+  const params = useParams();
+  const router = useRouter();
   const [data, setData] = useState<AutonomyPayload | null>(null);
   const [kinds, setKinds] = useState<string[]>([]);
   const [max, setMax] = useState("10");
@@ -100,6 +104,8 @@ function AutonomyCard() {
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || "Could not save");
       toast.success(out.changes?.length ? "Saved — the change is in TARA's activity log" : "Nothing changed");
+      // opened from TARA's agent page (?from=agent): go back there
+      if (returnAfterSave(String(params.workspace ?? "internal"), (to) => router.push(to))) return;
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

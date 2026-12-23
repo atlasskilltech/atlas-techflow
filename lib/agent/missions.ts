@@ -141,7 +141,7 @@ export async function getMission(id: string): Promise<(MissionView & { prompt: s
 
 /** A new custom mission (the agent page's + New). It runs as TARA's owner, like the standing ones. */
 export async function createMission(
-  input: { name: string; prompt: string; schedule: MissionSchedule; atMinute: number; mayPrepare: boolean; onlyWhenAlert?: boolean },
+  input: { name: string; prompt: string; schedule: MissionSchedule; atMinute: number; mayPrepare: boolean; onlyWhenAlert?: boolean; enabled?: boolean },
   me: Pick<User, "id" | "role" | "email">,
 ): Promise<string> {
   await ensureSeeds();
@@ -149,10 +149,10 @@ export async function createMission(
   const now = new Date();
   await getPool().query(
     `INSERT INTO agent_missions_techtrack (id, mission_key, name, kind, prompt, schedule, at_minute, enabled, may_prepare, only_when_alert, run_as_user_id, created_by, next_run_at, created_at, updated_at)
-     VALUES (?, NULL, ?, 'custom', ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?, ?)`,
-    [id, input.name.slice(0, 160), input.prompt.slice(0, 4000), input.schedule, input.atMinute, input.mayPrepare ? 1 : 0, input.onlyWhenAlert === false ? 0 : 1, me.email, nextRunAt(input.schedule, input.atMinute, now), now, now],
+     VALUES (?, NULL, ?, 'custom', ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+    [id, input.name.slice(0, 160), input.prompt.slice(0, 4000), input.schedule, input.atMinute, input.enabled === false ? 0 : 1, input.mayPrepare ? 1 : 0, input.onlyWhenAlert === false ? 0 : 1, me.email, nextRunAt(input.schedule, input.atMinute, now), now, now],
   );
-  record({ kind: "settings", state: "done", title: `Added the mission "${input.name.slice(0, 80)}"`, role: me.role, userId: me.id });
+  record({ kind: "settings", state: "done", title: `Added the ${input.enabled === false ? "draft (off) " : ""}mission "${input.name.slice(0, 80)}"`, role: me.role, userId: me.id });
   return id;
 }
 

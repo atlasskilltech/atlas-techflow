@@ -18,7 +18,8 @@
  *   waiting                    listPendingFor (what this person may decide) + their own live chat cards
  *   inbox                      TARA's notices to this person (notifications_techtrack, log "agent")
  *   missions                   lib/agent/missions (owner / backup / Super Admin)
- *   automations                the portal syncs (lib/sync) — Admins
+ *   automations                the portal syncs (lib/sync) — Admins; TARA's workflows (custom missions,
+ *                              canToggle) switch on / off with POST automations/mission_<id>/on|off
  *   activity                   TARA's activity log (lib/intos/activity: own; Admins everyone)
  *   memory                     ./store memory; the data memory is buildMemory (IntelligenceOS tara_memory)
  *   noticed                    buildBrain observations (IntelligenceOS tara_brain); the stored fix is
@@ -55,11 +56,13 @@ import { PERSON_CARD_TTL_MS } from "../hygiene";
 import { createMission, deleteMission, getMission, listMissions, runMissionNow, setMissionEnabled, updateMission } from "../missions";
 import { parseSchedule, scheduleCode, scheduleLabel, type MissionView } from "../missions-core";
 import { getAutonomy } from "../autonomy-store";
+import { draftWorkflow, WORKFLOW_DESCRIPTION_MAX } from "../workflow-draft";
 import { assignOwnerFixes } from "../watcher-fixes";
 import { cleanImages, type AgentCard, type AgentMessage } from "../types";
 import { aiHealth } from "./health";
 import { classicPage } from "./flags";
 import { ACCEPT, MAX_FILES, readFiles } from "./files";
+import { settingsLinkFor } from "./settings-return";
 import {
   addMemory,
   canDo,
@@ -128,7 +131,7 @@ export async function handle(req: Request, workspace: string, path: string[]): P
     if (a === "inbox" && !b && M === "GET") return await inbox(c);
     if (a === "inbox" && b && d === "read" && M === "POST") return await inboxRead(c, b);
     if (a === "missions") return await missions(c, M, b, d);
-    if (a === "automations" && M === "GET") return json(await automations(c));
+    if (a === "automations") return await automationsRoute(c, M, b, d);
     if (a === "activity" && M === "GET") return json(await activity(c));
     if (a === "memory") return await memory(c, M, b);
     if (a === "noticed" && !b && M === "GET") return json(await noticed(c, c.url.searchParams.get("refresh") === "1"));
@@ -205,13 +208,14 @@ async function boot(c: Ctx) {
     modes,
     links: {
       // owner / autonomy / missions / IntelligenceOS keys live on the IntelligenceOS page
-      settings: manage ? `/${encodeURIComponent(ws)}/intelligence-os` : null,
+      settings: manage ? settingsLinkFor(ws) : null,
       // TechTrack has no MCP server: AI tools connect through an IntelligenceOS key (Super Admins)
-      connect: isSuperAdmin(me.role) ? `/${encodeURIComponent(ws)}/intelligence-os#keys` : null,
+      connect: isSuperAdmin(me.role) ? settingsLinkFor(ws, "#keys") : null,
       portalHome: `/${encodeURIComponent(ws)}/dashboard`,
     },
     // kit 1.6: every section is served at its own address (app/[workspace]/agent/[section])
-    features: { pages: true, inbox: true, automations: admin, report: false, allUsers: admin, rebuildMemory: admin, orgMemory: admin },
+    // kit 1.6: ＋ New workflow posts to /automations and gets a DRAFT mission back (TARA's managers)
+    features: { pages: true, inbox: true, automations: admin || !!manage, createWorkflow: !!manage, report: false, allUsers: admin, rebuildMemory: admin, orgMemory: admin },
     cards: cardsFor(me),
     starters: ["Raise a ticket", "What are my open work items?", "How many tickets were done this month?", "Show my portal tickets"],
     catalogue: catalogueFor(me),
@@ -624,17 +628,81 @@ async function missions(c: Ctx, M: string, id?: string, action?: string): Promis
 
 // ------------------------------------------------------------------ automations + activity
 
+const MISSION_ITEM = "mission_";
+
+/**
+ * A custom mission as a Workflows item (the id carries its kind, so on/off reaches the mission).
+ * Only TARA's managers (owner / backup / Super Admin) are ever handed one, and that is exactly the
+ * rule POST /automations/<id>/on|off re-checks — so every mission item carries canToggle.
+ */
+function missionItem(m: MissionView, ws: string) {
+  return {
+    canToggle: true,
+    id: `${MISSION_ITEM}${m.id}`,
+    name: m.name,
+    on: m.enabled,
+    trigger: scheduleLabel(m.schedule, m.atMinute),
+    text: m.onlyWhenAlert ? "Acts only when something new is found." : "Reports on every run.",
+    url: `/${encodeURIComponent(ws)}/agent/missions`,
+  };
+}
+
+async function automationsRoute(c: Ctx, M: string, id?: string, action?: string): Promise<Response> {
+  if (M === "GET" && !id) return json(await automations(c));
+  if (M === "POST" && !id) return await newWorkflow(c);
+  if (M === "POST" && id && (action === "on" || action === "off")) {
+    // only TARA's workflows (custom missions) switch from here; the portal syncs follow SYNC_ENABLED
+    // (no canToggle on them) — a sync id is a 400, anything else an unknown item (404)
+    if (!id.startsWith(MISSION_ITEM)) {
+      const { resolveSources } = await import("@/lib/sync/engine");
+      const sources = await resolveSources().catch(() => []);
+      return sources.some((s) => s.id === id) ? fail("The portal syncs are switched on the Portal Activity page.", 400) : fail("No such workflow.", 404);
+    }
+    if (!(await managerAs(c.me))) return fail(NOT_MANAGER, 403);
+    const mid = id.slice(MISSION_ITEM.length);
+    const m = await getMission(mid);
+    if (!m || m.kind !== "custom") return fail("No such workflow.", 404);
+    await setMissionEnabled(mid, action === "on", c.me);
+    return json({ item: missionItem((await getMission(mid))!, c.ws) });
+  }
+  return fail("Not found.", 404);
+}
+
+/** ＋ New workflow: the description becomes a DRAFT custom mission, switched off. */
+async function newWorkflow(c: Ctx): Promise<Response> {
+  // the same rule as POST /missions: TARA's owner, the backup or a Super Admin
+  if (!(await managerAs(c.me))) return fail(NOT_MANAGER, 403);
+  const b = await body(c.req);
+  const description = typeof b.description === "string" ? b.description.trim() : "";
+  if (!description) return fail("Say in your own words what it should do.", 400);
+  if (description.length > WORKFLOW_DESCRIPTION_MAX) return fail(`Keep it under ${WORKFLOW_DESCRIPTION_MAX} characters.`, 400);
+  const onlyWhenAlert = b.onlyWhenAlert !== false;
+  const d = await draftWorkflow(description, onlyWhenAlert);
+  const mid = await createMission({ name: d.name, prompt: d.prompt, schedule: d.schedule, atMinute: d.atMinute, mayPrepare: false, onlyWhenAlert, enabled: false }, c.me);
+  const m = (await getMission(mid))!;
+  const when = scheduleLabel(m.schedule, m.atMinute).replace(/^E/, "e").replace(/^W/, "on w");
+  return json({
+    item: missionItem(m, c.ws),
+    mission: missionView(m, true),
+    answer: { text: `Draft **${m.name}** saved, switched off. It will run ${when}${onlyWhenAlert ? " and act only when something new is found" : ""}. Switch it on in Workflows when you're happy.` },
+  });
+}
+
 async function automations(c: Ctx) {
+  const manage = await managerAs(c.me);
+  // TARA's workflows = the custom missions (the same rule as /missions: her managers)
+  const missionItems = manage ? (await listMissions()).filter((m) => m.kind === "custom").map((m) => missionItem(m, c.ws)) : [];
   // the portal syncs run by themselves; the same rule as the Portal Activity page's connections: Admins
-  if (!isAdmin(c.me.role)) return { active: 0, total: 0, items: [], advice: [] };
+  if (!isAdmin(c.me.role)) return { active: missionItems.filter((i) => i.on).length, total: missionItems.length, items: missionItems, advice: [] };
   const { resolveSources, syncEnabled, syncIntervalMin } = await import("@/lib/sync/engine");
   const { loadStates } = await import("@/lib/sync/store");
   const [sources, states] = await Promise.all([resolveSources().catch(() => []), loadStates().catch(() => new Map())]);
   const on = syncEnabled();
-  const items = sources.map((s) => {
+  const syncItems = sources.map((s) => {
     const live = on && s.configured();
     return { id: s.id, name: `Portal sync — ${s.label}`, on: live, trigger: live ? `Every ${syncIntervalMin()} min` : on ? "Not connected" : "Sync is off (SYNC_ENABLED=false)", url: `/${encodeURIComponent(c.ws)}/activity` };
   });
+  const items = [...syncItems, ...missionItems];
   const advice = sources
     .map((s) => ({ s, st: states.get(s.id) }))
     .filter(({ s, st }) => on && s.configured() && st?.lastError && (!st.lastOkAt || Date.now() - new Date(st.lastOkAt).getTime() > 24 * 3600_000))

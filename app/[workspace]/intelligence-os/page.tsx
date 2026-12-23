@@ -6,6 +6,7 @@
  * "ATLAS TechTrack · TARA", paste the key and connect. The key is shown once.
  */
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Copy, KeyRound, Plus, Trash2, UserCheck } from "lucide-react";
 import { useAuth } from "@/components/providers/auth";
@@ -20,6 +21,7 @@ import { isSuperAdmin } from "@/lib/auth/roles";
 import { AGENT_AVATAR, AGENT_MEANING, AGENT_NAME } from "@/lib/agent/persona";
 import { fmtDate } from "@/lib/utils";
 import { AgentAutonomyPanel, useAgentAccess } from "@/components/agent/autonomy-panel";
+import { currentReturnPath, returnAfterSave } from "@/lib/agent/page/settings-return";
 
 interface KeyView {
   id: string;
@@ -56,6 +58,8 @@ interface OwnerPayload {
  */
 function OwnerCard() {
   const toast = useToast();
+  const params = useParams();
+  const router = useRouter();
   const [data, setData] = useState<OwnerPayload | null>(null);
   const [ownerId, setOwnerId] = useState("");
   const [backupId, setBackupId] = useState("");
@@ -93,6 +97,8 @@ function OwnerCard() {
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || "Could not save TARA's owner");
       toast.success(out.owner ? "TARA's owner saved" : "TARA has no owner now");
+      // opened from TARA's agent page (?from=agent): go back there
+      if (returnAfterSave(String(params.workspace ?? "internal"), (to) => router.push(to))) return;
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -161,6 +167,22 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
+/** "← Back to TARA" when this page was opened from TARA's agent page (?from=agent). */
+function BackToAgent({ workspace }: { workspace: string }) {
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => {
+    // Read after mount (the URL is the browser's), so the server render never differs.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTo(currentReturnPath(workspace));
+  }, [workspace]);
+  if (!to) return null;
+  return (
+    <Link href={to} className="text-sm text-muted hover:text-foreground">
+      &larr; Back to {AGENT_NAME}
+    </Link>
+  );
+}
+
 export default function IntelligenceOsPage() {
   const { user } = useAuth();
   const router = useRouter();
@@ -204,6 +226,7 @@ export default function IntelligenceOsPage() {
     if (access === "yes") {
       return (
         <div className="space-y-5">
+          <BackToAgent workspace={String(params.workspace)} />
           <PageHeader title={AGENT_NAME} description={`You are ${AGENT_NAME}'s owner: approve what she prepared by herself and manage her missions.`} />
           <AgentAutonomyPanel />
         </div>
@@ -242,6 +265,7 @@ export default function IntelligenceOsPage() {
 
   return (
     <div className="space-y-5">
+      <BackToAgent workspace={String(params.workspace)} />
       <PageHeader title="IntelligenceOS" description={`Connect ${AGENT_NAME} to ATLAS IntelligenceOS, so NEXUS can ask her, read her brain and see what she is doing.`} />
 
       <Card>
