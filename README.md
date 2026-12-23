@@ -408,7 +408,8 @@ SYNC_CRM_DB=atlas_crm
 
 # TARA (the TechTrack agent: chat + raise tickets by talking) — OpenAI
 AI_API_KEY=sk-...          # OPENAI_API_KEY is read too
-# optional: AI_MODEL=gpt-4o-mini (must read pictures — attached screenshots)
+# optional: AI_MODEL=gpt-4o-mini; AI_VISION_MODEL=gpt-4o-mini is used for a question with a picture when AI_MODEL is text-only
+# Pictures (PNG, JPG, WebP, GIF — never SVG): at most 4 a question, 8 MB each; read in memory, never stored
 # Voice (the orb screen): AI_TTS_MODEL=gpt-4o-mini-tts, AI_TTS_VOICE=nova, AI_STT_MODEL=whisper-1
 # Chats are saved per user in agent_chats_techtrack / agent_messages_techtrack.
 
