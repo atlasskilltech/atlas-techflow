@@ -72,9 +72,15 @@ export interface AgentChatSummary {
   updatedAt: string;
 }
 
-/** Image data URLs TARA accepts: png / jpeg / webp / gif, at most MAX_IMAGES, each under MAX_IMAGE_CHARS. */
-export const MAX_IMAGES = 3;
-export const MAX_IMAGE_CHARS = 3_000_000;
+/**
+ * Image data URLs TARA accepts: png / jpeg / webp / gif (never SVG — it carries script), at most
+ * MAX_IMAGES a question, each at most MAX_IMAGE_BYTES as uploaded. Held in memory for the turn only:
+ * a stored chat message keeps a note of how many pictures it had, never the bytes (forStorage).
+ */
+export const MAX_IMAGES = 4;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** The data-URL length of a MAX_IMAGE_BYTES picture (base64 is 4 chars per 3 bytes, plus the prefix). */
+export const MAX_IMAGE_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32;
 export const IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 export function cleanImages(v: unknown): string[] {
@@ -82,6 +88,14 @@ export function cleanImages(v: unknown): string[] {
   return v
     .filter((s): s is string => typeof s === "string" && s.length <= MAX_IMAGE_CHARS && IMAGE_RE.test(s))
     .slice(0, MAX_IMAGES);
+}
+
+/** The message as it is saved: picture bytes are dropped and named in the text instead. */
+export function forStorage<T extends { content: string; images?: string[] }>(m: T): T {
+  const n = m.images?.length ?? 0;
+  if (!n) return m;
+  const note = `[${n} picture${n > 1 ? "s" : ""} attached]`;
+  return { ...m, images: undefined, content: m.content ? `${m.content}\n${note}` : note };
 }
 
 /** Text for the speaker: no emoji, no markdown symbols, links read as "link". */

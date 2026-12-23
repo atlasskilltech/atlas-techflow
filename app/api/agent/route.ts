@@ -15,7 +15,7 @@ import { AiError } from "@/lib/agent/openai";
 import { portalTickets } from "@/lib/agent/portal-tickets";
 import { appendMessage, createChat, knownAnswers, loadMessages, ownsChat } from "@/lib/agent/chats";
 import { executeAction } from "@/lib/agent/execute";
-import { cleanImages, type AgentMessage } from "@/lib/agent/types";
+import { cleanImages, forStorage, type AgentMessage } from "@/lib/agent/types";
 import { recordTurn } from "@/lib/intos/activity";
 import { justDoIt } from "@/lib/agent/page/adapter";
 
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     if (!chatId) chatId = await createChat(me.id, content);
     const history = await loadMessages(me.id, chatId);
     const user: AgentMessage = { role: "user", content, images, via };
-    await appendMessage(chatId, user);
+    await appendMessage(chatId, forStorage(user));
     const out = await runAgent({
       me,
       current: typeof body.workspace === "string" ? body.workspace : null,

@@ -58,7 +58,7 @@ import { parseSchedule, scheduleCode, scheduleLabel, type MissionView } from "..
 import { getAutonomy } from "../autonomy-store";
 import { draftWorkflow, WORKFLOW_DESCRIPTION_MAX } from "../workflow-draft";
 import { assignOwnerFixes } from "../watcher-fixes";
-import { cleanImages, type AgentCard, type AgentMessage } from "../types";
+import { cleanImages, forStorage, type AgentCard, type AgentMessage } from "../types";
 import { aiHealth } from "./health";
 import { classicPage } from "./flags";
 import { ACCEPT, MAX_FILES, readFiles } from "./files";
@@ -300,7 +300,7 @@ async function ask(c: Ctx): Promise<Response> {
   const question = input.message.trim().slice(0, MAX_CHARS);
   const content = [question, read.text ? `\n\nATTACHED FILES:\n${read.text}` : ""].join("").trim().slice(0, MAX_CHARS + 20_000);
   const images = cleanImages(read.images);
-  if (!content && !images.length) return fail("Type a message or attach a file.", 400);
+  if (!content && !images.length) return fail(read.skipped.length ? `📎 Not read: ${read.skipped.join("; ")}.` : "Type a message or attach a file.", 400);
   const policy = await getPolicy();
   const before = await usageFor(me.id, policy);
   if (before.questions.limit != null && before.questions.used >= before.questions.limit) {
@@ -317,7 +317,7 @@ async function ask(c: Ctx): Promise<Response> {
   if (!chatId) chatId = await createChat(me.id, firstLine, input.mode);
   const history = await loadMessages(me.id, chatId);
   const user: AgentMessage = { role: "user", content, images, via: "text" };
-  await appendMessage(chatId, user);
+  await appendMessage(chatId, forStorage(user));
 
   if (!aiKey()) {
     const text = basicAnswer(me, ws);

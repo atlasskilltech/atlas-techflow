@@ -3,7 +3,8 @@
  *   chat()       — Chat Completions with tool calls; a user message may carry pictures.
  *   speak()      — text → speech (mp3) for TARA's voice.
  *   transcribe() — recorded speech → text (browsers without speech recognition).
- * Key: AI_API_KEY (OPENAI_API_KEY also read). Models: AI_MODEL (gpt-4o-mini),
+ * Key: AI_API_KEY (OPENAI_API_KEY also read). Models: AI_MODEL (gpt-4o-mini), AI_VISION_MODEL (gpt-4o-mini; used
+ * for a turn with a picture when AI_MODEL is text-only),
  * AI_TTS_MODEL (gpt-4o-mini-tts), AI_TTS_VOICE (nova — a woman's voice, like TARA), AI_STT_MODEL (whisper-1).
  */
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
@@ -36,6 +37,20 @@ export function aiModel(): string {
   return (process.env.AI_MODEL || "gpt-4o-mini").trim();
 }
 
+/** Models that read pictures (image parts in a user message). */
+const VISION_RE = /^(gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|chatgpt-4o|o1(?!-mini)|o3(?!-mini)|o4)/i;
+
+/** The model for a turn that carries a picture: the configured one when it reads pictures, else a vision model. */
+export function visionModel(): string {
+  const m = aiModel();
+  return VISION_RE.test(m) ? m : (process.env.AI_VISION_MODEL || "gpt-4o-mini").trim();
+}
+
+/** True when any message carries an image part. */
+export function hasImages(messages: ChatMessage[]): boolean {
+  return messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p && (p as ContentPart).type === "image_url"));
+}
+
 export class AiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -43,17 +58,19 @@ export class AiError extends Error {
 }
 
 export async function chat(messages: ChatMessage[], tools: ToolDef[], timeoutMs = 30_000): Promise<ChatMessage> {
+  // a turn with a picture goes to a model that reads pictures
+  const model = hasImages(messages) ? visionModel() : aiModel();
   const res = await fetch(`${API}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${needKey()}` },
     body: JSON.stringify({
-      model: aiModel(),
+      model,
       messages,
       tools,
       tool_choice: "auto",
       // one tool at a time, so one reply can't prepare the same card several times
       // (GPT chat models take this; other models are guarded in lib/agent/agent.ts)
-      ...(/^gpt-/i.test(aiModel()) ? { parallel_tool_calls: false } : {}),
+      ...(/^gpt-/i.test(model) ? { parallel_tool_calls: false } : {}),
       temperature: 0.2,
     }),
     signal: AbortSignal.timeout(Math.max(5_000, timeoutMs)),
