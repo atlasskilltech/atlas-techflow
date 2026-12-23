@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.8.0";
+  var VERSION = "1.9.0";
   // The section addresses every portal serves (boot.features.pages): <agent page>/<slug>.
   var ID_TO_SLUG = { waiting: "waiting", inbox: "inbox", missions: "missions", automations: "workflows", activity: "activity", history: "history", memory: "memory", noticed: "noticed", catalogue: "capabilities" };
   var SLUG_TO_ID = { waiting: "waiting", inbox: "inbox", missions: "missions", workflows: "automations", automations: "automations", activity: "activity", history: "history", memory: "memory", noticed: "noticed", capabilities: "catalogue", catalogue: "catalogue" };
@@ -26,6 +26,49 @@
     for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
     return el;
   }
+  // v1.9: one set of line icons (stroke = currentColor), so every portal draws the same, crisp menu.
+  var ICON_PATHS = {
+    chat: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z",
+    waiting: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+    inbox: "M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z",
+    missions: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM12 12h.01",
+    automations: "M13 2 4 14h7l-1 8 9-12h-7z",
+    activity: "M22 12h-4l-3 9L9 3l-3 9H2",
+    history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
+    memory: "M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1",
+    noticed: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z",
+    catalogue: "M4 7h16v13H4zM9 7V4h6v3M4 12h16",
+    plus: "M12 5v14M5 12h14",
+    refresh: "M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M3 21v-5h5",
+    settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+    link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+    menu: "M4 6h16M4 12h16M4 18h16",
+    external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+    close: "M18 6 6 18M6 6l12 12",
+    attach: "M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8",
+    mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3",
+    send: "M22 2 11 13M22 2l-7 20-4-9-9-4z",
+    report: "M3 3v18h18M8 17v-5M13 17V8M18 17v-9",
+    agent: "M12 8V4M8 4h8M5 8h14v11H5zM9 13h.01M15 13h.01M9 16h6",
+  };
+  function icon(name, cls) {
+    var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16");
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false"); svg.setAttribute("class", "aui-svg" + (cls ? " " + cls : ""));
+    var path = document.createElementNS(NS, "path"); path.setAttribute("d", ICON_PATHS[name] || ICON_PATHS.chat); svg.appendChild(path);
+    return svg;
+  }
+  // v1.9: use the portal's own font; only a page that sets none (the browser's serif default) gets the system stack.
+  var SYS_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif';
+  function portalFont(el) {
+    try {
+      var ff = (global.getComputedStyle(el.parentNode || document.body).fontFamily || "").trim();
+      if (!ff || /^["']?(times new roman|times|serif)["']?(\s*,|$)/i.test(ff)) el.style.fontFamily = SYS_FONT;
+    } catch (e) { el.style.fontFamily = SYS_FONT; }
+  }
+  function btnLabel(name, text) { return [icon(name), h("span", { class: "aui-btn-label", text: text })]; }
   function add(el, kid) {
     if (kid == null || kid === false) return;
     if (Array.isArray(kid)) return kid.forEach(function (k) { add(el, k); });
@@ -179,6 +222,7 @@
     clear(root);
     root.classList.add("aui");
     if (opts.embed) root.classList.add("aui-embed");
+    portalFont(root);
     root.appendChild(h("div", { class: "aui-loading", text: "Loading…" }));
 
     // ---------------- toast + modal
@@ -262,26 +306,26 @@
     function navItems() {
       var b = S.boot, f = b.features || {};
       return [
-        ["chat", "💬", "Chat", function () { closeDrawer(); }],
-        ["waiting", "⏳", "Waiting for you", function () { openWaiting(); }, R.wait],
-        f.inbox ? ["inbox", "📥", "Inbox", openInbox, R.inbox] : null,
-        ["missions", "🎯", "Missions", openMissions, R.miss],
-        f.automations ? ["automations", "⚙️", "Workflows", openAutomations, R.auto] : null,
-        ["activity", "📋", "Activity", openActivity, R.act],
-        ["history", "🕘", "History", openHistory, null],
-        ["memory", "🧠", "Memory", openMemory, R.mem],
-        ["noticed", "💡", "What I noticed", function () { openNoticed(false); }],
-        (b.catalogue || []).length ? ["catalogue", "🧰", "What I can do", openCatalogue] : null,
+        ["chat", "chat", "Chat", function () { closeDrawer(); }],
+        ["waiting", "waiting", "Waiting for you", function () { openWaiting(); }, R.wait],
+        f.inbox ? ["inbox", "inbox", "Inbox", openInbox, R.inbox] : null,
+        ["missions", "missions", "Missions", openMissions, R.miss],
+        f.automations ? ["automations", "automations", "Workflows", openAutomations, R.auto] : null,
+        ["activity", "activity", "Activity", openActivity, R.act],
+        ["history", "history", "History", openHistory, null],
+        ["memory", "memory", "Memory", openMemory, R.mem],
+        ["noticed", "noticed", "What I noticed", function () { openNoticed(false); }],
+        (b.catalogue || []).length ? ["catalogue", "catalogue", "What I can do", openCatalogue] : null,
       ].filter(Boolean);
     }
     function buildNav() {
       R.nav = h("nav", { class: "aui-nav", "aria-label": N() + " sections" });
       R.navBtns = {};
       navItems().forEach(function (it) {
-        var a = h("a", { class: "aui-nav-item", href: hrefFor(it[0] === "chat" ? "" : it[0]), "data-nav": it[0], onclick: function (e) {
+        var a = h("a", { class: "aui-nav-item", href: hrefFor(it[0] === "chat" ? "" : it[0]), "data-nav": it[0], title: it[2], onclick: function (e) {
           if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return; // new tab keeps working
           e.preventDefault(); it[3]();
-        } }, h("span", { class: "aui-nav-icon", "aria-hidden": "true", text: it[1] }), h("span", { class: "aui-nav-label", text: it[2] }));
+        } }, h("span", { class: "aui-nav-icon", "aria-hidden": "true" }, icon(it[1])), h("span", { class: "aui-nav-label", text: it[2] }));
         if (it[4] && it[4].count) a.appendChild(it[4].count); // the count the section refresh writes
         R.navBtns[it[0]] = a;
         R.nav.appendChild(a);
@@ -359,24 +403,25 @@
       R.usage = h("span", { class: "aui-usage" });
       var links = b.links || {};
       return h("header", { class: "aui-head" },
-        (R.railBtn = h("button", { class: "aui-icon aui-rail-toggle", type: "button", "aria-label": "Hide side panel", "aria-expanded": "true", text: "☰", onclick: toggleRail })),
+        (R.railBtn = h("button", { class: "aui-icon aui-rail-toggle", type: "button", "aria-label": "Hide side panel", "aria-expanded": "true", title: "Side panel", onclick: toggleRail }, icon("menu"))),
         h("img", { class: "aui-avatar", src: a.avatar || "", alt: "" }),
         h("div", { class: "aui-who" },
-          h("div", { class: "aui-name-row" }, h("span", { class: "aui-name", text: a.name }), a.meaning ? h("span", { class: "aui-meaning", text: a.meaning }) : null),
-          a.tagline ? h("div", { class: "aui-tagline", text: a.tagline }) : null),
+          h("div", { class: "aui-name-row" }, h("span", { class: "aui-name", text: a.name })),
+          // v1.9: the agent's full name is its tagline everywhere (AILA — ATLAS Intelligent Lead Assistant).
+          (a.meaning || a.tagline) ? h("div", { class: "aui-tagline", title: a.tagline && a.meaning ? a.tagline : null, text: a.meaning || a.tagline }) : null),
         R.status, R.usage,
         h("div", { class: "aui-head-actions" },
-          h("button", { class: "aui-btn", type: "button", text: "＋ New chat", onclick: newChat }),
-          h("button", { class: "aui-btn", type: "button", text: "↻ Re-read", title: "Re-read " + (a.portal || "the portal") + " and update What I noticed", onclick: reRead }),
-          safeUrl(links.connect) ? h("a", { class: "aui-btn", href: safeUrl(links.connect), text: "Connect AI tools" }) : null,
-          b.user.isAdmin && safeUrl(links.settings) ? h("a", { class: "aui-btn", href: safeUrl(links.settings), text: "⚙ Settings" }) : null,
+          h("button", { class: "aui-btn", type: "button", title: "New chat", "aria-label": "New chat", onclick: newChat }, btnLabel("plus", "New chat")),
+          h("button", { class: "aui-btn", type: "button", title: "Re-read " + (a.portal || "the portal") + " and update What I noticed", "aria-label": "Re-read", onclick: reRead }, btnLabel("refresh", "Re-read")),
+          safeUrl(links.connect) ? h("a", { class: "aui-btn aui-head-extra", href: safeUrl(links.connect), title: "Connect AI tools", "aria-label": "Connect AI tools" }, btnLabel("link", "Connect AI tools")) : null,
+          b.user.isAdmin && safeUrl(links.settings) ? h("a", { class: "aui-btn aui-head-extra", href: safeUrl(links.settings), title: "Settings", "aria-label": "Settings" }, btnLabel("settings", "Settings")) : null,
           (opts.headerActions || []).filter(function (x) { return x && x.label && typeof x.onClick === "function"; }).map(function (x) { return h("button", { class: "aui-btn", type: "button", text: String(x.label), onclick: function () { x.onClick(); } }); })));
     }
     function paintStatus(st) {
       var s = (st && st.state) || "ready";
       R.status.className = "aui-status aui-status-" + s;
       R.status.textContent = "● " + ({ ready: "Ready", basic: "Basic mode", offline: "Offline" }[s] || s);
-      R.status.title = (st && st.note) || "";
+      R.status.title = (st && st.note) || R.status.textContent.replace("● ", "");
     }
     function paintUsage(u) {
       if (!u) return;
@@ -992,10 +1037,10 @@
     // ---------------- composer
     function buildComposer() {
       var b = S.boot, m = b.modes;
-      R.modeSeg = seg([["chat", "💬 Chat"], ["agent", "🤖 Agent"]], m.mode, setMode, "Mode");
+      R.modeSeg = seg([["chat", "Chat"], ["agent", "Agent"]], m.mode, setMode, "Mode");
       R.actSeg = seg([["ask", "Ask me first"], ["do", "Just do it", !m.canDo, m.canDo ? null : "Your role doesn't allow Just do it — ask an admin"]], m.act, function (v) { setPref({ act: v }); paintHint(); }, "Before it acts");
       R.reply = h("select", { class: "aui-input aui-inline", "aria-label": "Replies in", onchange: function (e) { setPref({ replyLang: e.target.value }); } }, (m.languages || [{ code: "auto", label: "Auto (like me)" }]).map(function (l) { return h("option", { value: l.code, text: l.label, selected: l.code === m.replyLang ? true : null }); }));
-      R.reportBtn = (b.features || {}).report ? h("button", { class: "aui-btn aui-sm", type: "button", "aria-pressed": "false", text: "📊 Report", onclick: function () { S.report = !S.report; R.reportBtn.classList.toggle("aui-on", S.report); R.reportBtn.setAttribute("aria-pressed", String(S.report)); R.input.placeholder = S.report ? "Describe the report — e.g. Lead funnel by source, last 30 days" : placeholder(); } }) : null;
+      R.reportBtn = (b.features || {}).report ? h("button", { class: "aui-btn aui-sm", type: "button", "aria-pressed": "false", title: "Report", onclick: function () { S.report = !S.report; R.reportBtn.classList.toggle("aui-on", S.report); R.reportBtn.setAttribute("aria-pressed", String(S.report)); R.input.placeholder = S.report ? "Describe the report — e.g. Lead funnel by source, last 30 days" : placeholder(); } }, btnLabel("report", "Report")) : null;
       R.transcript = h("a", { class: "aui-btn aui-sm", hidden: true, text: "Transcript" });
       R.files = h("div", { class: "aui-files" });
       R.fileInput = h("input", { type: "file", multiple: true, hidden: true, accept: (b.limits && b.limits.accept) || null, onchange: function (e) { addFiles(e.target.files); e.target.value = ""; } });
@@ -1003,18 +1048,18 @@
         onkeydown: function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } },
         oninput: function () { R.input.style.height = "auto"; R.input.style.height = Math.min(R.input.scrollHeight, 180) + "px"; },
         onpaste: function (e) { var fl = e.clipboardData && e.clipboardData.files; if (fl && fl.length) { e.preventDefault(); addFiles(fl); } } });
-      R.mic = h("button", { class: "aui-icon aui-mic", type: "button", "aria-label": "Speak", title: "Click to speak, or hold to talk (Space)", text: "🎙" });
+      R.mic = h("button", { class: "aui-icon aui-mic", type: "button", "aria-label": "Speak", title: "Click to speak, or hold to talk (Space)" }, icon("mic"));
       wireMic(R.mic);
-      R.sendBtn = h("button", { class: "aui-send", type: "button", "aria-label": "Send (Enter)", text: "➤", onclick: function () { send(); } });
+      R.sendBtn = h("button", { class: "aui-send", type: "button", "aria-label": "Send (Enter)", title: "Send (Enter)", onclick: function () { send(); } }, icon("send"));
       R.talkSeg = seg([["text", "Text"], ["talk", "Talk"]], "text", function (v) { S.talk = v === "talk"; if (!S.talk) stopSpeaking(); }, "Voice");
       R.speech = h("select", { class: "aui-input aui-inline", "aria-label": "Speech language", onchange: function (e) { setPref({ speechLang: e.target.value }); } }, SPEECH.map(function (s) { return h("option", { value: s[0], text: s[1], selected: s[0] === (m.speechLang || "en-IN") ? true : null }); }));
       R.rate = h("select", { class: "aui-input aui-inline", "aria-label": "How fast I speak", onchange: function (e) { setPref({ rate: Number(e.target.value) }); } }, RATES.map(function (r) { return h("option", { value: String(r), text: r + "×", selected: r === (m.rate || 1) ? true : null }); }));
       R.voiceState = h("span", { class: "aui-pill", text: "Idle" });
       R.hint = h("div", { class: "aui-hint" });
       var comp = h("div", { class: "aui-composer" },
-        h("div", { class: "aui-row aui-wrap" }, R.modeSeg, R.actSeg, h("label", { class: "aui-small aui-muted" }, "Replies in ", R.reply), h("span", { class: "aui-grow" }), R.reportBtn, R.transcript),
+        h("div", { class: "aui-row aui-wrap" }, R.modeSeg, R.actSeg, h("label", { class: "aui-small aui-muted aui-reply-lbl" }, h("span", { class: "aui-reply-word", text: "Replies in " }), R.reply), h("span", { class: "aui-grow" }), R.reportBtn, R.transcript),
         R.files,
-        h("div", { class: "aui-input-row" }, h("button", { class: "aui-icon", type: "button", "aria-label": "Attach files", title: "Attach, paste or drop files", text: "📎", onclick: function () { R.fileInput.click(); } }), R.fileInput, R.mic, R.input, R.sendBtn),
+        h("div", { class: "aui-input-row" }, h("button", { class: "aui-icon", type: "button", "aria-label": "Attach files", title: "Attach, paste or drop files", onclick: function () { R.fileInput.click(); } }, icon("attach")), R.fileInput, R.mic, R.input, R.sendBtn),
         h("div", { class: "aui-row aui-wrap aui-small" }, R.talkSeg, R.speech, R.rate, R.voiceState),
         R.hint);
       paintHint();
@@ -1024,7 +1069,7 @@
     function paintHint() {
       var act = R.actSeg.querySelector(".aui-on");
       var doIt = act && act.dataset.value === "do";
-      R.hint.textContent = "Enter to send · Shift+Enter for a new line · " + (S.boot.modes.mode === "chat" ? "Chat mode: I only answer, I never change anything" : doIt ? "Just do it: safe changes go ahead, risky ones still ask you" : "Ask me first: I ask before changing anything") + " · " + N() + " can be wrong — check figures that matter · I only see what you can open.";
+      R.hint.textContent = R.hint.title = "Enter to send · Shift+Enter for a new line · " + (S.boot.modes.mode === "chat" ? "Chat mode: I only answer, I never change anything" : doIt ? "Just do it: safe changes go ahead, risky ones still ask you" : "Ask me first: I ask before changing anything") + " · " + N() + " can be wrong — check figures that matter · I only see what you can open.";
     }
     function setPref(p) {
       return api.put("/prefs", p).then(function (r) { if (r && r.modes) Object.assign(S.boot.modes, r.modes); }).catch(function (e) {
@@ -1049,7 +1094,7 @@
     }
     function paintFiles() {
       clear(R.files);
-      S.files.forEach(function (f, i) { R.files.appendChild(h("span", { class: "aui-file" }, "📎 " + f.name, h("button", { class: "aui-icon", type: "button", "aria-label": "Remove " + f.name, text: "✕", onclick: function () { S.files.splice(i, 1); paintFiles(); } }))); });
+      S.files.forEach(function (f, i) { R.files.appendChild(h("span", { class: "aui-file" }, icon("attach"), " " + f.name, h("button", { class: "aui-icon", type: "button", "aria-label": "Remove " + f.name, title: "Remove", onclick: function () { S.files.splice(i, 1); paintFiles(); } }, icon("close")))); });
     }
 
     function send(text) {
@@ -1274,7 +1319,7 @@
       if (panel) { close(); return; }
       openedFrom = from === "pill" ? "pill" : "button";
       var url = o.href + (o.href.indexOf("?") >= 0 ? "&" : "?") + "embed=1";
-      panel = h("div", { class: "aui-slide" }, h("div", { class: "aui-slide-head" }, h("strong", { text: name }), h("a", { href: o.href, class: "aui-link", text: "Open full page" }), h("button", { class: "aui-icon", type: "button", "aria-label": "Close", text: "✕", onclick: close })),
+      panel = h("div", { class: "aui-slide" }, h("div", { class: "aui-slide-head" }, h("a", { href: o.href, class: "aui-icon aui-slide-btn", title: "Open full page", "aria-label": "Open full page" }, icon("external")), h("button", { class: "aui-icon aui-slide-btn", type: "button", "aria-label": "Close", title: "Close", onclick: close }, icon("close"))),
         h("iframe", { src: url, title: name }));
       document.body.appendChild(panel);
       placePanel();
@@ -1347,6 +1392,7 @@
       var before = o.headerBefore ? host.querySelector(o.headerBefore) : null;
       if (before && before.parentNode) before.parentNode.insertBefore(pill, before);
       else host.insertBefore(pill, host.firstChild);
+      portalFont(pill);
       sync();
     }
     placePill();
