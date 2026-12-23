@@ -5,7 +5,7 @@
  */
 (function (global) {
   "use strict";
-  var VERSION = "1.7.0";
+  var VERSION = "1.8.0";
   // The section addresses every portal serves (boot.features.pages): <agent page>/<slug>.
   var ID_TO_SLUG = { waiting: "waiting", inbox: "inbox", missions: "missions", automations: "workflows", activity: "activity", history: "history", memory: "memory", noticed: "noticed", catalogue: "capabilities" };
   var SLUG_TO_ID = { waiting: "waiting", inbox: "inbox", missions: "missions", workflows: "automations", automations: "automations", activity: "activity", history: "history", memory: "memory", noticed: "noticed", capabilities: "catalogue", catalogue: "catalogue" };
@@ -1230,33 +1230,149 @@
     });
   }
 
-  /** Floating launcher for every other page of the portal: opens the agent page (?embed=1) as a slide-over. */
+  /**
+   * Launcher for every other page of the portal: opens the agent page (?embed=1) as a slide-over.
+   *  - A floating round button (the agent's avatar) the person can DRAG anywhere on the screen; the
+   *    spot is remembered per person on this device and kept on screen when the window shrinks.
+   *    A press that barely moves is a click; the click that ends a drag never opens the agent.
+   *  - Optionally ALSO a pill in the portal's header (o.header: a selector or element; o.headerBefore:
+   *    a selector inside it to sit before). Both open the same slide-over.
+   *  o.floating === false leaves only the header pill.
+   */
   function launcher(o) {
     o = o || {};
     if (launcher.current) return launcher.current;
-    var panel = null;
-    var btn = h("button", { class: "aui-launcher", type: "button", "aria-label": "Ask " + (o.name || "the agent"), title: "Ask " + (o.name || "the agent"), style: o.color ? { background: o.color } : null },
-      o.avatar ? h("img", { src: o.avatar, alt: "" }) : (o.name || "AI").slice(0, 2));
-    btn.addEventListener("click", function () {
-      if (panel) { panel.remove(); panel = null; return; }
+    var panel = null, pill = null, name = o.name || "Agent";
+    var POS_KEY = "aui-launcher-pos:" + String(o.user || "") + ":" + String(o.name || o.href || "agent");
+    var DRAG_MIN = 4, swallowUntil = 0;
+    function lsGet() { try { return JSON.parse(localStorage.getItem(POS_KEY) || "null"); } catch (e) { return null; } }
+    function lsSet(v) { try { if (v) localStorage.setItem(POS_KEY, JSON.stringify(v)); else localStorage.removeItem(POS_KEY); } catch (e) { /* private mode */ } }
+    function face() { return o.avatar ? h("img", { src: o.avatar, alt: "", draggable: "false" }) : document.createTextNode((o.name || "AI").slice(0, 2)); }
+
+    var btn = h("button", { class: "aui-launcher", type: "button", "aria-label": "Ask " + name + " (drag to move)", title: "Ask " + name + " — drag to move", style: o.color ? { background: o.color } : null }, face());
+
+    var openedFrom = "button";
+    function placePanel() {
+      if (!panel) return;
+      var vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+      if (openedFrom === "pill" && pill && pill.isConnected) {
+        // Opened from the header: drop down under the pill, never over it.
+        var pr = pill.getBoundingClientRect(), top = Math.round(pr.bottom + 8);
+        panel.style.top = top + "px"; panel.style.bottom = "auto";
+        panel.style.height = Math.max(240, Math.min(720, vh - top - 16)) + "px";
+        panel.style.left = ""; panel.style.right = "";
+        return;
+      }
+      panel.style.top = ""; panel.style.bottom = ""; panel.style.height = "";
+      var r = btn.getBoundingClientRect();
+      // Open on the side of the screen the button sits on, so it never hides the button.
+      if (o.floating !== false && btn.isConnected && r.left + r.width / 2 < vw / 2) { panel.style.left = "16px"; panel.style.right = "auto"; }
+      else { panel.style.left = ""; panel.style.right = ""; }
+    }
+    function close() { if (panel) { panel.remove(); panel = null; } sync(); }
+    function toggle(from) {
+      if (panel) { close(); return; }
+      openedFrom = from === "pill" ? "pill" : "button";
       var url = o.href + (o.href.indexOf("?") >= 0 ? "&" : "?") + "embed=1";
-      panel = h("div", { class: "aui-slide" }, h("div", { class: "aui-slide-head" }, h("strong", { text: o.name || "Agent" }), h("a", { href: o.href, class: "aui-link", text: "Open full page" }), h("button", { class: "aui-icon", type: "button", "aria-label": "Close", text: "✕", onclick: function () { panel.remove(); panel = null; } })),
-        h("iframe", { src: url, title: o.name || "Agent" }));
+      panel = h("div", { class: "aui-slide" }, h("div", { class: "aui-slide-head" }, h("strong", { text: name }), h("a", { href: o.href, class: "aui-link", text: "Open full page" }), h("button", { class: "aui-icon", type: "button", "aria-label": "Close", text: "✕", onclick: close })),
+        h("iframe", { src: url, title: name }));
       document.body.appendChild(panel);
+      placePanel();
+      sync();
+    }
+    function sync() {
+      var on = !!panel;
+      btn.classList.toggle("aui-on", on); btn.setAttribute("aria-expanded", on ? "true" : "false");
+      if (pill) { pill.classList.toggle("aui-on", on); pill.setAttribute("aria-expanded", on ? "true" : "false"); }
+    }
+
+    // ---- dragging the floating button
+    function clampTo(x, y) {
+      var vw = global.innerWidth || 1200, vh = global.innerHeight || 800, w = btn.offsetWidth || 56, hh = btn.offsetHeight || 56;
+      return { x: Math.max(4, Math.min(x, vw - w - 4)), y: Math.max(4, Math.min(y, vh - hh - 4)) };
+    }
+    function applyPos() {
+      var p = lsGet();
+      if (!p || typeof p.x !== "number" || typeof p.y !== "number") { btn.style.left = ""; btn.style.top = ""; btn.style.right = ""; btn.style.bottom = ""; return; }
+      var c = clampTo(p.x, p.y);   // display only: the stored spot is the person's choice
+      btn.style.left = c.x + "px"; btn.style.top = c.y + "px"; btn.style.right = "auto"; btn.style.bottom = "auto";
+    }
+    var press = null;
+    btn.addEventListener("pointerdown", function (e) {
+      if (e.button != null && e.button !== 0) return;
+      var r = btn.getBoundingClientRect();
+      press = { id: e.pointerId, sx: e.clientX, sy: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moving: false };
     });
+    function onMove(e) {
+      if (!press || (e.pointerId != null && press.id != null && e.pointerId !== press.id)) return;
+      if (!press.moving) {
+        if (Math.abs(e.clientX - press.sx) < DRAG_MIN && Math.abs(e.clientY - press.sy) < DRAG_MIN) return;
+        press.moving = true;
+        btn.classList.add("aui-dragging");
+        try { if (press.id != null && btn.setPointerCapture) btn.setPointerCapture(press.id); } catch (err) { /* not capturable */ }
+      }
+      e.preventDefault();
+      var c = clampTo(e.clientX - press.dx, e.clientY - press.dy);
+      btn.style.left = c.x + "px"; btn.style.top = c.y + "px"; btn.style.right = "auto"; btn.style.bottom = "auto";
+      press.last = c;
+    }
+    function onUp() {
+      if (!press) return;
+      if (press.moving) {
+        btn.classList.remove("aui-dragging");
+        if (press.last) lsSet(press.last);
+        swallowUntil = Date.now() + 700;   // the click that ends a drag must not open the agent
+        placePanel();
+      }
+      press = null;
+    }
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+    btn.addEventListener("click", function (e) {
+      if (Date.now() < swallowUntil) { swallowUntil = 0; e.preventDefault(); return; }
+      toggle();
+    });
+    function onResize() { applyPos(); placePanel(); }
+    global.addEventListener("resize", onResize);
+
+    // ---- the header pill
+    function placePill() {
+      if (!o.header || pill) return;
+      var host = typeof o.header === "string" ? document.querySelector(o.header) : o.header;
+      if (!host) return;
+      pill = h("button", { class: "aui-pill", type: "button", "aria-label": "Ask " + name, title: "Ask " + name, style: o.color ? { background: o.color } : null },
+        h("span", { class: "aui-pill-face" }, face()), h("span", { class: "aui-pill-name", text: name }));
+      pill.addEventListener("click", function () { toggle("pill"); });
+      var before = o.headerBefore ? host.querySelector(o.headerBefore) : null;
+      if (before && before.parentNode) before.parentNode.insertBefore(pill, before);
+      else host.insertBefore(pill, host.firstChild);
+      sync();
+    }
+    placePill();
+    if (o.header && !pill) document.addEventListener("DOMContentLoaded", placePill);
+
     // o.key: a letter; Alt+<key> opens or closes the slide-over, Esc closes it.
     var key = typeof o.key === "string" && /^[a-z]$/i.test(o.key) ? o.key.toLowerCase() : null;
     function onKey(e) {
-      if (key && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Key" + key.toUpperCase()) { e.preventDefault(); btn.click(); }
-      else if (e.key === "Escape" && panel) { panel.remove(); panel = null; }
+      if (key && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Key" + key.toUpperCase()) { e.preventDefault(); toggle(); }
+      else if (e.key === "Escape" && panel) close();
     }
     document.addEventListener("keydown", onKey);
-    document.body.appendChild(btn);
-    // For single-page apps: destroy() removes the button, the slide-over and the key listener.
+    if (o.floating !== false) { document.body.appendChild(btn); applyPos(); }
+    sync();
+    // For single-page apps: destroy() removes the buttons, the slide-over and every listener.
     launcher.current = {
-      open: function () { if (!panel) btn.click(); },
-      close: function () { if (panel) { panel.remove(); panel = null; } },
-      destroy: function () { document.removeEventListener("keydown", onKey); if (panel) panel.remove(); panel = null; btn.remove(); launcher.current = null; },
+      open: function () { if (!panel) toggle(); },
+      close: close,
+      toggle: toggle,
+      resetPosition: function () { lsSet(null); applyPos(); placePanel(); },
+      destroy: function () {
+        document.removeEventListener("keydown", onKey); document.removeEventListener("pointermove", onMove);
+        document.removeEventListener("pointerup", onUp); document.removeEventListener("pointercancel", onUp);
+        document.removeEventListener("DOMContentLoaded", placePill); global.removeEventListener("resize", onResize);
+        if (panel) panel.remove(); panel = null; btn.remove(); if (pill) pill.remove(); pill = null; launcher.current = null;
+      },
     };
     return launcher.current;
   }

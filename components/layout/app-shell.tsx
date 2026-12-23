@@ -314,6 +314,8 @@ export function AppShell({ config, children }: { config: WorkspaceConfig; childr
           <div className="min-w-0 flex-1">
             <Breadcrumbs config={config} />
           </div>
+          {/* TARA's header pill (kit 1.8 launcher puts it here; React renders the slot empty) */}
+          <span data-agent-pill-slot="" className="flex items-center empty:hidden" />
           <HeaderExport config={config} />
           <ThemeToggle />
           <NotificationBell

@@ -8,10 +8,32 @@ export interface AtlasAgentHandle {
   openChat?(id: string): void;
   openWaiting?(): void;
 }
+/** Kit 1.8 launcher: a movable floating button and, with `header`, a pill in the header bar. */
+export interface AtlasLauncherOptions {
+  href: string;
+  key?: string;
+  name?: string;
+  avatar?: string;
+  color?: string;
+  /** The signed-in user's id: the dragged spot is remembered per person on this device. */
+  user?: string;
+  /** Where the header pill goes (selector or element); `headerBefore` sits it before a child. */
+  header?: string | HTMLElement;
+  headerBefore?: string;
+  /** false keeps only the header pill. */
+  floating?: boolean;
+}
+export interface AtlasLauncherHandle {
+  open(): void;
+  close(): void;
+  toggle(): void;
+  resetPosition(): void;
+  destroy(): void;
+}
 export interface AtlasAgentUIApi {
   version: string;
   mount(root: HTMLElement, opts: { base: string; csrf?: string; embed?: boolean }): Promise<AtlasAgentHandle>;
-  launcher(o: { href: string; key?: string; name?: string; avatar?: string; color?: string }): void;
+  launcher(o: AtlasLauncherOptions): AtlasLauncherHandle;
 }
 
 declare global {
