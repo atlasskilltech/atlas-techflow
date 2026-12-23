@@ -9,8 +9,8 @@ describe("TARA launcher — floating button + header pill (kit 1.8)", () => {
   const launcher = read("components/agent/agent-launcher.tsx");
   const shell = read("components/layout/app-shell.tsx");
 
-  it("ships kit 1.8.0, whose launcher drags and places a header pill", () => {
-    expect(kit).toContain('var VERSION = "1.8.0"');
+  it("ships kit 1.9.0, whose launcher drags and places a header pill", () => {
+    expect(kit).toContain('var VERSION = "1.9.0"');
     expect(kit).toContain("aui-launcher-pos:");
     expect(kit).toContain('class: "aui-pill"');
   });
