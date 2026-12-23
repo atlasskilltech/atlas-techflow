@@ -6,6 +6,7 @@
  * (app/api/notifications/pending/route.ts).
  */
 import type { LogDef, LogRecord, LogValue, WorkspaceConfig } from "@/lib/types";
+import { istDay } from "@/lib/utils";
 import { splitMulti } from "@/lib/log/multi";
 
 export interface PendingItem {
@@ -60,9 +61,6 @@ function priorityKey(log: LogDef): string | null {
   return log.fields.find((f) => /priority|severity|urgency/i.test(`${f.key} ${f.label}`))?.key ?? null;
 }
 
-/** Local "YYYY-MM-DD" of a date. */
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 /**
  * The open entries in one team type that are assigned to the person, by any
  * of their names (roster name, account name). Only logs with a status flow.
@@ -70,7 +68,7 @@ const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 export function pendingFromLogs(cfg: WorkspaceConfig, records: Record<string, LogRecord[]>, myNames: Set<string>, now = new Date()): PendingItem[] {
   const names = new Set([...myNames].map((n) => n.trim().toLowerCase()).filter(Boolean));
   if (!names.size) return [];
-  const today = ymd(now);
+  const today = istDay(now);
   const out: PendingItem[] = [];
   for (const log of cfg.logs) {
     if (!log.statusFlow) continue;

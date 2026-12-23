@@ -31,7 +31,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate, istDay, IST_ZONE } from "@/lib/utils";
 import { notificationHref, type AppNotification } from "@/lib/notifications/types";
 import type { CalendarEvent } from "@/lib/google/calendar";
 import { priorityRank, type PendingItem } from "@/lib/notifications/pending";
@@ -360,12 +360,15 @@ export function useNotifications(onShowPending?: () => void): NotificationsApi {
 
 /* ---------- pieces ---------- */
 
+/** "23 Dec" in IST. */
+const dayMonth = (v: string) => fmtDate(v).replace(/ \d{4}$/, "");
+
 function ago(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+  return dayMonth(iso);
 }
 
 /** The header button that opens / closes the right sidebar: red = unread, amber = pending tickets. */
@@ -558,7 +561,7 @@ function PendingList({ api }: { api: NotificationsApi }) {
                     <span className="mt-0.5 block text-[11px] text-muted">
                       {it.where}
                       {it.createdAt ? ` · raised ${ago(it.createdAt)}` : ""}
-                      {it.dueAt && !it.overdue ? ` · due ${new Date(it.dueAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}` : ""}
+                      {it.dueAt && !it.overdue ? ` · due ${dayMonth(it.dueAt)}` : ""}
                     </span>
                   </span>
                   {it.url && !it.href ? <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" /> : null}
@@ -621,15 +624,15 @@ function NotificationsTab({ api }: { api: NotificationsApi }) {
   );
 }
 
-const dayKey = (e: CalendarEvent) => (e.allDay ? e.start : new Date(e.start).toLocaleDateString("en-CA"));
+const dayKey = (e: CalendarEvent) => (e.allDay ? e.start : istDay(e.start));
 function dayLabel(key: string): string {
-  const today = new Date().toLocaleDateString("en-CA");
-  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("en-CA");
+  const today = istDay();
+  const tomorrow = istDay(new Date(Date.now() + 86400000));
   if (key === today) return "Today";
   if (key === tomorrow) return "Tomorrow";
   return new Date(`${key}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "short" });
 }
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true });
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: IST_ZONE });
 
 function CalendarTab({ active }: { active: boolean }) {
   const [state, setState] = useState<{ loading: boolean; configured?: boolean; error?: string; events: CalendarEvent[]; at: number }>({

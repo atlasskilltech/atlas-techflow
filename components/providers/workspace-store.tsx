@@ -24,7 +24,7 @@ import { ownerFieldOf } from "@/lib/repo/ops";
 import { employeeAssignees } from "@/lib/log/owners";
 import { emptyState } from "@/lib/seed/seed";
 import { can } from "@/lib/auth";
-import { uid } from "@/lib/utils";
+import { istClock, uid } from "@/lib/utils";
 import { withKpiSettings } from "@/lib/kpi/settings";
 import { useAuth } from "@/components/providers/auth";
 import { useToast } from "@/components/ui/toast";
@@ -120,7 +120,7 @@ export function WorkspaceStoreProvider({
   const toast = useToast();
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [now] = useState(() => new Date());
+  const [now] = useState(() => istClock());
 
   /** Fetch from the server, keeping this person's own pickers. */
   const fetchState = useCallback(async (): Promise<WorkspaceState> => {

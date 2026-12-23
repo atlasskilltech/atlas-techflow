@@ -104,6 +104,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "agent_chats_techtrack", column: "kind", ddl: "VARCHAR(8) NOT NULL DEFAULT 'agent' AFTER title" },
   { table: "agent_chats_techtrack", column: "pinned", ddl: "TINYINT(1) NOT NULL DEFAULT 0 AFTER kind" },
   { table: "agent_missions_techtrack", column: "may_prepare", ddl: "TINYINT(1) NOT NULL DEFAULT 1 AFTER enabled" },
+  // agent page 1.6: "Only act when something new is found" (missions saved before it send every run)
+  { table: "agent_missions_techtrack", column: "only_when_alert", ddl: "TINYINT(1) NOT NULL DEFAULT 0 AFTER may_prepare" },
 ];
 
 /**

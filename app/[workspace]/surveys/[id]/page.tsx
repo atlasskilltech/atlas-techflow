@@ -15,7 +15,7 @@ import { TABLE_HEAD } from "@/components/ui/summary";
 import { FilterBar, FilterSelect } from "@/components/ui/filter-pills";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
+import { cn, fmtDateTime } from "@/lib/utils";
 import { surveyApi, type SurveyBundle } from "@/components/survey/api";
 import { SurveyBuilder } from "@/components/survey/builder";
 import { SurveyReport } from "@/components/survey/report";
@@ -600,7 +600,7 @@ function Responses({
           <tbody>
             {[...shown].reverse().map((r) => (
               <tr key={r.id} className="border-t border-border">
-                <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{new Date(r.submittedAt).toLocaleString("en-GB")}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{fmtDateTime(r.submittedAt)}</td>
                 {!survey.anonymous && (
                   <td className="px-3 py-2">
                     <div className="text-foreground">{r.respondent.name || "—"}</div>

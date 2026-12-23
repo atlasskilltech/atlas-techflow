@@ -5,7 +5,7 @@
  */
 import ExcelJS from "exceljs";
 import type { LogDef, LogValue, WorkspaceConfig, WorkspaceState } from "@/lib/types";
-import { toDate } from "@/lib/utils";
+import { istDay, toDate } from "@/lib/utils";
 import { buildCustomWorkbook } from "./custom";
 
 const TEMPLATE_FILE: Record<string, string> = {
@@ -176,7 +176,7 @@ export async function buildWorkbook(
 }
 
 export function exportFilename(config: WorkspaceConfig): string {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = istDay();
   const slug =
     config.id === "it"
       ? "IT_Team"

@@ -17,12 +17,10 @@
 import type { LogDef, LogField, LogRecord, LogValue } from "@/lib/types";
 import { joinMulti, splitMulti } from "@/lib/log/multi";
 import { stampStatus } from "@/lib/log/status";
+import { istClock } from "@/lib/utils";
 import { fuzzyPick } from "./fuzzy";
 
-/** A Date whose LOCAL getters read IST wall-clock time, whatever the server's timezone. */
-export function istClock(now: Date = new Date()): Date {
-  return new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60_000);
-}
+export { istClock };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

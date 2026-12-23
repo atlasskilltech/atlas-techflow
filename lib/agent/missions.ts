@@ -48,7 +48,7 @@ import { KIND_LABELS, kindOf, routeFor, type AutonomySetting } from "./autonomy"
 import { insertProposal, proposalBlock, proposeChange, recentRejections } from "./proposals";
 import { assignOwnerFixes } from "./watcher-fixes";
 import { dedupeKeyFor } from "./proposal-wire";
-import { nextRunAt, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
+import { isNothingNew, lastReport, nextRunAt, NOTHING_NEW, QUIET_PREFIX, SEEDS, watcherDecision, type MissionKind, type MissionSchedule, type MissionView } from "./missions-core";
 import type { AgentCard } from "./types";
 import { aiKey } from "./openai";
 import { putSetting } from "./settings-store";
@@ -73,6 +73,7 @@ function toMission(r: RowDataPacket): MissionRow {
     lastOk: r.last_ok == null ? null : !!Number(r.last_ok),
     lastSummary: r.last_summary ? String(r.last_summary) : null,
     mayPrepare: r.may_prepare == null ? true : !!Number(r.may_prepare),
+    onlyWhenAlert: r.kind === "watcher" ? true : !!Number(r.only_when_alert ?? 0),
     prompt: r.prompt ? String(r.prompt) : null,
     lastAlertKey: r.last_alert_key ? String(r.last_alert_key) : null,
   };
@@ -140,25 +141,25 @@ export async function getMission(id: string): Promise<(MissionView & { prompt: s
 
 /** A new custom mission (the agent page's + New). It runs as TARA's owner, like the standing ones. */
 export async function createMission(
-  input: { name: string; prompt: string; schedule: MissionSchedule; atMinute: number; mayPrepare: boolean },
+  input: { name: string; prompt: string; schedule: MissionSchedule; atMinute: number; mayPrepare: boolean; onlyWhenAlert?: boolean; enabled?: boolean },
   me: Pick<User, "id" | "role" | "email">,
 ): Promise<string> {
   await ensureSeeds();
   const id = randomUUID();
   const now = new Date();
   await getPool().query(
-    `INSERT INTO agent_missions_techtrack (id, mission_key, name, kind, prompt, schedule, at_minute, enabled, may_prepare, run_as_user_id, created_by, next_run_at, created_at, updated_at)
-     VALUES (?, NULL, ?, 'custom', ?, ?, ?, 1, ?, NULL, ?, ?, ?, ?)`,
-    [id, input.name.slice(0, 160), input.prompt.slice(0, 4000), input.schedule, input.atMinute, input.mayPrepare ? 1 : 0, me.email, nextRunAt(input.schedule, input.atMinute, now), now, now],
+    `INSERT INTO agent_missions_techtrack (id, mission_key, name, kind, prompt, schedule, at_minute, enabled, may_prepare, only_when_alert, run_as_user_id, created_by, next_run_at, created_at, updated_at)
+     VALUES (?, NULL, ?, 'custom', ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+    [id, input.name.slice(0, 160), input.prompt.slice(0, 4000), input.schedule, input.atMinute, input.enabled === false ? 0 : 1, input.mayPrepare ? 1 : 0, input.onlyWhenAlert === false ? 0 : 1, me.email, nextRunAt(input.schedule, input.atMinute, now), now, now],
   );
-  record({ kind: "settings", state: "done", title: `Added the mission "${input.name.slice(0, 80)}"`, role: me.role, userId: me.id });
+  record({ kind: "settings", state: "done", title: `Added the ${input.enabled === false ? "draft (off) " : ""}mission "${input.name.slice(0, 80)}"`, role: me.role, userId: me.id });
   return id;
 }
 
 /** Edit a mission: name and prompt (custom missions only), schedule and "may prepare changes" (any). */
 export async function updateMission(
   id: string,
-  patch: { name?: string; prompt?: string; schedule?: MissionSchedule; atMinute?: number; mayPrepare?: boolean },
+  patch: { name?: string; prompt?: string; schedule?: MissionSchedule; atMinute?: number; mayPrepare?: boolean; onlyWhenAlert?: boolean },
   me: Pick<User, "id" | "role">,
 ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
   const m = await getMission(id);
@@ -172,13 +173,14 @@ export async function updateMission(
   const atMinute = patch.atMinute ?? m.atMinute;
   const now = new Date();
   await getPool().query(
-    "UPDATE agent_missions_techtrack SET name = ?, prompt = ?, schedule = ?, at_minute = ?, may_prepare = ?, next_run_at = ?, updated_at = ? WHERE id = ?",
+    "UPDATE agent_missions_techtrack SET name = ?, prompt = ?, schedule = ?, at_minute = ?, may_prepare = ?, only_when_alert = ?, next_run_at = ?, updated_at = ? WHERE id = ?",
     [
       (patch.name ?? m.name).slice(0, 160),
       m.kind === "custom" ? (patch.prompt ?? m.prompt ?? "").slice(0, 4000) : m.prompt,
       schedule,
       atMinute,
       (patch.mayPrepare ?? m.mayPrepare ?? true) ? 1 : 0,
+      (patch.onlyWhenAlert ?? m.onlyWhenAlert ?? false) ? 1 : 0,
       nextRunAt(schedule, atMinute, now),
       now,
       id,
@@ -471,7 +473,7 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
     record({
       kind: "mission",
       state: result.ok ? "done" : "failed",
-      title: `Mission ${result.ok ? "finished" : "failed"}: ${m.name}`,
+      title: result.quiet ? `Mission ran quietly (nothing new): ${m.name}` : `Mission ${result.ok ? "finished" : "failed"}: ${m.name}`,
       ref,
       durationMs: Date.now() - started,
       source: "mission",
@@ -489,7 +491,7 @@ export async function runMission(m: MissionRow): Promise<{ ok: boolean; summary:
   }
 }
 
-async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null; signature?: string }> {
+async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: string; alertKey?: string | null; signature?: string; quiet?: boolean }> {
   const { runner, reader, recipients, mailTo } = await missionPeople();
   const audience = { bell: recipients, mail: mailTo };
   if (!runner || !reader) return { ok: false, summary: "Nobody to run as: set TARA's owner, or add an active Super Admin." };
@@ -536,6 +538,21 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
   const autonomy = await getAutonomy();
   const prompt = m.prompt || m.name;
   const learned = await rejectionContext();
+  // "Only act when something new is found": TARA looks only at what is NEW since the previous run
+  // and says NOTHING_NEW when nothing new matches; such a run sends nothing (a quiet run).
+  const onlyNew = m.kind === "custom" && m.onlyWhenAlert === true;
+  const previous = onlyNew ? lastReport(m.lastSummary) : "";
+  const newOnlyRule = onlyNew
+    ? [
+        "ONLY ACT WHEN SOMETHING NEW IS FOUND — this mission reports only what is NEW since its previous run" +
+          (m.lastRunAt ? ` (${m.lastRunAt})` : " (this is its first run: everything that matches counts as new)") +
+          ". Look only at records created or changed since then that match what the mission asks.",
+        `If nothing new matches, reply with exactly ${NOTHING_NEW} on the first line and nothing else (no "nothing found" report) — nothing is sent. Otherwise report only the new items.`,
+        previous ? `The previous run reported (do not report these again unless they changed):\n${previous.slice(0, 4000)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
   let reply = "";
   let cards: AgentCard[] = [];
   let ok = true;
@@ -549,7 +566,7 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
         portalTickets: (a) => runAs(reader.id, () => portalTickets(a)),
         mission: { name: m.name, maxProposals: m.mayPrepare === false ? 0 : autonomy.maxProposalsPerRun, readAll: true },
         evidence: [JSON.stringify(brain)],
-        extraContext: [`BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`, learned].filter(Boolean).join("\n\n"),
+        extraContext: [newOnlyRule, `BRAIN (built just now, every team type):\n${JSON.stringify(brain).slice(0, 12_000)}`, learned].filter(Boolean).join("\n\n"),
       }),
     );
     reply = out.reply;
@@ -561,7 +578,11 @@ async function runMissionBody(m: MissionRow): Promise<{ ok: boolean; summary: st
     reply = [`${why} Here is what the brain shows:`, ...brain.observations.map((o) => `• ${o}`)].join("\n");
   }
   const outcomes = cards.length ? await applyMissionCards(cards, { runner, mission: { id: m.id, name: m.name }, autonomy, recipients, workspace }) : [];
-  const lines = [reply.trim() || "(no report)"];
+  if (onlyNew && ok && isNothingNew(reply) && !outcomes.some((o) => o.outcome === "saved" || o.outcome === "waiting")) {
+    // a quiet run: no e-mail, no inbox item, no notification; the previous report is kept for the next run
+    return { ok: true, quiet: true, summary: `${QUIET_PREFIX}${previous ? `\n---\n${previous}` : ""}` };
+  }
+  const lines = [(onlyNew && isNothingNew(reply) ? "Nothing new matched since the last run." : reply.trim()) || "(no report)"];
   const saved = outcomes.filter((o) => o.outcome === "saved");
   const waiting = outcomes.filter((o) => o.outcome === "waiting");
   const failed = outcomes.filter((o) => o.outcome === "failed");

@@ -23,6 +23,26 @@ export interface MissionView {
   lastSummary: string | null;
   /** May it prepare changes (they wait for TARA's owner)? Missing = yes (the seeded missions). */
   mayPrepare?: boolean;
+  /** Only act when something new is found: a run that finds nothing new sends nothing (a quiet run). */
+  onlyWhenAlert?: boolean;
+}
+
+/** The first line a mission run replies with when it found nothing new (onlyWhenAlert). */
+export const NOTHING_NEW = "NOTHING_NEW";
+/** The stored summary of a quiet run starts with this; the previous report follows it. */
+export const QUIET_PREFIX = "Quiet run — nothing new since the last run.";
+
+/** Did the reply say nothing new was found? Pure. */
+export function isNothingNew(reply: string): boolean {
+  return /^\W*NOTHING[_\s-]?NEW\b/i.test(String(reply || "").trim());
+}
+
+/** The last real report of a mission (a quiet run keeps the one before it). Pure. */
+export function lastReport(summary: string | null): string {
+  const s = String(summary || "");
+  if (!s.startsWith(QUIET_PREFIX)) return s;
+  const i = s.indexOf("\n---\n");
+  return i >= 0 ? s.slice(i + 5) : "";
 }
 
 const IST_MS = 5.5 * 3600_000;

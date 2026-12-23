@@ -6,6 +6,7 @@
  * owners). Built with ExcelJS, client-side.
  */
 import ExcelJS from "exceljs";
+import { istDay, istStamp } from "@/lib/utils";
 import { DIMENSIONS, QUESTION_TYPES, ownerList, questionText, type PortalOwner, type SurveyDef, type SurveyResponse } from "@/lib/survey/def";
 import { analyseSurvey, responseHours, WEEKS_PER_MONTH, type GroupStat, type SurveySummary } from "@/lib/survey/analysis";
 import type { AiSurveyInsights } from "@/lib/survey/insights";
@@ -51,7 +52,7 @@ export function buildSurveyWorkbook(def: SurveyDef, responses: SurveyResponse[],
 
   // Summary
   const s = wb.addWorksheet("Summary");
-  title(s, def.title, `Report of ${now.toISOString().slice(0, 10)} · ${a.responses} responses · cost of a man-hour ₹${def.hourlyCost}`);
+  title(s, def.title, `Report of ${istDay(now)} · ${a.responses} responses · cost of a man-hour ₹${def.hourlyCost}`);
   header(s.addRow(["Parameter", "Value", "How it is worked out"]));
   const kv: [string, number | string | null, string, string?][] = [
     ["Responses", a.responses, "People who answered"],
@@ -199,7 +200,7 @@ function answersSheet(wb: ExcelJS.Workbook, name: string, def: SurveyDef, respon
   raw.getRow(raw.lastRow!.number).height = 60;
   const val = (v: unknown) => (Array.isArray(v) ? v.join(", ") : (v ?? null)) as ExcelJS.CellValue;
   for (const x of responses) {
-    const base = [x.submittedAt.slice(0, 16).replace("T", " "), ...(def.anonymous ? [] : [x.respondent.name, x.respondent.email]), x.respondent.department, x.respondent.function, x.respondent.level, x.respondent.usage];
+    const base = [istStamp(x.submittedAt), ...(def.anonymous ? [] : [x.respondent.name, x.respondent.email]), x.respondent.department, x.respondent.function, x.respondent.level, x.respondent.usage];
     const portals = x.portals.length ? x.portals : [""];
     portals.forEach((portal, i) => {
       raw.addRow([
@@ -227,7 +228,7 @@ export function buildResponsesWorkbook(def: SurveyDef, responses: SurveyResponse
     `${responses.length} response${responses.length === 1 ? "" : "s"}${filter ? ` · ${filter}` : ""}`,
     `₹${def.hourlyCost.toLocaleString("en-IN")} a man-hour`,
     def.anonymous ? "anonymous: names and e-mails were not collected" : "",
-    `exported ${now.toISOString().slice(0, 10)}`,
+    `exported ${istDay(now)}`,
   ].filter(Boolean).join(" · ");
   title(ws, def.title, sub);
   const who = def.anonymous ? [] : ["Name", "E-mail"];
@@ -236,7 +237,7 @@ export function buildResponsesWorkbook(def: SurveyDef, responses: SurveyResponse
   for (const x of responses) {
     const h = responseHours(def, x);
     ws.addRow([
-      x.submittedAt.slice(0, 16).replace("T", " "),
+      istStamp(x.submittedAt),
       ...(def.anonymous ? [] : [x.respondent.name, x.respondent.email]),
       x.respondent.department, x.respondent.function, x.respondent.level, x.respondent.usage,
       x.portals.join(", "), x.portals.length,
@@ -265,7 +266,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 export function responsesFilename(def: SurveyDef, filter = "", date = new Date()): string {
   const slug = (t: string) => t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
   const part = filter ? `_${slug(filter).slice(0, 40)}` : "";
-  return `ATLAS_TechFlow_${slug(def.title).slice(0, 60) || "Survey"}_Responses${part}_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug(def.title).slice(0, 60) || "Survey"}_Responses${part}_${istDay(date)}.xlsx`;
 }
 
 export async function downloadResponsesExcel(def: SurveyDef, responses: SurveyResponse[], filter = ""): Promise<void> {
@@ -293,7 +294,7 @@ export function buildOwnersWorkbook(def: SurveyDef, responses: SurveyResponse[],
   title(
     ws,
     `${def.title}: portal owners`,
-    `${owners.length} owner${owners.length === 1 ? "" : "s"} · ${answered} answered · ${owners.length - answered} not yet · exported ${now.toISOString().slice(0, 10)}`,
+    `${owners.length} owner${owners.length === 1 ? "" : "s"} · ${answered} answered · ${owners.length - answered} not yet · exported ${istDay(now)}`,
   );
   const hoursQ = scored.filter((q) => q.type === "hours");
   header(
@@ -329,7 +330,7 @@ export function buildOwnersWorkbook(def: SurveyDef, responses: SurveyResponse[],
         o.department,
         o.email,
         r ? "Answered" : "Not yet",
-        r ? r.submittedAt.slice(0, 16).replace("T", " ") : null,
+        r ? istStamp(r.submittedAt) : null,
         ...scored.map((q) => (typeof mine[q.id] === "number" ? (mine[q.id] as number) : null)),
         ...(hoursQ.length ? (r ? [Math.round(hours * WEEKS_PER_MONTH * 10) / 10, Math.round(hours * WEEKS_PER_MONTH * def.hourlyCost)] : [null, null]) : []),
       ]);
@@ -353,7 +354,7 @@ export function buildOwnersWorkbook(def: SurveyDef, responses: SurveyResponse[],
 
 export function ownersFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Portal_Owners_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Portal_Owners_${istDay(date)}.xlsx`;
 }
 
 export async function downloadOwnersExcel(def: SurveyDef, responses: SurveyResponse[], ownerResponses: Record<string, string>): Promise<void> {
@@ -380,7 +381,7 @@ export function buildSurveyListWorkbook(rows: SurveyListItem[], team = "", now =
   wb.creator = "ATLAS TechFlow";
   wb.created = now;
   const ws = wb.addWorksheet("Surveys", { views: [{ state: "frozen", ySplit: 4 }] });
-  title(ws, `Stakeholder surveys${team ? ` · ${team}` : ""}`, `${rows.length} survey${rows.length === 1 ? "" : "s"} · exported ${now.toISOString().slice(0, 10)}`);
+  title(ws, `Stakeholder surveys${team ? ` · ${team}` : ""}`, `${rows.length} survey${rows.length === 1 ? "" : "s"} · exported ${istDay(now)}`);
   header(
     ws.addRow([
       "Survey",
@@ -457,7 +458,7 @@ export function buildSurveyListWorkbook(rows: SurveyListItem[], team = "", now =
 
 export function surveyListFilename(team = "", date = new Date()): string {
   const slug = team.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
-  return `ATLAS_TechFlow_Stakeholder_Surveys${slug ? `_${slug}` : ""}_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_Stakeholder_Surveys${slug ? `_${slug}` : ""}_${istDay(date)}.xlsx`;
 }
 
 export async function downloadSurveyListExcel(rows: SurveyListItem[], team = ""): Promise<void> {
@@ -476,7 +477,7 @@ export function buildSetupWorkbook(def: SurveyDef, opts: { unsaved?: boolean } =
   wb.creator = "ATLAS TechFlow";
   wb.created = now;
   const ws = wb.addWorksheet("Settings");
-  title(ws, def.title, `Survey as built · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`);
+  title(ws, def.title, `Survey as built · exported ${istDay(now)}${opts.unsaved ? " · includes changes not saved yet" : ""}`);
   header(ws.addRow(["Setting", "Value"]));
   const owners = ownerList(def);
   const rows: [string, string | number][] = [
@@ -492,7 +493,7 @@ export function buildSetupWorkbook(def: SurveyDef, opts: { unsaved?: boolean } =
     ["Questions asked once (Overall)", def.questions.filter((q) => !q.perPortal).length],
     ["Functions / areas of work", def.functions.join(", ")],
     ["Created", `${def.createdAt.slice(0, 10)} by ${def.createdBy || "—"}`],
-    ["Last saved", def.updatedAt.slice(0, 16).replace("T", " ")],
+    ["Last saved", istStamp(def.updatedAt)],
   ];
   for (const [k, v] of rows) {
     const row = ws.addRow([k, v]);
@@ -506,7 +507,7 @@ export function buildSetupWorkbook(def: SurveyDef, opts: { unsaved?: boolean } =
 
 export function setupFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Setup_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Setup_${istDay(date)}.xlsx`;
 }
 
 export async function downloadSetupExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
@@ -533,7 +534,7 @@ export function buildShareWorkbook(def: SurveyDef, links: ShareLinks, responses:
   const noOwner = def.portals.filter((p) => !(def.owners?.[p] ?? []).length);
 
   const ws = wb.addWorksheet("Share");
-  title(ws, def.title, `Sharing the survey · exported ${now.toISOString().slice(0, 10)}`);
+  title(ws, def.title, `Sharing the survey · exported ${istDay(now)}`);
   header(ws.addRow(["Item", "Value"]));
   const rows: [string, string | number][] = [
     ["Status", `${STATUS_LABEL[def.status]}${def.status === "open" ? "" : ": the link does not take answers until the survey is open"}`],
@@ -571,7 +572,7 @@ export function buildShareWorkbook(def: SurveyDef, links: ShareLinks, responses:
 
 export function shareFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Share_Links_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Share_Links_${istDay(date)}.xlsx`;
 }
 
 export async function downloadShareExcel(def: SurveyDef, links: ShareLinks, responses: number): Promise<void> {
@@ -592,10 +593,10 @@ export function buildAiWorkbook(def: SurveyDef, responses: SurveyResponse[], ai:
   wb.creator = "ATLAS TechFlow";
   wb.created = now;
   const stale = !!analysedAt && responses.some((r) => r.submittedAt > analysedAt);
-  const when = analysedAt ? analysedAt.slice(0, 16).replace("T", " ") : "—";
+  const when = analysedAt ? istStamp(analysedAt) : "—";
 
   const s = wb.addWorksheet("Summary");
-  title(s, `${def.title}: AI analysis`, `Analysed ${when} from ${ai.remarksRead} written remark${ai.remarksRead === 1 ? "" : "s"}${stale ? " · new answers have come in since" : ""} · exported ${now.toISOString().slice(0, 10)}`);
+  title(s, `${def.title}: AI analysis`, `Analysed ${when} from ${ai.remarksRead} written remark${ai.remarksRead === 1 ? "" : "s"}${stale ? " · new answers have come in since" : ""} · exported ${istDay(now)}`);
   const sum = s.addRow([ai.summary]);
   s.mergeCells(sum.number, 1, sum.number, 3);
   sum.getCell(1).alignment = { wrapText: true, vertical: "top" };
@@ -645,7 +646,7 @@ export function buildAiWorkbook(def: SurveyDef, responses: SurveyResponse[], ai:
 
 export function aiFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_AI_Analysis_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_AI_Analysis_${istDay(date)}.xlsx`;
 }
 
 export async function downloadAiExcel(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights, analysedAt: string | null): Promise<void> {
@@ -668,7 +669,7 @@ export function buildPortalsWorkbook(def: SurveyDef, opts: { unsaved?: boolean }
   title(
     ws,
     `${def.title}: portals and owners`,
-    `${def.portals.length} portal${def.portals.length === 1 ? "" : "s"} · ${owned} with an owner · ${def.portals.length - owned} without · ${ownerList(def).length} owner${ownerList(def).length === 1 ? "" : "s"} · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
+    `${def.portals.length} portal${def.portals.length === 1 ? "" : "s"} · ${owned} with an owner · ${def.portals.length - owned} without · ${ownerList(def).length} owner${ownerList(def).length === 1 ? "" : "s"} · exported ${istDay(now)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
   );
   header(ws.addRow(["#", "Portal", "Owners", "Owner", "Designation", "Department", "E-mail"]));
   def.portals.forEach((portal, i) => {
@@ -686,7 +687,7 @@ export function buildPortalsWorkbook(def: SurveyDef, opts: { unsaved?: boolean }
 
 export function portalsFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Portals_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Portals_${istDay(date)}.xlsx`;
 }
 
 export async function downloadPortalsExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
@@ -713,7 +714,7 @@ export function buildQuestionsWorkbook(def: SurveyDef, opts: { unsaved?: boolean
   title(
     ws,
     `${def.title}: questions`,
-    `${per.length} asked for every portal · ${once.length} asked once (Overall) · exported ${now.toISOString().slice(0, 10)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
+    `${per.length} asked for every portal · ${once.length} asked once (Overall) · exported ${istDay(now)}${opts.unsaved ? " · includes changes not saved yet" : ""}`,
   );
   header(ws.addRow(["#", "Asked", "Question", "Type", "Measures", "Required", "Help text", "Options", "Id"]));
   const add = (q: SurveyDef["questions"][number], n: number) => {
@@ -778,7 +779,7 @@ export function buildQuestionsWorkbook(def: SurveyDef, opts: { unsaved?: boolean
 
 export function questionsFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Questions_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Questions_${istDay(date)}.xlsx`;
 }
 
 export async function downloadQuestionsExcel(def: SurveyDef, opts: { unsaved?: boolean } = {}): Promise<void> {
@@ -789,7 +790,7 @@ export async function downloadQuestionsExcel(def: SurveyDef, opts: { unsaved?: b
 
 export function surveyFilename(def: SurveyDef, date = new Date()): string {
   const slug = def.title.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "Survey";
-  return `ATLAS_TechFlow_${slug}_Report_${date.toISOString().slice(0, 10)}.xlsx`;
+  return `ATLAS_TechFlow_${slug}_Report_${istDay(date)}.xlsx`;
 }
 
 export async function downloadSurveyExcel(def: SurveyDef, responses: SurveyResponse[], ai: AiSurveyInsights | null): Promise<void> {

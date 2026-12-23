@@ -9,6 +9,7 @@
  *   - an author account named Claude / noreply@anthropic.com.
  * Any of them marks the commit or pull request as Claude's.
  */
+import { istDay } from "@/lib/utils";
 import type { ClaudeEvent, ManagedMode, ProjectStats, WeekPoint } from "./types";
 
 /** A project is Claude-managed when Claude wrote at least this share of its commits. */
@@ -97,9 +98,9 @@ export function classifyProject(stats: ProjectStats, mode: ManagedMode): { manag
   return { managed: "manual", reason: "No Claude activity found" };
 }
 
-/** Monday of the (UTC) week, YYYY-MM-DD. */
+/** Monday of the (IST) week, YYYY-MM-DD. */
 export function weekOf(d: Date): string {
-  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const x = new Date(`${istDay(d)}T00:00:00Z`);
   const dow = (x.getUTCDay() + 6) % 7;
   x.setUTCDate(x.getUTCDate() - dow);
   return x.toISOString().slice(0, 10);

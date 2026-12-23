@@ -23,7 +23,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, istClock } from "@/lib/utils";
 import { filterOptions, type ComboOption } from "@/lib/ui/combobox-filter";
 import { DATE_PRESETS, MONTHS, monthLabel, presetOf, rangeLabel, type DateRange } from "@/lib/ui/date-presets";
 
@@ -499,7 +499,7 @@ export function DateRangeFilter({
 }) {
   const id = useId();
   const { open, setOpen, close, triggerRef, panel } = usePopover(380);
-  const [today] = useState(() => new Date());
+  const [today] = useState(() => istClock());
   const preset = presetOf({ start, end }, today);
   const isSet = Boolean(start || end);
   const isOn = clearable && isSet;
@@ -618,7 +618,7 @@ export function MonthFilter({
   const id = useId();
   const { open, setOpen, close, triggerRef, panel } = usePopover(280);
   const cur = /^(\d{4})-(\d{2})/.exec(value);
-  const [year, setYear] = useState(() => (cur ? Number(cur[1]) : new Date().getFullYear()));
+  const [year, setYear] = useState(() => (cur ? Number(cur[1]) : istClock().getFullYear()));
   return (
     <>
       <button

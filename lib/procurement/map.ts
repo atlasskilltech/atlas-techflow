@@ -11,7 +11,7 @@
 import type { LogRecord, LogValue, Member, StatusFlow } from "@/lib/types";
 import { joinMulti, splitMulti } from "@/lib/log/multi";
 import { stampStatus } from "@/lib/log/status";
-import { toDateInput } from "@/lib/utils";
+import { istClock, istDay } from "@/lib/utils";
 
 export const WORK_ITEMS = "workItems";
 export const STATUSES = ["To do", "In progress", "On hold", "In review", "Done"];
@@ -120,7 +120,7 @@ export function newWorkItem(
     t.subCategory ? `Area: ${t.subCategory}` : "",
   ].filter(Boolean).join(" · ");
   const values: Record<string, LogValue> = {
-    dateCreated: toDateInput(t.createdAt ? new Date(t.createdAt) : now),
+    dateCreated: istDay(t.createdAt ? new Date(t.createdAt) : now),
     workItem: ref ? `${ref} — ${title}` : title,
     platform,
     department: str(t.requester?.department),
@@ -136,7 +136,7 @@ export function newWorkItem(
     procurementSync: "synced",
     syncChangedAt: t.updatedAt ?? now.toISOString(),
   };
-  const stamps = flow ? stampStatus(flow, undefined, values, now, "Procurement") : {};
+  const stamps = flow ? stampStatus(flow, undefined, values, istClock(now), "Procurement") : {};
   return { id, source: "manual", ...values, ...stamps } as LogRecord;
 }
 
@@ -159,7 +159,7 @@ export function updateFromTicket(
   const status = str(t.status);
   if (STATUSES.includes(status) && status !== str(rec.status)) {
     patch.status = status;
-    Object.assign(patch, flow ? stampStatus(flow, rec, { ...rec, status }, now, "Procurement") : {});
+    Object.assign(patch, flow ? stampStatus(flow, rec, { ...rec, status }, istClock(now), "Procurement") : {});
     changes.push(`Status ${str(rec.status) || "—"} → ${status}`);
   }
   const names = assigneeNames(t.assignees, roster);

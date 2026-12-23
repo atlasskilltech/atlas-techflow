@@ -210,7 +210,7 @@ function kpiPicture(baseCfg: WorkspaceConfig, state: NonNullable<Awaited<ReturnT
   try {
     const cfg = withKpiSettings(baseCfg, state.config);
     const period = periodFromState(state.period.start, state.period.end);
-    const t = teamScore(cfg, state, period, new Date());
+    const t = teamScore(cfg, state, period, istClock());
     const name = (id: string) => cfg.kpis.find((k) => k.id === id)?.shortName ?? id;
     return {
       score: t.score,
