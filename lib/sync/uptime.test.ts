@@ -108,8 +108,9 @@ describe("releases in repos live from staging", () => {
   ];
   it("use the deploy workflow when there is no Promote to Production", () => {
     expect(releaseWorkflows("uat-hr", flows)).toEqual([{ wf: flows[0], mode: "deploy" }]);
-    // every repo without a Promote workflow: its deploy runs are releases
-    expect(releaseWorkflows("atlas-techflow", flows)).toEqual([{ wf: flows[0], mode: "deploy" }]);
+    // any other repo: its push deploys are not releases
+    expect(releaseWorkflows("atlas-techflow", flows)).toEqual([]);
+    expect(releaseWorkflows("procurement", flows)).toEqual([]);
     const promote = { id: 3, name: "Promote to Production", path: ".github/workflows/promote-to-prod.yml" };
     expect(releaseWorkflows("uat-hr", [...flows, promote])).toEqual([{ wf: promote, mode: "promote" }]);
   });

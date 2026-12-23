@@ -74,6 +74,7 @@ export function ensureSchema(): Promise<void> {
       }
       await migrate(p);
       await backfillCreatedTime(p).catch((err) => console.error("[schema] created-time backfill", err));
+      await removeRevertedDeployReleases(p).catch((err) => console.error("[schema] release cleanup", err));
     })().catch((err) => {
       // Reset so a later request can retry after a transient DB outage.
       schemaReady = null;
@@ -130,6 +131,30 @@ async function backfillCreatedTime(p: Pool): Promise<void> {
     n++;
   }
   if (n) console.log(`[schema] created-time backfilled on ${n} work item(s)`);
+}
+
+/**
+ * Release Log rows the reverted "every repo's live deploy is a release" rule made
+ * (push deploys of repos not live from staging) are removed. Idempotent — the sync no
+ * longer makes such rows, so later runs find nothing.
+ */
+async function removeRevertedDeployReleases(p: Pool): Promise<void> {
+  const { isRevertedDeployRelease } = await import("@/lib/sync/release-cleanup");
+  const [rows] = await p.query<RowDataPacket[]>(
+    `SELECT record_id, data FROM records_techtrack
+      WHERE log_key = 'releases' AND source = 'sync' AND data LIKE '%Deployed live from staging%'`,
+  );
+  const drop: string[] = [];
+  for (const r of rows) {
+    try {
+      if (isRevertedDeployRelease(JSON.parse(String(r.data ?? "{}")))) drop.push(String(r.record_id));
+    } catch {
+      /* unreadable row: left alone */
+    }
+  }
+  if (!drop.length) return;
+  await p.query("DELETE FROM records_techtrack WHERE log_key = 'releases' AND source = 'sync' AND record_id IN (?)", [drop]);
+  console.log(`[schema] removed ${drop.length} release row(s) from push deploys of non-direct repos`);
 }
 
 /** Additive column migrations for tables created by an older schema.sql. */
