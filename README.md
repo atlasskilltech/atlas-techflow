@@ -163,6 +163,21 @@ new columns `agent_chats_techtrack.kind|pinned`, `agent_missions_techtrack.may_p
 - Chats are kept until the person deletes them; Admins can read anyone's chat (read-only).
 - Missions on the page: hourly, every day or weekdays (Mon–Fri, IST); weekly / monthly are refused.
 
+### TARA's brief on the Productivity Matrix
+
+One AI call per period writes a brief on the whole team and a next step for every member
+(`lib/kpi/insights.ts`, `/api/workspace/<type>/insights`), shown on the Matrix, in its drill-down and
+on the Individual Scorecard. It is written by itself when a manager opens the Matrix and there is no
+brief yet, or the numbers changed since an earlier day; **Update** rewrites it. It is saved in
+`agent_settings_techtrack` (`matrix_ai:…`).
+
+- The KPI engine computes every figure. A sentence with a figure that is not in the data is dropped.
+- People are sent to the AI as M1, M2 …, never by name.
+- Admins and Managers see everyone's advice; a Standard User sees only their own (like reviews).
+- A score resting on under half of its KPI weight is marked **Thin data** and not judged. "Bugs
+  resolved" below target with no open bugs assigned is reported as a target to review.
+- No AI key: the same places show a next step worked out from the numbers alone.
+
 ### TARA raising a ticket
 
 TARA (**T**echnology **A**ssistant for **R**equests & **A**ctions) is the TechTrack agent,
@@ -384,6 +399,11 @@ must allow 50 MB uploads (e.g. nginx `client_max_body_size 52m;`). Files sent to
   minutes, credited to the owner set in **KPI Targets & Settings → Platform owners**. Only
   monitored production sites count (not UAT / staging). Backups, patches and cost stay typed
   by hand. A row with none of them is "no data" for compliance, not a fail.
+  **Productivity Matrix → Set up platforms** does both in one place: each platform's owner
+  (suggested from the last 90 days' releases and work) and the month's backup / patch / cost
+  checks. An owner set late is also credited with earlier months nobody owned. A month's row counts
+  whenever the month overlaps the chosen period (the exported workbook's own formulas still need
+  the 1st of the month to be inside it).
 
 **Settings**
 

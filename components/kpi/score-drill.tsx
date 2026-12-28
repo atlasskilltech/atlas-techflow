@@ -9,9 +9,10 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import type { CellResult, LogRecord, LogValue, MemberScore, Rating, WorkspaceConfig, WorkspaceState } from "@/lib/types";
-import { inPeriod, ownedBy } from "@/lib/kpi/calc";
+import { inPeriod, monthInPeriod, ownedBy } from "@/lib/kpi/calc";
 import { deriveFields, storyPointDefaults, type DeriveEnv } from "@/lib/kpi/derive";
 import { periodFromState, scoreSubject, type Period } from "@/lib/kpi/engine";
 import { describeRecord } from "@/lib/log/describe";
@@ -69,6 +70,7 @@ export function ScoreDrill({
   team: dashTeam,
   members = [],
   redRows = [],
+  memberNote,
   now,
 }: {
   drill: Drill | null;
@@ -82,6 +84,8 @@ export function ScoreDrill({
   team?: { cells: CellResult[]; score: number | null; rating: Rating | null };
   members?: MemberScore[];
   redRows?: RedRow[];
+  /** Shown above one person's KPI breakdown (TARA's advice on the matrix). */
+  memberNote?: (memberId: string) => ReactNode;
   now: Date;
 }) {
   const { setPeriod, setScorecard } = useWorkspace();
@@ -144,6 +148,7 @@ export function ScoreDrill({
           )
         }
       >
+        {member && memberNote ? memberNote(member.id) : null}
         <TeamBreakdown config={config} state={state} cells={team.cells} onPick={(kpiId) => onChange({ kind: "kpi", kpiId, month, member })} />
       </Modal>
     );
@@ -205,7 +210,7 @@ export function ScoreDrill({
           </button>
           {log && src ? (
             <Link
-              href={`/${config.id}/logs/${log.key}${logFilterQuery({ date: src.date, from: startIso, to: endIso, by: member ? { field: src.credit, name: member.name } : undefined })}`}
+              href={`/${config.id}/logs/${log.key}${logFilterQuery({ date: src.date, from: src.monthly ? `${startIso.slice(0, 7)}-01` : startIso, to: endIso, by: member ? { field: src.credit, name: member.name } : undefined })}`}
               className={linkCls}
               onClick={onClose}
             >
@@ -223,7 +228,7 @@ export function ScoreDrill({
         </span>
       </div>
       {log && src ? (
-        <KpiEntries config={config} state={state} logKey={log.key} dateKey={src.date} creditKey={src.credit} uses={src.uses ?? []} memberName={member?.name ?? null} period={period} now={now} onDone={onClose} />
+        <KpiEntries config={config} state={state} logKey={log.key} dateKey={src.date} creditKey={src.credit} uses={src.uses ?? []} monthly={!!src.monthly} memberName={member?.name ?? null} period={period} now={now} onDone={onClose} />
       ) : (
         <EmptyState title="No log behind this KPI" message="Its value is not built from log entries." />
       )}
@@ -398,6 +403,7 @@ function KpiEntries({
   dateKey,
   creditKey,
   uses,
+  monthly,
   memberName,
   period,
   now,
@@ -409,6 +415,8 @@ function KpiEntries({
   dateKey: string;
   creditKey: string;
   uses: string[];
+  /** the log has one row per month: counted when the month overlaps the period. */
+  monthly: boolean;
   /** only the entries credited to this person; null for the whole team. */
   memberName: string | null;
   period: Period;
@@ -423,7 +431,7 @@ function KpiEntries({
     storyPointDefaults: storyPointDefaults(config, state.config),
   };
   const rows = (state.records[logKey] ?? [])
-    .filter((r) => inPeriod(r[dateKey], period.start, period.end) && ownedBy(r, creditKey, memberName))
+    .filter((r) => (monthly ? monthInPeriod : inPeriod)(r[dateKey], period.start, period.end) && ownedBy(r, creditKey, memberName))
     .sort((a, b) => (toDate(b[dateKey])?.getTime() ?? 0) - (toDate(a[dateKey])?.getTime() ?? 0));
 
   const fieldCol = (key: string): Column | null => {

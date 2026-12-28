@@ -198,6 +198,8 @@ export interface KpiSource {
   date: string;
   credit: string;
   uses?: string[];
+  /** The log has one row per month, dated the 1st: it counts when that month overlaps the period. */
+  monthly?: boolean;
 }
 
 export interface AreaDef {

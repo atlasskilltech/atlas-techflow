@@ -18,6 +18,13 @@ import { ATTAIN_COLOR, RATING_COLOR, StatGrid, StatTile } from "@/components/ui/
 import { TILE_ACCENTS, colorFor } from "@/lib/ui/tag-colors";
 import type { Rating } from "@/lib/types";
 import { individualKpis } from "@/lib/kpi/settings";
+import { useAuth } from "@/components/providers/auth";
+import { can } from "@/lib/auth";
+import { hasInfraKpis, infraGap } from "@/lib/kpi/infra";
+import { THIN_DATA, dataConfidence, nextStep } from "@/lib/kpi/insights";
+import { AGENT_NAME } from "@/lib/agent/persona";
+import { MemberAdvice, MemberBriefCard, TeamBriefCard, useBrief } from "@/components/kpi/matrix-brief";
+import { PlatformChecksModal, PlatformChecksStrip, usePlatformChecks } from "@/components/kpi/platform-checks";
 import { ScoreDrill, type Drill, type DrillMember } from "@/components/kpi/score-drill";
 
 type SortKey = "roster" | "score-desc" | "score-asc" | "name";
@@ -42,7 +49,9 @@ const barTone: Record<AttainTone, string> = {
 };
 
 export default function MatrixPage() {
-  const { config, state, now, setPeriod } = useWorkspace();
+  const { config, state, now, setPeriod, myMember } = useWorkspace();
+  const { user } = useAuth();
+  const canEdit = can(user?.role, "editLogs");
   const st = state.config.statusThresholds;
   const period = useMemo(() => periodFromState(state.period.start, state.period.end), [state.period]);
   const rows = useMemo(() => scoreAllMembers(config, state, period, now), [config, state, period, now]);
@@ -54,6 +63,31 @@ export default function MatrixPage() {
   const [ratingOnly, setRatingOnly] = useState<Rating | null>(null);
   // the cell clicked: a pop-up with the person's KPI breakdown or one KPI's entries
   const [drill, setDrill] = useState<Drill | null>(null);
+
+  // Platform uptime and compliance: what is still missing, and the pop-up that fills it in
+  const infra = hasInfraKpis(config);
+  const checks = usePlatformChecks(state, period);
+  const [platformsOpen, setPlatformsOpen] = useState(false);
+
+  // AI first: TARA's brief for the team and each member; managers get it written by itself
+  const brief = useBrief(config.id, state.period.start, state.period.end, canEdit && rows.length > 0);
+  const steps = useMemo(() => new Map(rows.map((r) => [r.member.id, nextStep(config, state, r)])), [config, state, rows]);
+  /** Advice is private like a review: managers see everyone's, others only their own. */
+  const mayAdvise = (memberId: string) => canEdit || myMember?.id === memberId;
+  const teamFallback = useMemo(() => {
+    const names = (kind: string) => rows.filter((r) => steps.get(r.member.id)?.kind === kind).map((r) => r.member.name);
+    const line = (list: string[], text: string) => (list.length ? [`${text}: ${list.join(", ")}.`] : []);
+    const levers = new Map<string, number>();
+    for (const st of steps.values()) if (st.kind === "improve" && st.kpiId) levers.set(st.kpiId, (levers.get(st.kpiId) ?? 0) + 1);
+    const top = [...levers].sort((a, b) => b[1] - a[1])[0];
+    return [
+      ...(top ? [`${config.kpis.find((k) => k.id === top[0])?.shortName} is the biggest gap for ${top[1]} of ${rows.length} members.`] : []),
+      ...line(names("review-target"), "Bugs resolved is below target with no open bugs assigned, so review the target for"),
+      ...line(names("thin"), "Too little data to judge"),
+      ...line(names("no-data"), "No data in this period"),
+      ...line(names("on-track"), "On target on every KPI with data"),
+    ];
+  }, [config, rows, steps]);
 
   const weightWarnings = useMemo(() => {
     const bad: string[] = [];
@@ -153,6 +187,8 @@ export default function MatrixPage() {
         </div>
       )}
 
+      {infra && <PlatformChecksStrip config={config} checks={checks} canEdit={canEdit} onOpen={() => setPlatformsOpen(true)} />}
+
       {/* Summary tiles — a rating tile also filters the matrix */}
       <StatGrid count={7} className="mb-4">
         <StatTile icon={<Users />} label="Team members" value={String(rows.length)} color={TILE_ACCENTS[0]} on={!ratingOnly} onClick={() => setRatingOnly(null)} title="Show everyone" />
@@ -176,6 +212,12 @@ export default function MatrixPage() {
           />
         ))}
       </StatGrid>
+
+      {rows.length === 0 ? null : canEdit ? (
+        <TeamBriefCard state={brief} fallback={teamFallback} />
+      ) : myMember && steps.has(myMember.id) ? (
+        <MemberBriefCard name="you" state={brief} memberId={myMember.id} step={steps.get(myMember.id)!} canRefresh={!brief.view?.brief || brief.view.stale} />
+      ) : null}
 
       <Card className="overflow-hidden">
         {/* Toolbar */}
@@ -228,6 +270,9 @@ export default function MatrixPage() {
                   <th className="sticky top-0 z-20 min-w-[180px] border-b border-border bg-surface-2 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">
                     Weakest KPI
                   </th>
+                  <th className="sticky top-0 z-20 min-w-[300px] border-b border-border bg-surface-2 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">
+                    {AGENT_NAME}&apos;s next step
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -258,14 +303,19 @@ export default function MatrixPage() {
                         const na = cell.status === "Not applicable";
                         const noData = !na && cell.attainment === null;
                         const tone = attainTone(cell.attainment, st);
+                        const why = noData ? infraGap(state, period, cell.kpiId, row.member.name) : null;
                         return (
                           <td
                             key={cell.kpiId}
                             className="border-b border-border px-2 py-2.5 text-center group-hover:bg-surface-2/60"
-                            title={`${kpi?.name ?? ""} — ${na ? "Not applicable" : noData ? "No data" : fmtPct(cell.attainment, 0)}`}
+                            title={`${kpi?.name ?? ""} — ${na ? "Not applicable" : noData ? (why ?? "No data") : fmtPct(cell.attainment, 0)}`}
                           >
                             {na ? (
                               <span className="text-[11px] font-medium uppercase tracking-wide text-muted/60">N/A</span>
+                            ) : why && canEdit ? (
+                              <button type="button" onClick={() => setPlatformsOpen(true)} className={cn("w-14 py-1 text-muted", CELL_BTN)} aria-label={`${kpi?.shortName}, ${row.member.name}: ${why}. Set up platforms`}>
+                                ·
+                              </button>
                             ) : noData ? (
                               <span className="text-muted/50">·</span>
                             ) : (
@@ -310,6 +360,11 @@ export default function MatrixPage() {
                         ) : (
                           <RatingBadge rating={row.rating} />
                         )}
+                        {row.score !== null && (dataConfidence(row.cells) ?? 1) < THIN_DATA && (
+                          <div className="mt-1 text-[11px] text-muted" title="The score rests on less than half of the KPI weight that applies to this person">
+                            Thin data: {fmtPct(dataConfidence(row.cells), 0)} of weight
+                          </div>
+                        )}
                       </td>
                       <td className="border-b border-border px-4 py-2.5 group-hover:bg-surface-2/60">
                         {weakest && row.weakestKpiId ? (
@@ -324,6 +379,15 @@ export default function MatrixPage() {
                           </button>
                         ) : (
                           <span className="text-xs text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="border-b border-border px-4 py-2.5 group-hover:bg-surface-2/60">
+                        {mayAdvise(row.member.id) ? (
+                          <button type="button" onClick={openScore} className={cn("line-clamp-3 text-left text-xs text-foreground", CELL_BTN)} title={`Open ${AGENT_NAME}'s advice for ${row.member.name}`}>
+                            {brief.view?.brief?.members[row.member.id]?.nextStep || steps.get(row.member.id)?.text}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-muted">Private</span>
                         )}
                       </td>
                     </tr>
@@ -342,7 +406,19 @@ export default function MatrixPage() {
         </div>
       </Card>
 
-      <ScoreDrill drill={drill} onChange={setDrill} onClose={() => setDrill(null)} config={config} state={state} period={period} now={now} />
+      <ScoreDrill drill={drill} onChange={setDrill} onClose={() => setDrill(null)} config={config} state={state} period={period}
+        now={now}
+        memberNote={(id) => {
+          const step = steps.get(id);
+          return step && mayAdvise(id) ? (
+            <div className="mb-4 rounded-lg bg-surface-2 px-3.5 py-3 text-sm">
+              <p className="mb-1.5 text-xs font-semibold text-muted">{AGENT_NAME}&apos;s advice</p>
+              <MemberAdvice brief={brief.view?.brief?.members[id]} step={step} />
+            </div>
+          ) : null;
+        }}
+      />
+      {platformsOpen && <PlatformChecksModal checks={checks} onClose={() => setPlatformsOpen(false)} />}
     </div>
   );
 }

@@ -177,3 +177,11 @@ export function mergeHealth(stored: Record<string, unknown> | null, fresh: LogRe
   out.source = "sync";
   return out as LogRecord;
 }
+
+/** The owner to credit an earlier month's row with when it has none; null = leave the row alone. */
+export function lateOwner(row: Record<string, unknown>, owners: Record<string, string>, currentMonth: string): string | null {
+  const month = String(row.month ?? "").slice(0, 7);
+  if (!month || month >= currentMonth) return null; // the current month is merged on every sync
+  if (String(row.owner ?? "").trim()) return null;
+  return owners[String(row.platform ?? "")] ?? null;
+}

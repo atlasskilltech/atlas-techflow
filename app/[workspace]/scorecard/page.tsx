@@ -15,6 +15,8 @@ import { Field, Textarea } from "@/components/ui/field";
 import { DateRangeFilter, FilterBar, FilterSelect, TextFilter } from "@/components/ui/filter-pills";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { nextStep } from "@/lib/kpi/insights";
+import { MemberBriefCard, useBrief } from "@/components/kpi/matrix-brief";
 import { formatActual, formatTarget } from "@/components/kpi/format";
 import { ATTAIN_COLOR, RATING_COLOR, Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { PersonTag } from "@/components/ui/tags";
@@ -33,7 +35,7 @@ const STATUS_TILES: { status: KpiStatus; label: string; color: (typeof ATTAIN_CO
 type ReviewNotesValue = Pick<Review, "strengths" | "improve" | "actions" | "focus" | "comments">;
 
 export default function ScorecardPage() {
-  const { config, state, now, setScorecard, saveReview, getReview } = useWorkspace();
+  const { config, state, now, setScorecard, saveReview, getReview, myMember } = useWorkspace();
   const { user } = useAuth();
   const toast = useToast();
   const canEdit = can(user?.role, "editLogs");
@@ -52,6 +54,10 @@ export default function ScorecardPage() {
       now,
     );
   }, [config, state, member, sc.start, sc.end, now]);
+
+  // TARA's advice: managers see everyone's, others only their own (the API checks the same)
+  const brief = useBrief(config.id, sc.start, sc.end, false);
+  const mayAdvise = !!member && (canEdit || myMember?.id === member.id);
 
   const metrics = useMemo(() => {
     if (!member) return [];
@@ -190,6 +196,18 @@ export default function ScorecardPage() {
               );
             })}
           </StatGrid>
+
+          {mayAdvise && (
+            <div className="mt-4">
+              <MemberBriefCard
+                name={member.id === myMember?.id ? "you" : member.name}
+                state={brief}
+                memberId={member.id}
+                step={nextStep(config, state, { member, ...result })}
+                canRefresh={canEdit || !brief.view?.brief || brief.view.stale}
+              />
+            </div>
+          )}
 
           <Section id={sec("areas")} title="Score by area" note={member.name}>
             <div className="grid gap-5 lg:grid-cols-3">

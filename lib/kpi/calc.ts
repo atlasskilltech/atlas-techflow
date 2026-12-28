@@ -14,6 +14,17 @@ export function inPeriod(value: LogValue | undefined, start: Date, end: Date): b
   return t >= lo && t < hi;
 }
 
+/**
+ * For a log with ONE row per month, dated the 1st (Platform Health Log): true when that
+ * month overlaps the period. A period from the 10th still counts the month's row.
+ */
+export function monthInPeriod(value: LogValue | undefined, start: Date, end: Date): boolean {
+  const d = toDate(value);
+  if (!d) return false;
+  const m = (x: Date) => x.getFullYear() * 12 + x.getMonth();
+  return m(d) >= m(start) && m(d) <= m(end);
+}
+
 export function periodStartsInFuture(start: Date, today: Date): boolean {
   return start.getTime() > today.getTime();
 }
