@@ -71,9 +71,26 @@ describe("platform owners", () => {
     s.config.weights[UPTIME_KPI].byRole[IOS] = 0;
     s.config.weights[COMPLIANCE_KPI].byRole[IOS] = 0;
     const r = suggestOwners(s, new Date("2026-12-31T00:00:00"));
-    expect(r.suggestions.get("CRM")).toEqual({ platform: "CRM", owner: "Asha", evidence: "1 release in the last 90 days" });
+    expect(r.suggestions.get("CRM")).toEqual({ platform: "CRM", owners: ["Asha"], evidence: "Asha (1 release) in the last 90 days" });
     expect(r.suggestions.has("Canva")).toBe(false); // too little to go on
     expect(r.platforms).toEqual(["CRM"]);
+  });
+  it("suggest several people who share a platform, never the shared account", () => {
+    const rel = (releasedBy: string, n: number) => Array.from({ length: n }, () => ({ releaseDate: "2026-12-05", platform: "CRM", releasedBy }));
+    const s = stateWith({ releases: [...rel("Asha", 4), ...rel("Bilal", 2), ...rel("Dev", 1), ...rel("ATLAS Tech", 100)] });
+    s.roster.push({ id: "t", name: "ATLAS Tech", title: "", roleGroup: CLOUD });
+    expect(suggestOwners(s, new Date("2026-12-31T00:00:00")).suggestions.get("CRM")!.owners).toEqual(["Asha", "Bilal"]);
+  });
+  it("credit every owner of a shared platform", () => {
+    const s = stateWith({ platformHealth: [{ month: "2026-12-01", platform: "CRM", owner: "Asha; Bilal", uptime: 0.995, backupsVerified: "No" }] });
+    for (const who of ["Asha", "Bilal"]) {
+      expect(cell(s, dec, UPTIME_KPI, who).attainment).toBe(1);
+      expect(cell(s, dec, COMPLIANCE_KPI, who).attainment).toBe(0);
+    }
+  });
+  it("replacing the owner shown updates the month's row, typed or not", () => {
+    const rows = [{ id: "1", platform: "CRM", month: "2026-12-01", owner: "Bilal" }] as unknown as LogRecord[];
+    expect(ownerPatches(rows, "CRM", "Asha; Bilal", "2026-12", "Bilal")).toEqual([{ id: "1", patch: { owner: "Asha; Bilal", autoOwner: "Asha; Bilal" } }]);
   });
   it("setting one fills blank rows and the month's automatic owner, never one changed by hand", () => {
     const rows = [

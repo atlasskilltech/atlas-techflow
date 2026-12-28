@@ -66,6 +66,9 @@ describe("work item / release / platform / bug flags", () => {
     expect(platformAllOk(rec({ month: "2026-11-01", backupsVerified: "Yes", patchesOnTime: "Yes", cloudCost: 100, budget: 120 }))).toBe(1);
     expect(platformAllOk(rec({ month: "2026-11-01", backupsVerified: "Yes", patchesOnTime: "Yes", cloudCost: 200, budget: 120 }))).toBe(0);
     expect(platformAllOk(rec({ month: "2026-11-01", backupsVerified: "No", patchesOnTime: "Yes", cloudCost: 100, budget: 120 }))).toBe(0);
+    // a check not answered yet is no data; a failed one fails at once
+    expect(platformAllOk(rec({ month: "2026-11-01", patchesOnTime: "Yes", cloudCost: 100 }))).toBeNull();
+    expect(platformAllOk(rec({ month: "2026-11-01", patchesOnTime: "No" }))).toBe(0);
   });
   it("bug within SLA by severity", () => {
     expect(bugWithinSla(rec({ reportedAt: "2026-11-01T10:00", resolvedAt: "2026-11-01T12:00", severity: "P1 - Critical" }), BUG_SLA, now)).toBe(1);

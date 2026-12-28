@@ -174,13 +174,14 @@ export function bugWithinSla(rec: LogRecord, slaHours: Record<string, number>, n
 
 export function platformAllOk(rec: LogRecord): Flag {
   if (!toDate(rec.month)) return null;
-  // An uptime-only row (filled from Web Insights) has no checks yet: no data, not a fail.
-  if (!str(rec.backupsVerified) && !str(rec.patchesOnTime) && num(rec.cloudCost) === null) return null;
   const cost = num(rec.cloudCost);
   const budget = num(rec.budget);
   const costOk = cost === null || budget === null ? true : cost <= budget;
-  const ok = str(rec.backupsVerified) === "Yes" && str(rec.patchesOnTime) === "Yes" && costOk;
-  return ok ? 1 : 0;
+  const backups = str(rec.backupsVerified);
+  const patches = str(rec.patchesOnTime);
+  if (backups === "No" || patches === "No" || !costOk) return 0;
+  // A check nobody has answered yet (uptime-only rows, one automatic check of two) is no data, not a fail.
+  return backups === "Yes" && patches === "Yes" ? 1 : null;
 }
 
 /* ------------------------------ Derived map ------------------------------ */

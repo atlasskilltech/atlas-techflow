@@ -30,6 +30,7 @@ import {
 import { withKnownAliases } from "./map";
 import { runAutoFill } from "./autofill-store";
 import { runUptime, WEBINSIGHT, type UptimeReport } from "./uptime-store";
+import { AWS, runInfraChecks, type InfraReport } from "./infra-store";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
 
@@ -75,8 +76,8 @@ function noDbSource(id: string, label: string): SyncSource {
 
 export const SOURCE_IDS = [...PORTALS.map((p) => p.id), "github"];
 
-/** Everything on Portal Activity → Connections: the sync sources, plus Web Insights (uptime). */
-export const CONNECTION_IDS = [...SOURCE_IDS, WEBINSIGHT];
+/** Everything on Portal Activity → Connections: the sync sources, plus Web Insights (uptime) and AWS (backups, patches, cost). */
+export const CONNECTION_IDS = [...SOURCE_IDS, WEBINSIGHT, AWS];
 
 /**
  * Every source, in run order. A portal with a saved connection (API address +
@@ -122,6 +123,8 @@ export interface RunReport {
   autoFilled?: number;
   /** Platform uptime read from Web Insights. */
   uptime?: UptimeReport;
+  /** Backup / patch / cost checks from AWS and GitHub, when they ran. */
+  infra?: InfraReport | null;
   sources: SourceRunReport[];
 }
 
@@ -214,6 +217,13 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
       } catch (err) {
         report.uptime = { status: "error", sites: 0, records: 0, error: err instanceof Error ? err.message : String(err) };
         console.error("[sync:uptime]", err);
+      }
+
+      // Backups, patches and cost from AWS and GitHub (once a day).
+      try {
+        report.infra = await runInfraChecks({ force: opts.force });
+      } catch (err) {
+        console.error("[sync:infra]", err);
       }
 
       // Story points, committed dates and post-release defects, for synced and typed entries alike.

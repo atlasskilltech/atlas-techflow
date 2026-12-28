@@ -43,6 +43,7 @@ function rowMonth(r: LogRecord): string {
 export interface PlatformMonth {
   platform: string;
   month: string;
+  /** One name, or several joined with "; ": each is credited. */
   owner: string;
   uptime: number | null;
   /** The row the backup / patch / cost checks are on, else the one they should go on; null = none yet. */
@@ -66,7 +67,7 @@ export function platformMonths(state: Pick<WorkspaceState, "records" | "config">
     .sort((a, b) => a.localeCompare(b))
     .map((platform) => {
       const mine = rows.filter((r) => readStr(r.platform).trim().toLowerCase() === platform.toLowerCase() && rowMonth(r) === month);
-      const withChecks = mine.find((r) => platformAllOk(r) !== null);
+      const withChecks = mine.find((r) => readStr(r.backupsVerified) || readStr(r.patchesOnTime) || readNum(r.cloudCost) !== null);
       const record = withChecks ?? mine.find((r) => r.source === "sync") ?? mine[0] ?? null;
       const uptimes = mine.map((r) => readNum(r.uptime)).filter((v): v is number => v !== null);
       return {
@@ -85,14 +86,18 @@ export function platformMonths(state: Pick<WorkspaceState, "records" | "config">
 
 export interface OwnerSuggestion {
   platform: string;
-  owner: string;
-  /** e.g. "6 releases, 14 work items in the last 90 days". */
+  /** The clearest one first; others only when they did at least half as much. */
+  owners: string[];
+  /** e.g. "Asha (6 releases, 14 work items), Bilal (4 releases) in the last 90 days". */
   evidence: string;
 }
 
 const EVIDENCE_DAYS = 90;
 /** Less than this (a release = 3, a work item or bug = 1) is too little to suggest anyone. */
 const MIN_EVIDENCE = 3;
+const MAX_OWNERS = 3;
+/** The team's shared account does releases for everyone; it is nobody to hold responsible. */
+const SHARED_ACCOUNT = /^atlas\s*(skill)?tech$/i;
 
 /**
  * Who most clearly runs each platform, from the releases, work items and bugs on it in the
@@ -103,7 +108,7 @@ export function suggestOwners(
   until: Date,
 ): { platforms: string[]; suggestions: Map<string, OwnerSuggestion> } {
   const from = addDays(until, -EVIDENCE_DAYS);
-  const eligible = new Set(state.roster.filter((m) => infraApplies(state.config, m)).map((m) => m.name));
+  const eligible = new Set(state.roster.filter((m) => infraApplies(state.config, m) && !SHARED_ACCOUNT.test(m.name.trim())).map((m) => m.name));
   type Tally = { releases: number; items: number; bugs: number };
   const by = new Map<string, Map<string, Tally>>();
   const platforms = new Set<string>();
@@ -131,14 +136,14 @@ export function suggestOwners(
   const suggestions = new Map<string, OwnerSuggestion>();
   const points = (t: Tally) => t.releases * 3 + t.items + t.bugs;
   for (const [platform, tally] of by) {
-    const best = [...tally].sort((a, b) => points(b[1]) - points(a[1]) || a[0].localeCompare(b[0]))[0];
-    if (!best || points(best[1]) < MIN_EVIDENCE) continue;
-    const [owner, t] = best;
+    const ranked = [...tally].filter(([, t]) => points(t) >= MIN_EVIDENCE).sort((a, b) => points(b[1]) - points(a[1]) || a[0].localeCompare(b[0]));
+    if (!ranked.length) continue;
+    const best = ranked.filter(([, t]) => points(t) * 2 >= points(ranked[0][1])).slice(0, MAX_OWNERS);
     const part = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
     suggestions.set(platform, {
       platform,
-      owner,
-      evidence: `${[...part(t.releases, "release"), ...part(t.items, "work item"), ...part(t.bugs, "bug")].join(", ")} in the last ${EVIDENCE_DAYS} days`,
+      owners: best.map(([name]) => name),
+      evidence: `${best.map(([name, t]) => `${name} (${[...part(t.releases, "release"), ...part(t.items, "work item"), ...part(t.bugs, "bug")].join(", ")})`).join(", ")} in the last ${EVIDENCE_DAYS} days`,
     });
   }
   return { platforms: [...platforms], suggestions };
@@ -152,16 +157,17 @@ export function infraApplies(cfg: ConfigState, m: Pick<Member, "id" | "roleGroup
 
 /**
  * The health rows to re-credit when a platform's owner is set: this platform's rows with no owner,
- * and `month`'s rows still on the owner set from Platform owners (never one changed by hand).
+ * and `month`'s rows still on the owner set from Platform owners or on `shown`, the owner being
+ * replaced on screen. Any other row changed by hand is kept.
  */
-export function ownerPatches(records: LogRecord[], platform: string, owner: string, month: string): { id: string; patch: Partial<LogRecord> }[] {
+export function ownerPatches(records: LogRecord[], platform: string, owner: string, month: string, shown = ""): { id: string; patch: Partial<LogRecord> }[] {
   const out: { id: string; patch: Partial<LogRecord> }[] = [];
   for (const r of records) {
     if (readStr(r.platform).trim().toLowerCase() !== platform.toLowerCase()) continue;
     const current = readStr(r.owner).trim();
     const auto = readStr(r.autoOwner).trim();
     if (current === owner) continue;
-    if (current && !(rowMonth(r) === month && current === auto)) continue;
+    if (current && !(rowMonth(r) === month && (current === auto || current === shown))) continue;
     out.push({ id: r.id, patch: { owner: owner || null, autoOwner: owner || null } });
   }
   return out;

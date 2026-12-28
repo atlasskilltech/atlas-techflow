@@ -397,13 +397,35 @@ must allow 50 MB uploads (e.g. nginx `client_max_body_size 52m;`). Files sent to
   (`uptime_techtrack`, one row per site per month; degraded counts as up). Each month every
   platform gets a **Platform Health Log** row with uptime, unplanned incidents and downtime
   minutes, credited to the owner set in **KPI Targets & Settings → Platform owners**. Only
-  monitored production sites count (not UAT / staging). Backups, patches and cost stay typed
-  by hand. A row with none of them is "no data" for compliance, not a fail.
+  monitored production sites count (not UAT / staging). Backups, patches and cost: next item. A row with none of them is "no data" for compliance, not a fail.
   **Productivity Matrix → Set up platforms** does both in one place: each platform's owner
   (suggested from the last 90 days' releases and work) and the month's backup / patch / cost
   checks. An owner set late is also credited with earlier months nobody owned. A month's row counts
   whenever the month overlaps the chosen period (the exported workbook's own formulas still need
   the 1st of the month to be inside it).
+- **Backups, patches and cost from AWS and GitHub** (`lib/sync/infra-*.ts`), once a day and on **Sync
+  now**, for every platform that has an owner. What can't be read stays blank, and a value a person
+  changed is kept. The last check and its problems are listed under Portal Activity → Connections.
+  - *Backups verified*: every volume (EBS snapshot, AWS Backup included) and RDS database of the
+    platform was backed up in the last 8 days. A backup exists; it is not a restore test. A dump
+    copied to S3 is not seen: confirm those by hand.
+  - *Patches on time*: no critical Dependabot alert open over 7 days and no high one over 30, and no
+    security patch missing on servers that report to Systems Manager Patch Manager.
+  - *Cloud cost*: the month so far by the `Platform` cost tag, before credits. The budget is typed
+    once and carried to the next month.
+  - **AWS set-up**: an IAM user with only this policy, its access key saved on Connections → AWS:
+    ```json
+    { "Version": "2012-10-17", "Statement": [{ "Effect": "Allow", "Resource": "*", "Action": [
+      "ec2:DescribeInstances", "ec2:DescribeSnapshots", "rds:DescribeDBInstances", "rds:DescribeDBClusters",
+      "ssm:DescribeInstancePatchStates", "ce:GetCostAndUsage" ] }] }
+    ```
+    Tag servers and databases `Platform` = the platform's name here; `CRM + HRMS` when two share it
+    (cost split equally), `Shared` for one every owned platform uses. Switch the tag on under
+    Billing → Cost allocation tags. Each cost read costs about US$0.01.
+  - **GitHub set-up**: turn on Dependabot alerts in the repos and give the saved token read access to
+    *Dependabot alerts*.
+- **Platform owners** come from the HRMS employee master, one or several per platform, each credited.
+  Someone who is not on the team roster can own a platform but has no matrix row to score.
 
 **Settings**
 

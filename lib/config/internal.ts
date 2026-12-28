@@ -348,7 +348,7 @@ const logs: LogDef[] = [
     fields: [
       { key: "month", label: "Month", type: "date", required: true, help: "Use the 1st of the month." },
       { key: "platform", label: "Platform", type: "select", listKey: "platform", allowOther: true, required: true },
-      { key: "owner", label: "Platform owner", type: "select", listKey: "members", required: true },
+      { key: "owner", label: "Platform owner", type: "select", listKey: "members", required: true, multiple: true, help: "Each owner is credited." },
       { key: "uptime", label: "Uptime (0-1)", type: "number", min: 0, max: 1, help: "e.g. 0.995 for 99.5%" },
       { key: "unplannedIncidents", label: "Unplanned incidents", type: "number", min: 0 },
       { key: "downtimeMinutes", label: "Unplanned downtime (minutes)", type: "number", min: 0 },

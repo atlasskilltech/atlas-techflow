@@ -1,3 +1,4 @@
+import { joinMulti, splitMulti } from "@/lib/log/multi";
 /**
  * Server-side persistence for a workspace, backed by MySQL. SERVER-ONLY.
  *
@@ -11,6 +12,7 @@ import type { RowDataPacket } from "mysql2";
 import type {
   ConfigState,
   LogRecord,
+  LogValue,
   Member,
   PeriodState,
   Review,
@@ -237,10 +239,21 @@ export async function renameInRecords(
     const field = ownerFields[String(r.log_key)];
     if (!field) continue;
     const data = parseJson<Record<string, unknown>>(r.data, {});
-    if (data[field] !== oldName) continue;
-    data[field] = newName;
+    // a field may name several people ("A; B")
+    const names = splitMulti(data[field] as LogValue);
+    if (!names.includes(oldName)) continue;
+    data[field] = joinMulti(names.map((n) => (n === oldName ? newName : n)));
     await pool.query("UPDATE records_techtrack SET data = ? WHERE record_id = ?", [JSON.stringify(data), r.record_id]);
   }
+}
+
+/** The same rename in KPI Targets & Settings → Platform owners. */
+export async function renamePlatformOwner(workspaceId: string, oldName: string, newName: string): Promise<void> {
+  const [rows] = await getPool().query<RowDataPacket[]>("SELECT config FROM workspaces_techtrack WHERE workspace_id = ?", [workspaceId]);
+  const owners = parseJson<ConfigState>(rows[0]?.config, {} as ConfigState).platformOwners ?? {};
+  if (!Object.values(owners).some((o) => splitMulti(o).includes(oldName))) return;
+  const renamed = Object.entries(owners).map(([p, o]) => [p, joinMulti(splitMulti(o).map((n) => (n === oldName ? newName : n)))]);
+  await patchConfig(workspaceId, { platformOwners: Object.fromEntries(renamed) });
 }
 
 // ── Roster ───────────────────────────────────────────────────────────────
