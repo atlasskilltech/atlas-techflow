@@ -179,7 +179,7 @@ function OwnerList({
             <span key={o.email} className="inline-flex max-w-full items-start gap-1.5 rounded-lg border border-border bg-surface-2 py-1 pl-2.5 pr-1 text-xs">
               <span className="min-w-0">
                 <span className="block truncate font-medium text-foreground">{o.name || o.email}</span>
-                <span className="block truncate text-[11px] text-muted">
+                <span className="block break-words text-[11px] text-muted">
                   {[o.designation, o.department].filter(Boolean).join(" · ") || "—"} · {o.email}
                 </span>
               </span>
@@ -266,6 +266,14 @@ function OwnerList({
             </button>
           )}
         </div>
+      )}
+      {pick && depts.length > 0 && owners.length < MAX_OWNERS && (
+        // the box above has room for the start of a long name only
+        <ul aria-label={`Departments chosen for ${portal}`} className="mt-1 text-[11px] text-muted">
+          {depts.map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ul>
       )}
       {error && <p className="mt-1 text-[11px] text-red">{error}</p>}
     </div>
