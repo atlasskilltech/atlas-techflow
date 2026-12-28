@@ -59,7 +59,7 @@ export function mapCsvToRecords(text: string, log: LogDef): CsvMapResult {
   header.forEach((h, idx) => {
     const norm = h.toLowerCase().replace(/\s*\(auto\)\s*/g, "").trim();
     const field = log.fields.find(
-      (f) => f.label.toLowerCase() === norm || f.key.toLowerCase() === norm,
+      (f) => f.label.toLowerCase() === norm || f.key.toLowerCase() === norm || f.formerLabel?.toLowerCase() === norm,
     );
     if (field) {
       colToField.set(idx, field);

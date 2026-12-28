@@ -190,7 +190,7 @@ function catalogueFor(me: User) {
     { name: "Forms and choices", kind: "look", text: "What a log's form asks for, and its dropdown choices." },
     ...(db ? [{ name: "Read the TechTrack database", kind: "look", text: "Scorecards, reviews, uptime, sync state and more (Admins)." }] : []),
     { name: "Raise a ticket", kind: "change", text: "Creates a work item / ticket in your team type — you press Confirm." },
-    { name: "Change an entry", kind: "change", text: can(me.role, "editLogs") ? "Status, assignee, remarks, story points … on any entry you can open." : "Entries you are on." },
+    { name: "Change an entry", kind: "change", text: can(me.role, "editLogs") ? "Status, assignee, remarks, work points … on any entry you can open." : "Entries you are on." },
     ...(can(me.role, "deleteLogs") ? [{ name: "Delete an entry", kind: "change", text: "Removes an entry (never a portal-synced one) — always asks first." }] : []),
   ];
 }

@@ -381,7 +381,7 @@ must allow 50 MB uploads (e.g. nginx `client_max_body_size 52m;`). Files sent to
 - **Portal Activity** page: per-member totals and every ticket / commit / PR; Admins and
   Managers also see each portal's sync status and can link other names / GitHub logins.
 - Tickets also become rows in the **Bug & Incident Log** or **Work Item Log**, badged
-  **Portal sync**, so the KPIs include them. Hand-entered fields (story points, ratings) are
+  **Portal sync**, so the KPIs include them. Hand-entered fields (work points, ratings) are
   kept on re-sync.
 - A ticket's due date (TAT) becomes the work item's **Committed date**, so *Work items on
   time* is measured for synced work too.
@@ -540,7 +540,7 @@ The engine is pure, framework-free TypeScript in `lib/kpi/*` and is unit-tested.
   asked, each once.
 - **Filled automatically after every sync** (`lib/kpi/autofill.ts`), for synced and typed
   entries alike; a value someone changes by hand is kept:
-  - Work Item **Story points** and, when there is no due date, **Committed date** (date
+  - Work Item **Work points** and, when there is no due date, **Committed date** (date
     created + turnaround days), both from the work type (**KPI Targets & Settings → Work type
     rules**).
   - Release **Post-release defects (7 days)** and **Critical defect within 7 days**: bugs on

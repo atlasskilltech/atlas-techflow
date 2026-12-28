@@ -470,7 +470,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
       if (typeof log === "string") return { error: log };
       const state = await loadWorkspace(cfg.id);
       const want = String(a.group_by ?? "").toLowerCase();
-      const field = want ? log.fields.find((f) => f.key.toLowerCase() === want || f.label.toLowerCase() === want) : null;
+      const field = want ? log.fields.find((f) => f.key.toLowerCase() === want || f.label.toLowerCase() === want || f.formerLabel?.toLowerCase() === want) : null;
       const groups: Record<string, number> = {};
       let total = 0;
       for (const r of state?.records[log.key] ?? []) {
@@ -749,7 +749,7 @@ const TOOLS: Record<string, { def: ToolDef; run: ToolFn }> = {
   propose_update_entry: {
     def: fn(
       "propose_update_entry",
-      "Prepare a change to an existing entry (status, remarks, story points …). Not saved until the person presses Confirm.",
+      "Prepare a change to an existing entry (status, remarks, work points, once called story points …). Not saved until the person presses Confirm.",
       {
         workspace: str("Team type id."),
         id: str("The entry id (from search_entries)."),

@@ -176,7 +176,7 @@ export const TECHTRACK_FIELDS: { key: string; label: string }[] = [
   { key: "status", label: "Status" },
   { key: "startedAt", label: "Started at" },
   { key: "doneAt", label: "Resolved at" },
-  { key: "storyPoints", label: "Story points" },
+  { key: "storyPoints", label: "Work points" },
   { key: "committedDate", label: "Committed date" },
   { key: "reworked", label: "Reworked / reopened?" },
   { key: "stakeholderRating", label: "Stakeholder rating (1-5)" },

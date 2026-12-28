@@ -48,7 +48,7 @@ export default function TargetsPage() {
     kpiNames: Record<string, string>;
     extraKpis: ExtraKpi[];
   };
-  // Only team types with a Work Item Log that has story points (Software Development) get defaults.
+  // Only team types with a Work Item Log that has work points (Software Development) get defaults.
   const hasStoryPoints = !!baseConfig.defaultStoryPoints;
   const toDraft = (c: ConfigState): Draft => ({
     targets: c.targets,
@@ -508,14 +508,14 @@ export default function TargetsPage() {
           <Card className="overflow-hidden">
             <CardHeader
               title="Work type rules — filled automatically"
-              subtitle="Every work item (from the portals or typed in) gets its Story points and, when it has no due date, its Committed date (date created + turnaround days) from its work type, within one sync (about 2 minutes). A value changed by hand on an entry is kept. An item with several work types takes the largest. Blank = not filled."
+              subtitle="Every work item (from the portals or typed in) gets its Work points and, when it has no due date, its Committed date (date created + turnaround days) from its work type, within one sync (about 2 minutes). A value changed by hand on an entry is kept. An item with several work types takes the largest. Blank = not filled."
             />
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-surface-2/60 text-xs text-muted">
                   <tr>
                     <th className="px-4 py-2 text-left font-medium">Work type</th>
-                    <th className="px-4 py-2 text-right font-medium">Story points</th>
+                    <th className="px-4 py-2 text-right font-medium">Work points</th>
                     <th className="px-4 py-2 text-right font-medium">Turnaround (days)</th>
                   </tr>
                 </thead>
@@ -532,7 +532,7 @@ export default function TargetsPage() {
                       <td className="px-4 py-1.5">
                         <Input
                           type="number"
-                          aria-label={`${name} story points`}
+                          aria-label={`${name} work points`}
                           disabled={!canEdit}
                           min={0}
                           value={cfg.storyPointDefaults[name] ?? ""}

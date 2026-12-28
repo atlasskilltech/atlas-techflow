@@ -94,7 +94,7 @@ export function workItemHours(rec: LogRecord): number | null {
   return round(hoursBetween(a, b), 1);
 }
 
-/** The team's story-point defaults: as saved in settings, else the team type's built-in ones. */
+/** The team's work-point defaults: as saved in settings, else the team type's built-in ones. */
 export function storyPointDefaults(
   cfg: Pick<WorkspaceConfig, "defaultStoryPoints">,
   config: Pick<ConfigState, "storyPointDefaults"> | undefined,
@@ -111,7 +111,7 @@ export function turnaroundDays(
 }
 
 /**
- * Story points a work item counts for: the number typed on it, else the default
+ * Work points a work item counts for: the number typed on it, else the default
  * for its work type (the largest when it has several), else null.
  */
 export function effectiveStoryPoints(rec: LogRecord, defaults: Record<string, number> | undefined): number | null {

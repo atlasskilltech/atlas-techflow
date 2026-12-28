@@ -88,7 +88,7 @@ export function Switch({
   checked: boolean;
   onChange: (on: boolean) => void;
   disabled?: boolean;
-  /** Accessible name, e.g. "Story points applies". */
+  /** Accessible name, e.g. "Work points applies". */
   label: string;
   title?: string;
 }) {

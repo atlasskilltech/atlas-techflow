@@ -21,7 +21,7 @@ function parse<T>(raw: unknown, fallback: T): T {
   }
 }
 
-/** Fill story points, committed dates and post-release defects. Returns how many entries changed. */
+/** Fill work points, committed dates and post-release defects. Returns how many entries changed. */
 export async function runAutoFill(now: Date = new Date()): Promise<number> {
   const cfg = await resolveConfig(SYNC_WORKSPACE);
   if (!cfg) return 0;

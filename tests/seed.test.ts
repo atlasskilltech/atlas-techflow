@@ -64,7 +64,7 @@ describe("Internal seed pipeline", () => {
     expect(state.records.workItems.length).toBeGreaterThan(200);
   });
 
-  it("whole-team 'story points delivered' matches an independent sum", () => {
+  it("whole-team 'work points delivered' matches an independent sum", () => {
     const kpi = internalConfig.kpis.find((k) => k.id === "in_story_points")!;
     const engineValue = kpi.actual({
       records: state.records,

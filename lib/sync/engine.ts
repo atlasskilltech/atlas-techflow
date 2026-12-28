@@ -119,7 +119,7 @@ export interface RunReport {
   team: number;
   /** Why this run re-read every portal from the start date, if it did. */
   fullResync?: FullResyncReason;
-  /** Entries whose story points, committed date or post-release defects were filled. */
+  /** Entries whose work points, committed date or post-release defects were filled. */
   autoFilled?: number;
   /** Platform uptime read from Web Insights. */
   uptime?: UptimeReport;
@@ -232,7 +232,7 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
         console.error("[sync:infra]", err);
       }
 
-      // Story points, committed dates and post-release defects, for synced and typed entries alike.
+      // Work points, committed dates and post-release defects, for synced and typed entries alike.
       try {
         report.autoFilled = await runAutoFill();
       } catch (err) {

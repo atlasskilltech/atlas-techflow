@@ -25,13 +25,13 @@ const kpis: KpiDef[] = [
   {
     id: "in_story_points",
     source: { log: "workItems", date: "completedDate", credit: "assignedTo", uses: ["storyPoints"] },
-    name: "Delivery: Story points delivered",
-    shortName: "Story points delivered",
+    name: "Delivery: Work points delivered",
+    shortName: "Work points delivered",
     area: "Delivery",
     unit: "count",
     isCount: true,
     measure:
-      "Story points of work items completed in the period. A work item with no story points counts the default for its work type (KPI Targets & Settings).",
+      "Work points of work items completed in the period. A work item with no work points counts the default for its work type (KPI Targets & Settings).",
     actual: (c) => {
       let total = 0;
       for (const r of workItems(c)) {
@@ -252,7 +252,7 @@ const logs: LogDef[] = [
         hideInTable: true,
         help: "Auto-filled when the work item is added (portal items: when the portal ticket was raised). Shown with Date created.",
       },
-      { key: "storyPoints", label: "Story points", type: "number", min: 0 },
+      { key: "storyPoints", label: "Work points", formerLabel: "Story points", type: "number", min: 0 },
       { key: "committedDate", label: "Committed date", type: "date" },
       // the date part of "Resolved at", set with it when the status becomes Done (shown as Completed)
       { key: "completedDate", label: "Completed date", type: "date", auto: true, hideInTable: true },
@@ -398,7 +398,7 @@ export const internalConfig: WorkspaceConfig = {
     "P3 - Medium": 72,
     "P4 - Low": 168,
   },
-  // Counted for a work item with no story points typed (editable in KPI Targets & Settings).
+  // Counted for a work item with no work points typed (editable in KPI Targets & Settings).
   defaultStoryPoints: {
     Feature: 5,
     Enhancement: 3,

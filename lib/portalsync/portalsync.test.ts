@@ -78,7 +78,7 @@ describe("TechTrack → portal", () => {
     expect(t.status).toBe("in_progress");
     expect(t.portalTicketId).toBeNull();
     expect(t.assignees).toEqual([{ name: "Faizan Shaikh", email: "faizan@x.in" }]);
-    expect(t.techtrackFields.find((f) => f.label === "Story points")?.value).toBe("3");
+    expect(t.techtrackFields.find((f) => f.label === "Work points")?.value).toBe("3");
     expect(t.description).toBe("Steps…");
   });
 });

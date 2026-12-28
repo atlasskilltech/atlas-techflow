@@ -174,7 +174,7 @@ describe("releases = Promote to Production runs", () => {
 
 describe("auto-filled work items", () => {
   const rules = { storyPoints: { Feature: 5, Support: 1 }, turnaroundDays: { Feature: 15, Support: 2 } };
-  it("fills story points and committed date from the work type", () => {
+  it("fills work points and committed date from the work type", () => {
     expect(autoWorkItem(rec({ workType: "Feature", dateCreated: "2026-11-02" }), rules)).toEqual({
       storyPoints: 5,
       autoStoryPoints: 5,
@@ -242,7 +242,7 @@ describe("default work type rules", () => {
   it("a typed number always wins, even 0", () => {
     expect(effectiveStoryPoints(rec({ storyPoints: 0, workType: "Feature" }), { Feature: 5 })).toBe(0);
   });
-  it("Story points delivered still counts the default before the auto-fill has run", () => {
+  it("Work points delivered still counts the default before the auto-fill has run", () => {
     const kpi = internalConfig.kpis.find((k) => k.id === "in_story_points")!;
     const rows = [
       rec({ id: "1", assignedTo: "Meraj Syed", workType: "Feature", completedDate: "2026-11-05" }),
@@ -262,7 +262,7 @@ describe("default work type rules", () => {
   });
 });
 
-describe("portal tickets get 5 story points", () => {
+describe("portal tickets get 5 work points", () => {
   const rules = { storyPoints: { Feature: 8, Support: 2 } };
   const portal = (r: Record<string, unknown>): LogRecord => ({ id: "p", source: "sync", ...r }) as LogRecord;
 

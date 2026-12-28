@@ -293,7 +293,7 @@ export function itemKeyFor(item: Pick<SyncItem, "source" | "kind" | "externalId"
   return `${item.source}:${item.kind}:${item.externalId}`.slice(0, 160);
 }
 
-/** Fields the sync owns on a record. Anything else (story points, ratings typed by hand) is kept. */
+/** Fields the sync owns on a record. Anything else (work points, ratings typed by hand) is kept. */
 export const SYNC_OWNED_FIELDS = [
   "reportedAt",
   "platform",

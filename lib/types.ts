@@ -62,6 +62,8 @@ export type FieldType =
 export interface LogField {
   key: string;
   label: string;
+  /** Its name before a rename: CSV files and requests that still use it are understood. */
+  formerLabel?: string;
   type: FieldType;
   listKey?: string; // for select: key into lists
   required?: boolean;
@@ -165,7 +167,7 @@ export interface KpiContext {
   /** wall-clock "now" (datetime) used for open-item SLA checks. */
   now: Date;
   slaHours: Record<string, number>;
-  /** Story points counted for a work item left blank, by work type (see effectiveStoryPoints). */
+  /** Work points counted for a work item left blank, by work type (see effectiveStoryPoints). */
   storyPointDefaults?: Record<string, number>;
 }
 
@@ -222,7 +224,7 @@ export interface WorkspaceConfig {
   slaLabel: string; // "Ticket priority" | "Bug severity"
   defaultLists: Record<string, string[]>;
   defaultSlaHours: Record<string, number>;
-  /** Story points counted for a work item left blank, by work type. Absent = no defaults. */
+  /** Work points counted for a work item left blank, by work type. Absent = no defaults. */
   defaultStoryPoints?: Record<string, number>;
   /** Days from "Date created" to the committed date of a work item, by work type. */
   defaultTurnaroundDays?: Record<string, number>;
@@ -258,7 +260,7 @@ export interface ConfigState {
   ratingThresholds: RatingThresholds;
   statusThresholds: StatusThresholds;
   lists: Record<string, string[]>;
-  /** Story points counted for a blank work item, by work type. Absent = the team type's defaults. */
+  /** Work points counted for a blank work item, by work type. Absent = the team type's defaults. */
   storyPointDefaults?: Record<string, number>;
   /** Days from "Date created" to a work item's committed date, by work type. Absent = the team type's defaults. */
   turnaroundDays?: Record<string, number>;

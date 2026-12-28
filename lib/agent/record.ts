@@ -71,7 +71,7 @@ export function normalizeValues(
   const values: Record<string, LogValue> = {};
   const errors: Record<string, string> = {};
   const byKey = new Map(log.fields.map((f) => [f.key, f]));
-  const byLabel = new Map(log.fields.map((f) => [f.label.toLowerCase(), f]));
+  const byLabel = new Map(log.fields.flatMap((f) => [f.label, f.formerLabel ?? f.label].map((l) => [l.toLowerCase(), f] as const)));
 
   for (const [k, v] of Object.entries(raw ?? {})) {
     const field = byKey.get(k) ?? byLabel.get(String(k).toLowerCase());

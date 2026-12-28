@@ -8,7 +8,7 @@
  * rules or the work type changed); a field someone changed by hand no longer
  * equals its marker and is left alone.
  *
- *  - Work Item Log · Story points: 5 for a ticket raised on a portal (synced in); otherwise the
+ *  - Work Item Log · Work points: 5 for a ticket raised on a portal (synced in); otherwise the
  *    work type's default (largest of several).
  *  - Work Item Log · Committed date: date created + the work type's turnaround
  *    days, when nothing (the portal's due date, a person) set one.
@@ -21,7 +21,7 @@ import { splitMulti } from "@/lib/log/multi";
 import { toDate } from "@/lib/utils";
 
 export interface AutoRules {
-  /** Story points by work type. */
+  /** Work points by work type. */
   storyPoints?: Record<string, number>;
   /** Days from "Date created" to the committed date, by work type. */
   turnaroundDays?: Record<string, number>;
@@ -29,7 +29,7 @@ export interface AutoRules {
 
 const DAY_MS = 86_400_000;
 
-/** Story points a ticket raised on a portal gets when it arrives in TechTrack (portals have no such field). */
+/** Work points a ticket raised on a portal gets when it arrives in TechTrack (portals have no such field). */
 export const PORTAL_STORY_POINTS = 5;
 
 function blank(v: unknown): boolean {

@@ -100,7 +100,7 @@ export function ticketRows(record: LogRecord, now: Date): [string, string][] {
     ["Committed date", fmtDay(record.committedDate)],
     ["Started at", fmtTime(record.startedAt)],
     ["Resolved at", fmtTime(record.doneAt)],
-    ["Story points", str(record.storyPoints)],
+    ["Work points", str(record.storyPoints)],
   ];
   return rows.filter(([, v]) => v);
 }
