@@ -178,6 +178,13 @@ brief yet, or the numbers changed since an earlier day; **Update** rewrites it. 
   resolved" below target with no open bugs assigned is reported as a target to review.
 - No AI key: the same places show a next step worked out from the numbers alone.
 
+### Remarks written by AI
+
+In the Work Item Log form, **Write with AI** under Remarks drafts them from the work item title, or
+tidies what is already typed (**Improve with AI**); **Undo** brings the old text back. Nothing is saved
+until the person saves the entry. The AI gets the title, the typed remarks, platform, work type and
+status, no names from other fields. A line with a number or link that is not in the entry is dropped (`lib/log/remarks-ai.ts`).
+
 ### TARA raising a ticket
 
 TARA (**T**echnology **A**ssistant for **R**equests & **A**ctions) is the TechTrack agent,

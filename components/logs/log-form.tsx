@@ -17,6 +17,8 @@ import { hasValue, joinMulti, splitMulti } from "@/lib/log/multi";
 import { useOwnerSource } from "@/components/kpi/owner-picker";
 import { ownerOptions } from "@/lib/hr/owner-options";
 import { HEALTH_LOG } from "@/lib/kpi/infra";
+import { REMARKS_KEY, REMARKS_LOG } from "@/lib/log/remarks-ai";
+import { AiRemarks } from "./ai-remarks";
 import { useHrDirectory } from "./use-hr-directory";
 import { useMyOptions } from "./use-my-options";
 import { cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
@@ -308,7 +310,9 @@ export function LogEntryForm({
               className={f.multiline ? "sm:col-span-2" : undefined}
             >
               {(id) =>
-                f.multiline ? (
+                f.multiline && log.key === REMARKS_LOG && f.key === REMARKS_KEY ? (
+                  <AiRemarks key={formKey} id={id} workspace={config.id} form={form} onChange={(v) => set(f.key, v)} placeholder="What was done, blockers, links…" />
+                ) : f.multiline ? (
                   <Textarea
                     id={id}
                     rows={4}
