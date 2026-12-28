@@ -15,7 +15,7 @@ import { readCosts, readResources } from "./infra-aws";
 import { applyFindings, checksDue, findingsFor, parseAwsKey, parseAwsSettings, platformsOf, type AwsResource, type CostLine, type RepoAlerts } from "./infra-rules";
 import { SYNC_WORKSPACE, platformForRepo } from "./map";
 import { GhError, ghWith, listOwnerRepos } from "./sources/github";
-import { healthRecordId, monthOf, previousMonth } from "./uptime";
+import { monthOf, previousMonth } from "./uptime";
 
 /** The connection id on Portal Activity → Connections. */
 export const AWS = "aws";
@@ -143,8 +143,12 @@ export async function runInfraChecks(opts: { force?: boolean; now?: Date } = {})
   };
   const save = async (stored: LogRecord | null, next: LogRecord | null) => {
     if (!next) return;
-    if (stored || (await getRecord(cfg.id, healthRecordId(String(next.platform), String(next.month).slice(0, 7))))) await writeRecord(cfg.id, next);
-    else await insertRecords(cfg.id, HEALTH_LOG, [next]);
+    if (stored) await writeRecord(cfg.id, next);
+    else {
+      // two platforms can shorten to the same id ("ATLAS Dashboard", "atlas-dashboard")
+      const taken = await getRecord(cfg.id, next.id);
+      await insertRecords(cfg.id, HEALTH_LOG, [taken ? { ...next, id: `${next.id}:${shortHash(String(next.platform).toLowerCase())}` } : next]);
+    }
     report.updated++;
   };
   for (const p of pick(rows, month)) {

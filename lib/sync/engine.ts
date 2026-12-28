@@ -29,7 +29,7 @@ import {
 } from "./store";
 import { withKnownAliases } from "./map";
 import { runAutoFill } from "./autofill-store";
-import { runUptime, WEBINSIGHT, type UptimeReport } from "./uptime-store";
+import { fillMissingUptime, runUptime, WEBINSIGHT, type UptimeReport } from "./uptime-store";
 import { AWS, runInfraChecks, type InfraReport } from "./infra-store";
 import { FULL_RESYNC_KEY, fullResyncReason, syncFingerprint, type FullResyncReason } from "./full-resync";
 import type { SyncSource } from "./types";
@@ -217,6 +217,12 @@ export async function runSync(opts: { force?: boolean } = {}): Promise<RunReport
       } catch (err) {
         report.uptime = { status: "error", sites: 0, records: 0, error: err instanceof Error ? err.message : String(err) };
         console.error("[sync:uptime]", err);
+      }
+      // Platforms Web Insights has no reading for are taken as up.
+      try {
+        await fillMissingUptime(report.uptime);
+      } catch (err) {
+        console.error("[sync:uptime:fill]", err);
       }
 
       // Backups, patches and cost from AWS and GitHub (once a day).

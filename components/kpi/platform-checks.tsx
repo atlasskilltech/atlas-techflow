@@ -12,7 +12,7 @@ import { ServerCog } from "lucide-react";
 import type { LogRecord, WorkspaceConfig, WorkspaceState } from "@/lib/types";
 import { joinMulti } from "@/lib/log/multi";
 import { isAuto } from "@/lib/sync/infra-rules";
-import { HEALTH_LOG, ownerPatches, periodMonths, platformMonths, suggestOwners, type OwnerSuggestion, type PlatformMonth } from "@/lib/kpi/infra";
+import { HEALTH_LOG, monthKey, ownerPatches, periodMonths, platformMonths, suggestOwners, type OwnerSuggestion, type PlatformMonth } from "@/lib/kpi/infra";
 import type { Period } from "@/lib/kpi/engine";
 import { endOfMonth, fmtPct, today } from "@/lib/utils";
 import { OwnerPicker, useOwnerSource, type OwnerSource } from "./owner-picker";
@@ -44,9 +44,10 @@ export function PlatformChecksStrip({ config, checks, canEdit, onOpen }: { confi
   if (!month) return null;
   const rows = checks.rowsOf(month);
   const owned = rows.filter((r) => r.owner).length;
-  const read = rows.filter((r) => r.uptime !== null).length;
+  // a platform with no reading is taken as up, so uptime itself is never missing
+  const read = rows.filter((r) => r.uptime !== null && !r.assumed).length;
   const checked = rows.filter((r) => r.checked).length;
-  if (rows.length && owned === rows.length && read === rows.length && checked === rows.length) return null;
+  if (rows.length && owned === rows.length && checked === rows.length) return null;
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber/40 bg-amber-soft px-3 py-2 text-sm">
       <div className="flex min-w-0 flex-1 basis-80 items-start gap-2 text-foreground">
@@ -54,11 +55,11 @@ export function PlatformChecksStrip({ config, checks, canEdit, onOpen }: { confi
         <span>
           <strong>Platform uptime and Backup / patch / cost need setting up.</strong>{" "}
           {rows.length
-            ? `${monthLabel(month)}: ${owned} of ${rows.length} platforms have an owner, ${read} have an uptime reading, ${checked} have their checks filled in.`
+            ? `${monthLabel(month)}: ${owned} of ${rows.length} platforms have an owner, ${read} have an uptime reading (the rest are taken as up), ${checked} have their checks filled in.`
             : `No platforms are recorded for ${monthLabel(month)}.`}{" "}
           {read === 0 && canEdit ? (
             <>
-              Uptime comes from Web Insights, from the month it is connected on{" "}
+              Readings come from Web Insights: check it on{" "}
               <Link href={`/${config.id}/activity`} className="font-medium text-primary hover:underline">
                 Portal Activity → Connections
               </Link>
@@ -82,6 +83,7 @@ export function PlatformChecksModal({ checks, onClose }: { checks: PlatformCheck
   const rows = checks.rowsOf(month);
   const owners = state.config.platformOwners ?? {};
   const source = useOwnerSource(config.id);
+  const thisMonth = monthKey(today());
   const open = rows.filter((r) => !r.owner && checks.suggestions.has(r.platform));
 
   const setOwners = async (next: Record<string, string>) => {
@@ -122,7 +124,8 @@ export function PlatformChecksModal({ checks, onClose }: { checks: PlatformCheck
       </div>
       <p className="mb-3 text-xs text-muted">
         {source.from === "roster" ? "HRMS could not be read, so only the team roster is offered as owners. " : "Owners come from HRMS. "}
-        Once AWS is connected, and GitHub can read Dependabot alerts, the checks of platforms with an owner fill in once a day. A value you change here is kept.
+        Once AWS is connected, and GitHub can read Dependabot alerts, the checks of platforms with an owner fill in once a day. A value you change here is kept. Uptime comes from
+        Web Insights; a platform it has no reading for is taken as up.
       </p>
       {rows.length === 0 ? (
         <EmptyState title="No platforms yet" message="They appear here once a release is logged or Web Insights is connected. You can also add one in the Platform Health Log." />
@@ -145,6 +148,7 @@ export function PlatformChecksModal({ checks, onClose }: { checks: PlatformCheck
                 <PlatformRow
                   key={[r.platform, month, r.record?.id, r.record?.backupsVerified, r.record?.patchesOnTime, r.record?.cloudCost, r.record?.budget].join("|")}
                   row={r}
+                  current={month === thisMonth}
                   source={source}
                   suggestion={checks.suggestions.get(r.platform)}
                   onOwner={(owner) => void setOwners({ [r.platform]: owner })}
@@ -161,7 +165,7 @@ export function PlatformChecksModal({ checks, onClose }: { checks: PlatformCheck
 const text = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 const amount = (v: string) => (v.trim() === "" || !(Number(v) >= 0) ? null : Number(v));
 
-function PlatformRow({ row, source, suggestion, onOwner }: { row: PlatformMonth; source: OwnerSource; suggestion?: OwnerSuggestion; onOwner: (owner: string) => void }) {
+function PlatformRow({ row, current, source, suggestion, onOwner }: { row: PlatformMonth; current: boolean; source: OwnerSource; suggestion?: OwnerSuggestion; onOwner: (owner: string) => void }) {
   const { addRecord, updateRecord } = useWorkspace();
   const rec = row.record;
   const saved = { backupsVerified: text(rec?.backupsVerified), patchesOnTime: text(rec?.patchesOnTime), cloudCost: text(rec?.cloudCost), budget: text(rec?.budget) };
@@ -190,22 +194,37 @@ function PlatformRow({ row, source, suggestion, onOwner }: { row: PlatformMonth;
   /** Where an automatic value came from; nothing once a person changed it. */
   const note = (field: "backupsVerified" | "patchesOnTime" | "cloudCost", key: string) =>
     isAuto(rec, field) && text(rec?.[key]) ? (
-      <p className="mt-1 line-clamp-3 max-w-44 text-[11px] text-muted" title={text(rec?.[key])}>
+      <p className="mt-1 line-clamp-3 max-w-36 text-[11px] text-muted" title={text(rec?.[key])}>
         Auto. {text(rec?.[key])}
       </p>
     ) : null;
   return (
     <tr className="border-b border-border/60 align-top last:border-0">
-      <td className="px-2.5 py-2 font-medium text-foreground">{row.platform}</td>
+      <td className="max-w-44 px-2.5 py-2 font-medium break-words text-foreground">{row.platform}</td>
       <td className="px-2.5 py-2">
-        <OwnerPicker platform={row.platform} value={row.owner} onChange={onOwner} source={source} className="h-8 w-44" />
+        <OwnerPicker platform={row.platform} value={row.owner} onChange={onOwner} source={source} className="h-8 w-40" />
         {!row.owner && suggestion ? (
-          <button type="button" onClick={() => onOwner(joinMulti(suggestion.owners))} className="mt-1 block max-w-44 text-left text-[11px] text-primary hover:underline">
+          <button type="button" onClick={() => onOwner(joinMulti(suggestion.owners))} className="mt-1 block max-w-40 text-left text-[11px] text-primary hover:underline">
             Use {suggestion.evidence}
           </button>
         ) : null}
       </td>
-      <td className="px-2.5 py-2 text-right tabular-nums text-muted">{row.uptime === null ? "No reading" : fmtPct(row.uptime, 2)}</td>
+      <td className="px-2.5 py-2 text-right tabular-nums text-muted">
+        {row.uptime !== null && !row.assumed ? (
+          <>
+            {fmtPct(row.uptime, 2)}
+            {row.record?.syncPortal ? <span className="block text-[11px]">{text(row.record.syncPortal)}</span> : null}
+          </>
+        ) : row.assumed || current ? (
+          // the next sync puts it on the owner's row
+          <span title="Web Insights has no reading for this platform, so it is taken as up">
+            {fmtPct(1, 0)}
+            <span className="block text-[11px]">Taken as up</span>
+          </span>
+        ) : (
+          "No reading"
+        )}
+      </td>
       <td className="px-2.5 py-2">
         {yesNo("backupsVerified", "backups verified")}
         {note("backupsVerified", "backupsNote")}
@@ -215,9 +234,9 @@ function PlatformRow({ row, source, suggestion, onOwner }: { row: PlatformMonth;
         {note("patchesOnTime", "patchesNote")}
       </td>
       <td className="px-2.5 py-2">
-        <div className="flex gap-1">
-          <Input type="number" min={0} aria-label={`${row.platform}: cloud cost`} placeholder="Cost" value={draft.cloudCost} onChange={set("cloudCost")} className="h-8 w-[4.25rem] px-2" />
-          <Input type="number" min={0} aria-label={`${row.platform}: budget`} placeholder="Budget" value={draft.budget} onChange={set("budget")} className="h-8 w-[4.25rem] px-2" />
+        <div className="flex flex-col gap-1">
+          <Input type="number" min={0} aria-label={`${row.platform}: cloud cost`} placeholder="Cost" value={draft.cloudCost} onChange={set("cloudCost")} className="h-8 w-24 px-2" />
+          <Input type="number" min={0} aria-label={`${row.platform}: budget`} placeholder="Budget" value={draft.budget} onChange={set("budget")} className="h-8 w-24 px-2" />
         </div>
         {note("cloudCost", "costNote")}
       </td>

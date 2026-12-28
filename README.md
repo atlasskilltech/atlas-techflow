@@ -410,6 +410,11 @@ must allow 50 MB uploads (e.g. nginx `client_max_body_size 52m;`). Files sent to
   checks. An owner set late is also credited with earlier months nobody owned. A month's row counts
   whenever the month overlaps the chosen period (the exported workbook's own formulas still need
   the 1st of the month to be inside it).
+- **No reading = taken as up** (`lib/sync/uptime-fill.ts`). Every platform with an owner gets an
+  uptime for the current month. A site filed under another spelling ("admission_portal" /
+  "Admission Portal") gives its reading; with none, the platform is taken as up: 100%, marked
+  *Taken as up* and in the row's remarks. A real reading, or one typed by hand, replaces it. Earlier
+  months are not filled. Portal Activity → Connections lists which platforms are read and which assumed.
 - **Backups, patches and cost from AWS and GitHub** (`lib/sync/infra-*.ts`), once a day and on **Sync
   now**, for every platform that has an owner. What can't be read stays blank, and a value a person
   changed is kept. The last check and its problems are listed under Portal Activity → Connections.

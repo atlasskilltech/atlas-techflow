@@ -167,6 +167,7 @@ export const UPTIME_OWNED_FIELDS = ["month", "platform", "uptime", "unplannedInc
 export function mergeHealth(stored: Record<string, unknown> | null, fresh: LogRecord, owner: string | null): LogRecord {
   const out: Record<string, unknown> = { ...(stored ?? {}) };
   for (const k of UPTIME_OWNED_FIELDS) out[k] = fresh[k] ?? null;
+  delete out.autoUptime; // a real reading: no longer assumed up (uptime-fill.ts)
   const current = String(out.owner ?? "").trim();
   const auto = String(out.autoOwner ?? "").trim();
   if (!current || current === auto) {

@@ -57,6 +57,7 @@ interface SyncStatus {
   }[];
   team: { email: string; name: string }[];
   aliases: { id: string; source: string; alias: string; memberEmail: string }[];
+  uptime?: { at: string; status: "ok" | "not_configured" | "error"; error?: string; sites: number; read: string[]; assumed: string[] } | null;
   infra?: { at: string; ok: boolean; platforms: number; updated: number; problems: string[] } | null;
   connections: {
     source: string;
@@ -776,9 +777,32 @@ function ConnectionsPanel({ status, onChanged }: { status: SyncStatus; onChanged
         {status.connections.map((c) => (
           <ConnectionRow key={c.source} conn={c} label={PORTALS[c.source] ?? c.source} onChanged={onChanged} />
         ))}
+        {status.uptime && <UptimeState report={status.uptime} />}
         {status.infra && <InfraStatus report={status.infra} />}
       </div>
     </Card>
+  );
+}
+
+/** Which platforms got their uptime from Web Insights, and which are taken as up. */
+function UptimeState({ report }: { report: NonNullable<SyncStatus["uptime"]> }) {
+  const problem =
+    report.status === "not_configured"
+      ? "Web Insights is not connected."
+      : report.status === "error"
+        ? `Web Insights could not be read: ${report.error ?? "no answer"}`
+        : report.sites === 0
+          ? "Web Insights lists no monitored production sites."
+          : null;
+  return (
+    <div className="space-y-1 px-4 py-3 text-xs text-muted sm:px-5">
+      <p>
+        Uptime last read {fmtDateTime(report.at)}: {report.sites} production site{report.sites === 1 ? "" : "s"} monitored.
+      </p>
+      {problem && <p className="text-amber">{problem}</p>}
+      {report.read.length > 0 && <p>Read from Web Insights: {report.read.join(", ")}.</p>}
+      {report.assumed.length > 0 && <p>No reading, so taken as up: {report.assumed.join(", ")}.</p>}
+    </div>
   );
 }
 

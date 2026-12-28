@@ -39,6 +39,11 @@ function rowMonth(r: LogRecord): string {
   return d ? monthKey(d) : "";
 }
 
+/** The 100% on this row is an assumption (no Web Insights reading), not a measurement. */
+export function uptimeAssumed(r: LogRecord): boolean {
+  return readNum(r.autoUptime) !== null && readNum(r.uptime) === readNum(r.autoUptime);
+}
+
 /** One platform's month, over all its rows (a synced uptime row and a typed one may both exist). */
 export interface PlatformMonth {
   platform: string;
@@ -46,6 +51,8 @@ export interface PlatformMonth {
   /** One name, or several joined with "; ": each is credited. */
   owner: string;
   uptime: number | null;
+  /** `uptime` is not measured: the platform is taken as up. */
+  assumed: boolean;
   /** The row the backup / patch / cost checks are on, else the one they should go on; null = none yet. */
   record: LogRecord | null;
   /** Both checks are filled in. */
@@ -69,12 +76,14 @@ export function platformMonths(state: Pick<WorkspaceState, "records" | "config">
       const mine = rows.filter((r) => readStr(r.platform).trim().toLowerCase() === platform.toLowerCase() && rowMonth(r) === month);
       const withChecks = mine.find((r) => readStr(r.backupsVerified) || readStr(r.patchesOnTime) || readNum(r.cloudCost) !== null);
       const record = withChecks ?? mine.find((r) => r.source === "sync") ?? mine[0] ?? null;
-      const uptimes = mine.map((r) => readNum(r.uptime)).filter((v): v is number => v !== null);
+      const measured = mine.filter((r) => readNum(r.uptime) !== null && !uptimeAssumed(r));
+      const uptimes = (measured.length ? measured : mine).map((r) => readNum(r.uptime)).filter((v): v is number => v !== null);
       return {
         platform,
         month,
         owner: (record && readStr(record.owner).trim()) || owners[platform] || "",
         uptime: uptimes.length ? uptimes.reduce((s, v) => s + v, 0) / uptimes.length : null,
+        assumed: !measured.length && uptimes.length > 0,
         record,
         checked: !!record && !!readStr(record.backupsVerified) && !!readStr(record.patchesOnTime),
         allOk: record ? platformAllOk(record) : null,

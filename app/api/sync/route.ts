@@ -13,6 +13,7 @@ import { isProductionSite, platformForSite } from "@/lib/sync/uptime";
 import { AWS, canReadAlerts, lastInfraReport } from "@/lib/sync/infra-store";
 import { readCosts, readResources } from "@/lib/sync/infra-aws";
 import { parseAwsKey, parseAwsSettings } from "@/lib/sync/infra-rules";
+import { lastUptimeStatus } from "@/lib/sync/uptime-store";
 import { monthOf } from "@/lib/sync/uptime";
 import { isAdmin } from "@/lib/auth/roles";
 
@@ -48,6 +49,7 @@ export async function GET() {
       }),
       // Keys are never sent back — only whether one is saved.
       connections: isAdmin(me.role) ? CONNECTION_IDS.map((id) => viewOf(conns.get(id), id)) : [],
+      uptime: isAdmin(me.role) ? await lastUptimeStatus() : null,
       infra: isAdmin(me.role) ? await lastInfraReport() : null,
       team: await listTeam(),
       aliases: await listAliases(),
