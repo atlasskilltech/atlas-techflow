@@ -5,6 +5,7 @@
  * one roster member, one review, a config patch) so several people can work
  * in the same workspace at once without overwriting each other's changes.
  */
+import { shortHash } from "@/lib/agent/proposal-wire";
 import { withReportedBy } from "@/lib/sync/map";
 import type { RowDataPacket } from "mysql2";
 import type {
@@ -371,4 +372,6 @@ export async function clearWorkspace(workspaceId: string): Promise<void> {
   await pool.query("DELETE FROM roster_techtrack WHERE workspace_id = ?", [workspaceId]);
   await pool.query("DELETE FROM reviews_techtrack WHERE workspace_id = ?", [workspaceId]);
   await pool.query("DELETE FROM workspaces_techtrack WHERE workspace_id = ?", [workspaceId]);
+  // TARA's saved briefs on the matrix (keyed as in lib/kpi/insights-store.ts)
+  await pool.query("DELETE FROM agent_settings_techtrack WHERE setting_key LIKE ?", [`matrix\\_ai:${shortHash(workspaceId)}:%`]);
 }

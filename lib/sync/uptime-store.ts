@@ -9,7 +9,7 @@ import { resolveConfig } from "@/lib/db/team-types";
 import type { ConfigState } from "@/lib/types";
 import { loadConnections } from "./connections";
 import { SYNC_WORKSPACE } from "./map";
-import { healthRecords, isProductionSite, mergeHealth, monthOf, observe, previousMonth, type UptimeRow, type WiAsset } from "./uptime";
+import { healthRecords, isProductionSite, lateOwner, mergeHealth, monthOf, observe, previousMonth, type UptimeRow, type WiAsset } from "./uptime";
 
 /** The connection id on Portal Activity → Connections. */
 export const WEBINSIGHT = "webinsight";
@@ -62,6 +62,28 @@ export interface UptimeReport {
   error?: string;
 }
 
+/**
+ * Earlier months' synced rows that nobody was credited with (the owner was set after the month
+ * ended): give them the platform's owner. A row that has an owner is never changed.
+ */
+async function creditEarlierMonths(workspaceId: string, owners: Record<string, string>, month: string): Promise<void> {
+  if (!Object.keys(owners).length) return;
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    "SELECT record_id, data FROM records_techtrack WHERE workspace_id = ? AND log_key = 'platformHealth' AND source = 'sync'",
+    [workspaceId],
+  );
+  for (const r of rows) {
+    const data = parse<Record<string, unknown>>(r.data, {});
+    const owner = lateOwner(data, owners, month);
+    if (!owner) continue;
+    await getPool().query("UPDATE records_techtrack SET data = ? WHERE workspace_id = ? AND record_id = ?", [
+      JSON.stringify({ ...data, owner, autoOwner: owner }),
+      workspaceId,
+      r.record_id,
+    ]);
+  }
+}
+
 /** One look at every production site, then refresh this month's Platform Health rows. */
 export async function runUptime(now: Date = new Date()): Promise<UptimeReport> {
   const conn = (await loadConnections()).get(WEBINSIGHT);
@@ -90,15 +112,16 @@ export async function runUptime(now: Date = new Date()): Promise<UptimeReport> {
     );
   }
 
-  // Platform Health Log: one row per platform for this month.
-  const [monthRows] = await pool.query<RowDataPacket[]>("SELECT * FROM uptime_techtrack WHERE month = ?", [month]);
-  const fresh = healthRecords(monthRows.map(toRow));
-  if (!fresh.length) return { status: "ok", sites: sites.length, records: 0 };
-
   const cfg = await resolveConfig(SYNC_WORKSPACE);
   if (!cfg) return { status: "ok", sites: sites.length, records: 0 };
   const [ws] = await pool.query<RowDataPacket[]>("SELECT config FROM workspaces_techtrack WHERE workspace_id = ?", [cfg.id]);
   const owners = parse<ConfigState>(ws[0]?.config, {} as ConfigState).platformOwners ?? {};
+  await creditEarlierMonths(cfg.id, owners, month);
+
+  // Platform Health Log: one row per platform for this month.
+  const [monthRows] = await pool.query<RowDataPacket[]>("SELECT * FROM uptime_techtrack WHERE month = ?", [month]);
+  const fresh = healthRecords(monthRows.map(toRow));
+  if (!fresh.length) return { status: "ok", sites: sites.length, records: 0 };
 
   const ids = fresh.map((r) => r.id);
   const [recRows] = await pool.query<RowDataPacket[]>(

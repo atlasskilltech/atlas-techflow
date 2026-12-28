@@ -1,7 +1,7 @@
 /** "Context metrics (not scored)" for the Individual Scorecard, per workbook. */
 import type { LogRecord, WorkspaceConfig, WorkspaceState } from "@/lib/types";
 import { addDays, fmtInr, fmtNum, round, toDate } from "@/lib/utils";
-import { average, count, inPeriod, ownedBy, sum } from "./calc";
+import { average, count, inPeriod, monthInPeriod, ownedBy, sum } from "./calc";
 import { ticketWithinSla } from "./derive";
 
 export interface ContextMetric {
@@ -81,8 +81,8 @@ export function contextMetrics({ config, state, member, start, end, today, now }
   const bugs = r.bugs ?? [];
   const ph = r.platformHealth ?? [];
   const costOver =
-    sum(ph, "cloudCost", (p) => inPeriod(p.month, start, end) && ownedBy(p, "owner", member)) -
-    sum(ph, "budget", (p) => inPeriod(p.month, start, end) && ownedBy(p, "owner", member));
+    sum(ph, "cloudCost", (p) => monthInPeriod(p.month, start, end) && ownedBy(p, "owner", member)) -
+    sum(ph, "budget", (p) => monthInPeriod(p.month, start, end) && ownedBy(p, "owner", member));
   return [
     { label: "Work items completed", display: int(count(workItems, (w) => inPeriod(w.completedDate, start, end) && ownedBy(w, "assignedTo", member))) },
     {
@@ -103,7 +103,7 @@ export function contextMetrics({ config, state, member, start, end, today, now }
       label: "Average bug resolution (hours)",
       display: fmtNum(average(bugs, "resolutionHours", (b) => inPeriod(b.resolvedAt, start, end) && ownedBy(b, "assignedTo", member)), 1),
     },
-    { label: "Unplanned downtime (minutes)", display: int(sum(ph, "downtimeMinutes", (p) => inPeriod(p.month, start, end) && ownedBy(p, "owner", member))) },
+    { label: "Unplanned downtime (minutes)", display: int(sum(ph, "downtimeMinutes", (p) => monthInPeriod(p.month, start, end) && ownedBy(p, "owner", member))) },
     { label: "Cloud cost vs budget", display: fmtInr(costOver) + (costOver > 0 ? " over" : costOver < 0 ? " under" : "") },
   ];
 }

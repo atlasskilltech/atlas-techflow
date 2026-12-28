@@ -1,5 +1,5 @@
 import type { KpiContext, KpiDef, LogDef, LogRecord, WorkspaceConfig } from "@/lib/types";
-import { average, count, flagRatio, inPeriod, ownedBy, share } from "@/lib/kpi/calc";
+import { average, count, flagRatio, inPeriod, monthInPeriod, ownedBy, share } from "@/lib/kpi/calc";
 import { bugWithinSla, effectiveStoryPoints, ratingCounted, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
 import { toDate } from "@/lib/utils";
 
@@ -158,18 +158,18 @@ const kpis: KpiDef[] = [
   },
   {
     id: "in_uptime",
-    source: { log: "platformHealth", date: "month", credit: "owner", uses: ["uptime"] },
+    source: { log: "platformHealth", date: "month", monthly: true, credit: "owner", uses: ["uptime"] },
     name: "Infra: Platform uptime",
     shortName: "Platform uptime",
     area: "Infra",
     unit: "ratio",
     measure: "Average monthly uptime of the platforms the person owns.",
     actual: (c) =>
-      average(platformHealth(c), "uptime", (r) => inPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member)),
+      average(platformHealth(c), "uptime", (r) => monthInPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member)),
   },
   {
     id: "in_compliance",
-    source: { log: "platformHealth", date: "month", credit: "owner", uses: ["backupsVerified", "patchesOnTime", "cloudCost", "budget"] },
+    source: { log: "platformHealth", date: "month", monthly: true, credit: "owner", uses: ["backupsVerified", "patchesOnTime", "cloudCost", "budget"] },
     name: "Infra: Backup, patching & cost compliance",
     shortName: "Backup / patch / cost compliance",
     area: "Infra",
@@ -178,7 +178,7 @@ const kpis: KpiDef[] = [
     actual: (c) =>
       flagRatio(
         platformHealth(c),
-        (r) => inPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member),
+        (r) => monthInPeriod(r.month, c.start, c.end) && ownedBy(r, "owner", c.member),
         platformAllOk,
       ),
   },
