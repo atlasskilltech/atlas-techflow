@@ -16,6 +16,8 @@ import { filterOptions, type ComboOption } from "@/lib/ui/combobox-filter";
 export type { ComboOption };
 
 const PANEL_MAX = 320;
+/** The list is at least this wide (or the screen, on a phone), however narrow its box is. */
+const PANEL_MIN_W = 340;
 /** A coloured choice (ComboOption.pill), shaped like the table's status tags. */
 const PILL = "inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-xs font-medium";
 
@@ -116,8 +118,8 @@ export function Combobox({
     const r = t.getBoundingClientRect();
     const below = window.innerHeight - r.bottom - 8;
     const above = r.top - 8;
-    const width = Math.max(r.width, 240);
-    const left = Math.min(r.left, window.innerWidth - width - 8);
+    const width = Math.min(Math.max(r.width, PANEL_MIN_W), window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     if (below < 220 && above > below) {
       setPos({ left, width, bottom: window.innerHeight - r.top + 4, maxH: Math.min(PANEL_MAX, above) });
     } else {
@@ -204,8 +206,10 @@ export function Combobox({
     };
   }, [open, place]);
 
+  // the list is drawn once its place is known, which on the first opening is a render later
+  const placed = pos !== null;
   useEffect(() => {
-    if (!open) return;
+    if (!open || !placed) return;
     (searchable ? searchRef.current : listRef.current)?.focus();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
@@ -214,7 +218,7 @@ export function Combobox({
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open, searchable, close]);
+  }, [open, placed, searchable, close]);
 
   // keep the highlighted row in view
   useEffect(() => {
@@ -280,7 +284,7 @@ export function Combobox({
         {multiple && values.length > 0 ? (
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {values.slice(0, 2).map((v) => (
-              <span key={v} className={cn("max-w-[9rem] truncate rounded-md px-1.5 py-0.5 text-xs font-medium", pillOf(v) ? cn("border", pillOf(v)) : "bg-primary/15 text-primary")}>
+              <span key={v} className={cn(values.length > 1 ? "max-w-[9rem]" : "max-w-full", "truncate rounded-md px-1.5 py-0.5 text-xs font-medium", pillOf(v) ? cn("border", pillOf(v)) : "bg-primary/15 text-primary")}>
                 {labelOf(v)}
               </span>
             ))}
@@ -413,9 +417,9 @@ export function Combobox({
                             {o.pill ? (
                               <span className={cn(PILL, o.pill)}>{o.label}</span>
                             ) : (
-                              <span className="block truncate">{o.label}</span>
+                              <span className="block break-words">{o.label}</span>
                             )}
-                            {o.hint ? <span className="block truncate text-[11px] font-normal text-muted">{o.hint}</span> : null}
+                            {o.hint ? <span className="block break-words text-[11px] font-normal text-muted">{o.hint}</span> : null}
                           </span>
                           {isSel && !multiple ? <Check className="h-4 w-4 shrink-0" /> : null}
                           {manage && mine ? <span className="w-12 shrink-0" aria-hidden /> : null}
