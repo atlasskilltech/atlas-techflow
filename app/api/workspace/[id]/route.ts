@@ -17,6 +17,7 @@ import {
   memberByEmail,
   patchConfig,
   renameInRecords,
+  renamePlatformOwner,
   reorderMembers,
   upsertReview,
   writeMember,
@@ -252,6 +253,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         await writeMember(id, m);
         // Keep existing entries credited to them after a rename.
         await renameInRecords(id, ownerFields(config), prev.name, m.name);
+        if (prev.name !== m.name) await renamePlatformOwner(id, prev.name, m.name);
         break;
       }
 

@@ -262,7 +262,7 @@ export interface ConfigState {
   storyPointDefaults?: Record<string, number>;
   /** Days from "Date created" to a work item's committed date, by work type. Absent = the team type's defaults. */
   turnaroundDays?: Record<string, number>;
-  /** Who owns each platform (roster name), for the uptime rows filled from Web Insights. */
+  /** Who owns each platform (roster names, several joined with "; "), for the uptime rows filled from Web Insights. */
   platformOwners?: Record<string, string>;
   /** KPIs that are N/A for one person (roster member id → KPI ids), on top of their role group's weights. */
   memberNa?: Record<string, string[]>;

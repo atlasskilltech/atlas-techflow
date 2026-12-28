@@ -14,6 +14,9 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Combobox } from "@/components/ui/combobox";
 import { departmentFromPeople, departmentLine, dependentValue, hrOptions } from "@/lib/log/hr-options";
 import { hasValue, joinMulti, splitMulti } from "@/lib/log/multi";
+import { useOwnerSource } from "@/components/kpi/owner-picker";
+import { ownerOptions } from "@/lib/hr/owner-options";
+import { HEALTH_LOG } from "@/lib/kpi/infra";
 import { useHrDirectory } from "./use-hr-directory";
 import { useMyOptions } from "./use-my-options";
 import { cleanOther, matchExisting, mergeChoices } from "@/lib/log/other";
@@ -145,6 +148,9 @@ export function LogEntryForm({
   };
 
   const hrDir = useHrDirectory(open && log.fields.some((f) => f.hrSource));
+  // platform owners are picked from HRMS, stored under their roster name
+  const isHealth = log.key === HEALTH_LOG;
+  const ownerSource = useOwnerSource(config.id, open && isHealth);
   const mine = useMyOptions(config.id, open && log.fields.some((f) => f.allowOther));
   const dir = hrDir?.source === "hr" ? hrDir : null;
   // department fields filled in from the people picked (not shown in the form)
@@ -254,7 +260,10 @@ export function LogEntryForm({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {log.fields.filter((f) => !f.auto && !hiddenKeys.has(f.key)).map((f) => {
-          const hr = hrOptions(f, dir, form);
+          const hr =
+            isHealth && f.key === "owner" && ownerSource.from !== "loading"
+              ? ownerOptions(ownerSource.people, ownerSource.onTeam, splitMulti(form[f.key]))
+              : hrOptions(f, dir, form);
           const base = f.type === "select" || f.type === "yesno" ? optionsFor(f, config, roster, lists) : [];
           const choices = f.allowOther
             ? mergeChoices(base, f.listKey ? (mine.lists[f.listKey] ?? []) : [], f.multiple ? splitMulti(form[f.key]) : form[f.key] ? [form[f.key]] : [])

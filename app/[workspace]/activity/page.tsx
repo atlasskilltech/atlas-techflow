@@ -12,7 +12,7 @@ import { DateRangeFilter, FilterBar, FilterSelect, SearchFilter } from "@/compon
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { categoryOf, cleanTitle, portalLabel, titleMeta, typeLabel } from "@/lib/sync/display";
 import { useToast } from "@/components/ui/toast";
-import { fmtDate, fmtKnownTime, istDay } from "@/lib/utils";
+import { fmtDateTime, fmtDate, fmtKnownTime, istDay } from "@/lib/utils";
 import { isAdmin as isAdminRole } from "@/lib/auth/roles";
 import { Section, StatGrid, StatTile, TABLE_HEAD } from "@/components/ui/summary";
 import { PersonTag, StatusTag, ValueTag } from "@/components/ui/tags";
@@ -57,6 +57,7 @@ interface SyncStatus {
   }[];
   team: { email: string; name: string }[];
   aliases: { id: string; source: string; alias: string; memberEmail: string }[];
+  infra?: { at: string; ok: boolean; platforms: number; updated: number; problems: string[] } | null;
   connections: {
     source: string;
     baseUrl: string;
@@ -79,7 +80,11 @@ const CONNECT_HELP: Record<string, { url: string; key: string }> = {
     url: "https://<procurement domain>/agent-api",
     key: "Procurement → Users & Access → AI Access → create an IntelligenceOS key with Read only access",
   },
-  github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents, Pull requests and Actions (Actions = releases)" },
+  github: { url: "atlasskilltech", key: "GitHub → Settings → Developer settings → fine-grained token, read-only Contents, Pull requests, Actions (releases) and Dependabot alerts (patches on time)" },
+  aws: {
+    url: "ap-south-1",
+    key: "AWS → IAM → a user with only the read-only policy in the README → Security credentials → Create access key. Tag each server and database Platform = its platform here (\"CRM + HRMS\" when they share it, \"Shared\" for all), and switch that tag on under Billing → Cost allocation tags.",
+  },
   webinsight: {
     url: "https://<web insights domain>/api/agent-api",
     key: "Web Insights → Settings → Agent API → generate a key with scope operations.read (Backend & server). Feeds platform uptime into the Platform Health Log.",
@@ -96,6 +101,7 @@ const PORTALS: Record<string, string> = {
   github: "GitHub",
   techtrack: "TechTrack",
   webinsight: "Web Insights (uptime)",
+  aws: "AWS (backups, patches, cost)",
 };
 
 const DONE = new Set(["resolved", "closed", "invalid", "merged"]);
@@ -390,7 +396,7 @@ export default function PortalActivityPage() {
               value={portal}
               onChange={setPortal}
               options={Object.entries(PORTALS)
-                .filter(([id]) => id !== "webinsight")
+                .filter(([id]) => id !== "webinsight" && id !== "aws")
                 .map(([id, label]) => ({ value: id, label }))}
             />
             <FilterSelect
@@ -770,8 +776,27 @@ function ConnectionsPanel({ status, onChanged }: { status: SyncStatus; onChanged
         {status.connections.map((c) => (
           <ConnectionRow key={c.source} conn={c} label={PORTALS[c.source] ?? c.source} onChanged={onChanged} />
         ))}
+        {status.infra && <InfraStatus report={status.infra} />}
       </div>
     </Card>
+  );
+}
+
+/** What the last daily check of backups, patches and cost could and could not read. */
+function InfraStatus({ report }: { report: NonNullable<SyncStatus["infra"]> }) {
+  return (
+    <div className="px-4 py-3 text-xs text-muted sm:px-5">
+      <p>
+        Backups, patches and cost last checked {fmtDateTime(report.at)}: {report.platforms} platform{report.platforms === 1 ? "" : "s"} with an owner, {report.updated} updated.
+      </p>
+      {report.problems.length ? (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber">
+          {report.problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -789,6 +814,10 @@ function ConnectionRow({
   const isGithub = conn.source === "github";
   const [baseUrl, setBaseUrl] = useState(conn.baseUrl);
   const [key, setKey] = useState("");
+  // AWS: a key has two parts and the address holds the region and the dollar rate
+  const isAws = conn.source === "aws";
+  const [keyId, setKeyId] = useState("");
+  const [region, rate] = [baseUrl.split(";")[0], (baseUrl.split(";")[1] ?? "").replace("usd=", "")];
   const [enabled, setEnabled] = useState(conn.enabled || !conn.hasSecret);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -799,7 +828,7 @@ function ConnectionRow({
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, source: conn.source, baseUrl, key, enabled }),
+        body: JSON.stringify({ action, source: conn.source, baseUrl, key: isAws && (key || keyId) ? `${keyId.trim()}:${key.trim()}` : key, enabled }),
       });
       const data = await res.json().catch(() => ({}));
       if (action === "connection.test") {
@@ -810,6 +839,7 @@ function ConnectionRow({
       if (data.warning) toast.error(String(data.warning));
       else toast.success(action === "connection.delete" ? `${label} disconnected.` : `${label} saved. It syncs within 2 minutes.`);
       setKey("");
+      setKeyId("");
       await onChanged();
     } finally {
       setBusy(false);
@@ -830,17 +860,23 @@ function ConnectionRow({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
+          value={isAws ? region : baseUrl}
+          onChange={(e) => setBaseUrl(isAws ? `${e.target.value};usd=${rate}` : e.target.value)}
           placeholder={help?.url ?? "https://…"}
           className="h-9 min-w-64 flex-1"
-          aria-label={isGithub ? "GitHub organisation" : "API address"}
+          aria-label={isGithub ? "GitHub organisation" : isAws ? "AWS region" : "API address"}
         />
+        {isAws && (
+          <>
+            <Input value={rate} onChange={(e) => setBaseUrl(`${region};usd=${e.target.value}`)} placeholder="₹ per US$" inputMode="decimal" className="h-9 w-28" aria-label="Rupees per US dollar" />
+            <Input value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder="Access key ID" className="h-9 min-w-44 flex-1" autoComplete="off" aria-label="AWS access key ID" />
+          </>
+        )}
         <Input
           type="password"
           value={key}
           onChange={(e) => setKey(e.target.value)}
-          placeholder={conn.hasSecret ? "Key saved — paste a new one to replace" : isGithub ? "GitHub token" : "API key"}
+          placeholder={conn.hasSecret ? "Key saved — paste a new one to replace" : isGithub ? "GitHub token" : isAws ? "Secret access key" : "API key"}
           className="h-9 min-w-56 flex-1"
           autoComplete="off"
           aria-label="API key"

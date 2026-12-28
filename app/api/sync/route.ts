@@ -10,6 +10,10 @@ import { fetchFeed } from "@/lib/sync/sources/portal-api";
 import { canReadActions, listOwnerRepos } from "@/lib/sync/sources/github";
 import { fetchWebInsightAssets, WEBINSIGHT } from "@/lib/sync/uptime-store";
 import { isProductionSite, platformForSite } from "@/lib/sync/uptime";
+import { AWS, canReadAlerts, lastInfraReport } from "@/lib/sync/infra-store";
+import { readCosts, readResources } from "@/lib/sync/infra-aws";
+import { parseAwsKey, parseAwsSettings } from "@/lib/sync/infra-rules";
+import { monthOf } from "@/lib/sync/uptime";
 import { isAdmin } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
@@ -44,6 +48,7 @@ export async function GET() {
       }),
       // Keys are never sent back — only whether one is saved.
       connections: isAdmin(me.role) ? CONNECTION_IDS.map((id) => viewOf(conns.get(id), id)) : [],
+      infra: isAdmin(me.role) ? await lastInfraReport() : null,
       team: await listTeam(),
       aliases: await listAliases(),
     });
@@ -101,7 +106,10 @@ export async function POST(req: NextRequest) {
         if (!isAdmin(me.role)) return adminOnly();
         if (!CONNECTION_IDS.includes(source)) return json({ error: "Unknown portal." }, 400);
         let baseUrl = String(body.baseUrl ?? "").trim();
-        if (source !== "github") {
+        if (source === AWS) {
+          if (!parseAwsSettings(baseUrl)) return json({ error: "Enter a region like ap-south-1, and the ₹ per US$ rate as a number." }, 400);
+          if (body.key?.trim() && !parseAwsKey(body.key)) return json({ error: "Enter both the access key ID and the secret access key." }, 400);
+        } else if (source !== "github") {
           const clean = cleanBaseUrl(baseUrl);
           if (clean === null) return json({ error: "Enter a valid https:// address." }, 400);
           baseUrl = clean;
@@ -132,14 +140,28 @@ export async function POST(req: NextRequest) {
             }
             const repos = `${found.length}${found.length >= 100 ? "+" : ""} repos readable under ${org}`;
             const actions = await canReadActions(key, org, found);
+            const alerts = await canReadAlerts(key, org, found);
             return json(
               actions && !actions.ok
                 ? { ok: false, message: `GitHub token works (${repos}), but it can't read Actions on ${actions.repo}, so releases (Promote to Production / deploy runs) won't be counted. Give the token read access to Actions.` }
-                : { ok: true, message: `GitHub token works — ${repos}, Actions readable (releases are counted).` },
+                : { ok: true, message: `GitHub token works — ${repos}, Actions readable (releases are counted). ${alerts ? "Dependabot alerts readable (patches are checked)." : "Dependabot alerts are not readable, so Patches on time stays by hand: give the token read access to Dependabot alerts and turn them on in the repos."}` },
             );
           } catch (e) {
             return json({ ok: false, message: e instanceof Error ? e.message : "GitHub could not be reached." });
           }
+        }
+        if (source === AWS) {
+          const creds = parseAwsKey(key);
+          const settings = parseAwsSettings(body.baseUrl ?? saved?.baseUrl);
+          if (!creds) return json({ ok: false, message: "Enter both the access key ID and the secret access key." });
+          if (!settings) return json({ ok: false, message: "Enter a region like ap-south-1, and the ₹ per US$ rate as a number." });
+          const now = new Date();
+          const [res, cost] = await Promise.all([readResources(creds, settings.regions), readCosts(creds, settings, monthOf(now), now)]);
+          const problems = [...res.problems, ...cost.problems];
+          const tags = [...new Set([...res.resources.map((r) => r.tag), ...cost.costs.map((c) => c.tag)].filter(Boolean))];
+          const servers = res.resources.filter((r) => r.kind === "server").length;
+          const found = `${servers} running server${servers === 1 ? "" : "s"} and ${res.resources.length - servers} database${res.resources.length - servers === 1 ? "" : "s"}. ${tags.length ? `Platform tags: ${tags.join(", ")}.` : "No Platform tags found."}`;
+          return json({ ok: !problems.length, message: `${problems.length ? "Partly readable" : "Connected"} — ${found}${problems.length ? ` ${problems.join(". ")}` : ""}` });
         }
         const baseUrl = cleanBaseUrl(body.baseUrl ?? saved?.baseUrl ?? "");
         if (!baseUrl) return json({ ok: false, message: "Enter the portal's API address first." });

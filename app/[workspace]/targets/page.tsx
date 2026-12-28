@@ -10,13 +10,14 @@ import Link from "next/link";
 import { useAuth } from "@/components/providers/auth";
 import { can } from "@/lib/auth";
 import type { ConfigState, ExtraKpi, KpiTargets } from "@/lib/types";
+import { OwnerPicker, useOwnerSource } from "@/components/kpi/owner-picker";
 import { individualKpis, withKpiSettings } from "@/lib/kpi/settings";
 import { toggleWeight } from "@/lib/kpi/weights";
 import { KpiEditor, type KpiScope } from "@/components/targets/kpi-editor";
 import { downloadTargetsExcel } from "@/lib/export/targets";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select, Switch } from "@/components/ui/field";
+import { Input, Switch } from "@/components/ui/field";
 import { RoleTargets, AllRolesGlance } from "@/components/targets/role-targets";
 import { KpiGuide } from "@/components/targets/kpi-guide";
 import { ListsEditor } from "@/components/targets/list-editor";
@@ -84,6 +85,7 @@ export default function TargetsPage() {
   const cfg = draft;
   // The team type with the KPIs renamed / added in the draft: what this page shows.
   const config = useMemo(() => withKpiSettings(baseConfig, draft), [baseConfig, draft]);
+  const ownerSource = useOwnerSource(baseConfig.id, !!baseConfig.defaultStoryPoints);
   const [editor, setEditor] = useState<{ editing: ExtraKpi | null } | null>(null);
 
   // Pick up a fresh copy from the server (another tab, a reload) while there is nothing unsaved.
@@ -561,7 +563,7 @@ export default function TargetsPage() {
           <Card className="overflow-hidden">
             <CardHeader
               title="Platform owners"
-              subtitle="Platform uptime is read from Web Insights (Portal Activity → Connections) into the Platform Health Log, one row per platform per month. The owner chosen here is credited with that platform's uptime. Changing the owner on a row by hand keeps it."
+              subtitle="Platform uptime is read from Web Insights (Portal Activity → Connections) into the Platform Health Log, one row per platform per month. Owners come from HRMS; every owner chosen here is credited with that platform's uptime and checks. Changing the owner on a row by hand keeps it."
             />
             {(() => {
               const platforms = [
@@ -584,30 +586,24 @@ export default function TargetsPage() {
               return (
                 <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
                   {platforms.map((p) => (
-                    <label key={p} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+                    <div key={p} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
                       <span className="truncate text-muted" title={p}>
                         {p}
                       </span>
-                      <Select
-                        aria-label={`${p} owner`}
+                      <OwnerPicker
+                        platform={p}
                         disabled={!canEdit}
                         value={cfg.platformOwners[p] ?? ""}
-                        onChange={(e) => {
+                        source={ownerSource}
+                        onChange={(v) => {
                           const next = { ...cfg.platformOwners };
-                          if (e.target.value) next[p] = e.target.value;
+                          if (v) next[p] = v;
                           else delete next[p];
                           patch({ platformOwners: next });
                         }}
                         className="h-8 w-48 shrink-0"
-                      >
-                        <option value="">No owner</option>
-                        {state.roster.map((m) => (
-                          <option key={m.id} value={m.name}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
+                      />
+                    </div>
                   ))}
                 </div>
               );
