@@ -8,6 +8,10 @@ import { ensureSchema, getPool } from "@/lib/db/mysql";
 import { resolveConfig } from "@/lib/db/team-types";
 import type { ConfigState } from "@/lib/types";
 import { loadConnections } from "./connections";
+import { getSetting, putSetting } from "@/lib/agent/settings-store";
+import { insertRecords, listLogRecords, writeRecord } from "@/lib/db/workspace";
+import { HEALTH_LOG, platformMonths } from "@/lib/kpi/infra";
+import { fillUptime } from "./uptime-fill";
 import { SYNC_WORKSPACE } from "./map";
 import { healthRecords, isProductionSite, lateOwner, mergeHealth, monthOf, observe, previousMonth, type UptimeRow, type WiAsset } from "./uptime";
 
@@ -145,4 +149,49 @@ export async function runUptime(now: Date = new Date()): Promise<UptimeReport> {
     }
   }
   return { status: "ok", sites: sites.length, records: fresh.length };
+}
+
+/** What the last sync read, for Portal Activity → Connections. */
+export interface UptimeStatus {
+  at: string;
+  status: UptimeReport["status"];
+  error?: string;
+  sites: number;
+  /** Platforms with an owner and a real reading this month. */
+  read: string[];
+  /** Platforms with an owner taken as up. */
+  assumed: string[];
+}
+
+const STATUS_KEY = "uptime_status";
+export const lastUptimeStatus = () => getSetting<UptimeStatus>(STATUS_KEY);
+
+/**
+ * After runUptime(), connected or not: gives every platform with an owner an uptime for this month
+ * (see uptime-fill.ts) and keeps the status shown on Portal Activity.
+ */
+export async function fillMissingUptime(report: UptimeReport, now: Date = new Date()): Promise<void> {
+  const cfg = await resolveConfig(SYNC_WORKSPACE);
+  if (!cfg) return;
+  const pool = getPool();
+  const [ws] = await pool.query<RowDataPacket[]>("SELECT config FROM workspaces_techtrack WHERE workspace_id = ?", [cfg.id]);
+  if (!ws.length) return;
+  const config = parse<ConfigState>(ws[0].config, {} as ConfigState);
+  const month = monthOf(now);
+  const [siteRows] = await pool.query<RowDataPacket[]>("SELECT * FROM uptime_techtrack WHERE month = ?", [month]);
+  const plan = fillUptime(await listLogRecords(cfg.id, HEALTH_LOG), config.platformOwners ?? {}, siteRows.map(toRow), month);
+  for (const r of plan.update) await writeRecord(cfg.id, r);
+  await insertRecords(cfg.id, HEALTH_LOG, plan.insert);
+
+  const after = await listLogRecords(cfg.id, HEALTH_LOG);
+  const owned = platformMonths({ records: { [HEALTH_LOG]: after }, config }, month).filter((p) => p.owner);
+  const status: UptimeStatus = {
+    at: now.toISOString(),
+    status: report.status,
+    ...(report.error ? { error: report.error.slice(0, 300) } : {}),
+    sites: report.sites,
+    read: owned.filter((p) => p.uptime !== null && !p.assumed).map((p) => p.platform),
+    assumed: owned.filter((p) => p.assumed).map((p) => p.platform),
+  };
+  await putSetting(STATUS_KEY, status, null);
 }
