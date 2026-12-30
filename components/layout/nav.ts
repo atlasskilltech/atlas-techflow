@@ -27,6 +27,13 @@ export interface NavItem {
   label: string;
   href: string; // relative to /[workspace]
   icon: LucideIcon;
+  /** Other pages this item stays highlighted on (the Work Item Log on the Bug & Incident Log's address). */
+  also?: string[];
+}
+
+/** Whether the page at `pathname` belongs to this item. */
+export function navMatches(item: NavItem, pathname: string): boolean {
+  return [item.href, ...(item.also ?? [])].some((h) => pathname === h || pathname.startsWith(h + "/"));
 }
 
 export interface NavSection {
@@ -58,11 +65,15 @@ export function buildNav(config: WorkspaceConfig, role?: Role): NavSection[] {
     },
     {
       heading: "Logs",
-      items: config.logs.map((log) => ({
-        label: log.label,
-        href: `${base}/logs/${log.key}`,
-        icon: ClipboardList,
-      })),
+      // The Bug & Incident Log is a tab of the Work Item Log where a team has both (its address still opens there).
+      items: config.logs
+        .filter((log) => !(log.key === "bugs" && config.logs.some((l) => l.key === "workItems")))
+        .map((log) => ({
+          label: log.label,
+          href: `${base}/logs/${log.key}`,
+          icon: ClipboardList,
+          ...(log.key === "workItems" && config.logs.some((l) => l.key === "bugs") ? { also: [`${base}/logs/bugs`] } : {}),
+        })),
     },
     {
       heading: "Manage",

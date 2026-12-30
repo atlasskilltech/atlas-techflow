@@ -8,7 +8,7 @@ import type { WorkspaceConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/brand";
 import { useAuth } from "@/components/providers/auth";
-import { buildNav, allNavItems } from "./nav";
+import { buildNav, allNavItems, navMatches } from "./nav";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 import { UserMenu } from "./user-menu";
 import { ThemeToggle } from "./theme-toggle";
@@ -72,7 +72,7 @@ function NavLinks({
           ) : null}
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(item.href + "/");
+              const active = navMatches(item, pathname);
               const Icon = item.icon;
               return (
                 <li key={item.href}>
@@ -114,7 +114,7 @@ function NavLinks({
 function Breadcrumbs({ config }: { config: WorkspaceConfig }) {
   const pathname = usePathname();
   const { user } = useAuth();
-  const item = allNavItems(config, user?.role).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  const item = allNavItems(config, user?.role).find((i) => navMatches(i, pathname));
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-sm">
       <span className="truncate font-medium text-muted">{config.name}</span>

@@ -34,8 +34,10 @@ export default function LogPage() {
   const { user } = useAuth();
   const logKey = String(params.log);
   const log = config.logs.find((l) => l.key === logKey);
-  // The Work Item Log also shows the Bug & Incident Log, and both together, where the team has both.
-  const combined = logKey === "workItems" && config.logs.some((l) => l.key === "bugs");
+  // The Work Item Log also shows the Bug & Incident Log, and both together, where the team has both;
+  // the Bug & Incident Log's own address opens it on that tab (notifications and drill-downs link there).
+  const workLog = config.logs.find((l) => l.key === "workItems");
+  const combined = (logKey === "workItems" || logKey === "bugs") && !!workLog && config.logs.some((l) => l.key === "bugs");
 
   if (!log) {
     return (
@@ -45,7 +47,7 @@ export default function LogPage() {
     );
   }
 
-  if (combined) return <WorkItemsWithBugs userId={user?.id ?? ""} label={log.label} />;
+  if (combined) return <WorkItemsWithBugs userId={user?.id ?? ""} label={workLog!.label} logKey={logKey} />;
 
   return (
     <div>
@@ -56,12 +58,19 @@ export default function LogPage() {
   );
 }
 
-function WorkItemsWithBugs({ userId, label }: { userId: string; label: string }) {
+function WorkItemsWithBugs({ userId, label, logKey }: { userId: string; label: string; logKey: string }) {
   const [view, setView] = useState<View>(() => {
+    if (logKey === "bugs") return "bugs";
     if (typeof window === "undefined") return "workItems";
     const v = new URLSearchParams(window.location.search).get("view");
     return v === "bugs" || v === "all" ? v : "workItems";
   });
+  // a link to the Bug & Incident Log while this page is open (e.g. a notification): show the Bugs tab
+  const [seenLog, setSeenLog] = useState(logKey);
+  if (seenLog !== logKey) {
+    setSeenLog(logKey);
+    if (logKey === "bugs") setView("bugs");
+  }
   const [adding, setAdding] = useState<"workItems" | "bugs" | null>(null);
   const workCount = useVisibleRecords("workItems").length;
   const bugCount = useVisibleRecords("bugs").length;
@@ -69,6 +78,8 @@ function WorkItemsWithBugs({ userId, label }: { userId: string; label: string })
   const show = (v: View) => {
     setView(v);
     const url = new URL(window.location.href);
+    // reached on the Bug & Incident Log's address: changing tab moves to the Work Item Log's
+    url.pathname = url.pathname.replace(/\/logs\/bugs$/, "/logs/workItems");
     if (v === "workItems") url.searchParams.delete("view");
     else url.searchParams.set("view", v);
     window.history.replaceState(window.history.state, "", url);
