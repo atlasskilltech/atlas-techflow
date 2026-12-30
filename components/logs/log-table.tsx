@@ -145,7 +145,16 @@ function sortValue(field: LogDef["fields"][number] | undefined, v: LogValue | un
   return String(v).toLowerCase();
 }
 
-export function LogTable({ logKey }: { logKey: string }) {
+export function LogTable({
+  logKey,
+  startAdding = false,
+  onAddStarted,
+}: {
+  logKey: string;
+  /** Open the "Add" form once mounted (the Work Item Log's "Add ticket" on All tickets). */
+  startAdding?: boolean;
+  onAddStarted?: () => void;
+}) {
   const { config, state, now, myMember, addRecord, updateRecord, deleteRecord, importRecords } = useWorkspace();
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -254,6 +263,17 @@ export function LogTable({ logKey }: { logKey: string }) {
   const [importOpen, setImportOpen] = useState(false);
   const [viewing, setViewing] = useState<LogRecord | undefined>(undefined);
   const [copying, setCopying] = useState<LogRecord | undefined>(undefined);
+  useEffect(() => {
+    if (!startAdding) return;
+    onAddStarted?.();
+    if (!canAdd) return;
+    // opened from outside (the All tickets tab), once
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEditing(undefined);
+    setCopying(undefined);
+    setFormOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startAdding]);
   // A notification asks for one entry: ?open=<id> in the URL, or an event when this page is already open.
   const [openId, setOpenId] = useState<string | null>(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("open"),

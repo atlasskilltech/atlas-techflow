@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useWorkspace } from "@/components/providers/workspace-store";
 import { PageHeader } from "@/components/ui/misc";
 import { Card } from "@/components/ui/card";
+import { Segmented } from "@/components/ui/filters";
 import { LogTable } from "@/components/logs/log-table";
+import { CombinedTickets, useVisibleRecords } from "@/components/logs/combined-tickets";
 import { useAuth } from "@/components/providers/auth";
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -17,12 +20,22 @@ const DESCRIPTIONS: Record<string, string> = {
   platformHealth: "One row per platform per month. Rows turn red when a monthly check fails.",
 };
 
+type View = "workItems" | "bugs" | "all";
+
+const VIEW_DESCRIPTIONS: Record<View, string> = {
+  workItems: DESCRIPTIONS.workItems,
+  bugs: DESCRIPTIONS.bugs,
+  all: "Work items and bugs / incidents together, with one count. Each log keeps its own fields, SLA and KPIs.",
+};
+
 export default function LogPage() {
   const params = useParams();
   const { config } = useWorkspace();
   const { user } = useAuth();
   const logKey = String(params.log);
   const log = config.logs.find((l) => l.key === logKey);
+  // The Work Item Log also shows the Bug & Incident Log, and both together, where the team has both.
+  const combined = logKey === "workItems" && config.logs.some((l) => l.key === "bugs");
 
   if (!log) {
     return (
@@ -32,11 +45,73 @@ export default function LogPage() {
     );
   }
 
+  if (combined) return <WorkItemsWithBugs userId={user?.id ?? ""} label={log.label} />;
+
   return (
     <div>
       <PageHeader title={log.label} description={DESCRIPTIONS[logKey]} />
       {/* re-mounted per log and person, so each starts from its own saved filters */}
       <LogTable key={`${logKey}:${user?.id ?? ""}`} logKey={logKey} />
+    </div>
+  );
+}
+
+function WorkItemsWithBugs({ userId, label }: { userId: string; label: string }) {
+  const [view, setView] = useState<View>(() => {
+    if (typeof window === "undefined") return "workItems";
+    const v = new URLSearchParams(window.location.search).get("view");
+    return v === "bugs" || v === "all" ? v : "workItems";
+  });
+  const [adding, setAdding] = useState<"workItems" | "bugs" | null>(null);
+  const workCount = useVisibleRecords("workItems").length;
+  const bugCount = useVisibleRecords("bugs").length;
+
+  const show = (v: View) => {
+    setView(v);
+    const url = new URL(window.location.href);
+    if (v === "workItems") url.searchParams.delete("view");
+    else url.searchParams.set("view", v);
+    window.history.replaceState(window.history.state, "", url);
+  };
+
+  return (
+    <div>
+      <PageHeader title={label} description={VIEW_DESCRIPTIONS[view]} />
+      <div className="mb-3">
+        <Segmented
+          aria-label="Which tickets"
+          value={view}
+          onChange={show}
+          options={[
+            { value: "workItems", label: "Work items", count: workCount },
+            { value: "bugs", label: "Bugs & incidents", count: bugCount },
+            { value: "all", label: "All tickets", count: workCount + bugCount, hint: "Work items + bugs / incidents" },
+          ]}
+        />
+      </div>
+      {view === "all" ? (
+        <CombinedTickets
+          onOpen={(t) => {
+            // the log's table opens ?open=<id> when it mounts
+            const url = new URL(window.location.href);
+            url.searchParams.set("open", t.id);
+            window.history.replaceState(window.history.state, "", url);
+            show(t.logKey);
+          }}
+          onAdd={(k) => {
+            setAdding(k);
+            show(k);
+          }}
+        />
+      ) : (
+        // re-mounted per log and person, so each starts from its own saved filters
+        <LogTable
+          key={`${view}:${userId}`}
+          logKey={view}
+          startAdding={adding === view}
+          onAddStarted={() => setAdding(null)}
+        />
+      )}
     </div>
   );
 }
