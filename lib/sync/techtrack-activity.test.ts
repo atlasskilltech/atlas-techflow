@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LogRecord, Member } from "@/lib/types";
-import { activityStatus, techtrackActivity } from "./techtrack-activity";
+import { activityStatus, techtrackActivity, techtrackBugActivity } from "./techtrack-activity";
 
 const roster = [
   { id: "1", name: "Sushant Amin", title: "", roleGroup: "", email: "Sushant@atlas.edu" },
@@ -37,5 +37,27 @@ describe("TechTrack tickets on Portal Activity", () => {
     expect(activityStatus("To do")).toBe("open");
     expect(activityStatus("In progress")).toBe("in_progress");
     expect(activityStatus("Done")).toBe("resolved");
+  });
+
+  it("adds hand-entered Bug & Incident Log rows; skips synced bugs and other dates", () => {
+    const recs = [
+      { id: "b1", reportedAt: "2026-12-10T11:00", resolvedAt: "2026-12-10T12:00", assignedTo: "Sushant Amin", platform: "atlas university website", severity: "P2 - High", requestedBy: "Rashmi", remarks: "Form not submitting\nmore" },
+      { id: "b2", reportedAt: "2026-12-11T09:00", assignedTo: "Sushant Amin" },
+      { id: "sync:dashboard:9", source: "sync", reportedAt: "2026-12-10T11:00", assignedTo: "Sushant Amin" },
+      { id: "b3", reportedAt: "2026-10-01T10:00", resolvedAt: "2026-10-02T10:00", assignedTo: "Sushant Amin" },
+    ] as LogRecord[];
+    const rows = techtrackBugActivity(recs, roster, from, to, null, "/internal/logs/bugs");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      source: "techtrack",
+      kind: "ticket",
+      itemKey: "techtrack-bug:b1",
+      title: "Form not submitting",
+      status: "resolved",
+      priority: "P2 - High",
+      memberEmail: "sushant@atlas.edu",
+      url: "/internal/logs/bugs",
+    });
+    expect(rows[1]).toMatchObject({ status: "open", title: "Bug / incident" });
   });
 });

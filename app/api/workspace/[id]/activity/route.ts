@@ -3,7 +3,7 @@ import { canOpenWorkspace, currentUser } from "@/lib/auth/guard";
 import { SYNC_WORKSPACE } from "@/lib/sync/map";
 import { listActivity } from "@/lib/sync/store";
 import { listLogRecords, listRoster } from "@/lib/db/workspace";
-import { techtrackActivity } from "@/lib/sync/techtrack-activity";
+import { techtrackActivity, techtrackBugActivity } from "@/lib/sync/techtrack-activity";
 import { TICKET_LOG_KEY } from "@/lib/email/ticket-send";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * GET /api/workspace/[id]/activity?from=YYYY-MM-DD&to=YYYY-MM-DD&member=email
  * Portal work of the Software Development team (synced read-only from the
  * other ATLAS portals and GitHub) plus tickets raised in TechTrack's own Work
- * Item Log. Anyone who can open the workspace.
+ * Item Log and Bug & Incident Log. Anyone who can open the workspace.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -32,13 +32,18 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const to = day(q.get("to"), true) ?? new Date();
   try {
     const member = q.get("member");
-    const [portal, records, roster] = await Promise.all([
+    const [portal, records, bugRecords, roster] = await Promise.all([
       listActivity({ from, to, memberEmail: member }),
       listLogRecords(id, TICKET_LOG_KEY),
+      listLogRecords(id, "bugs"),
       listRoster(id),
     ]);
-    // tickets raised in TechTrack itself, beside the portal ones (newest first)
-    const all = [...portal, ...techtrackActivity(records, roster, from, to, member, `/${id}/logs/${TICKET_LOG_KEY}`)];
+    // tickets raised in TechTrack itself (Work Item Log and Bug & Incident Log), beside the portal ones (newest first)
+    const all = [
+      ...portal,
+      ...techtrackActivity(records, roster, from, to, member, `/${id}/logs/${TICKET_LOG_KEY}`),
+      ...techtrackBugActivity(bugRecords, roster, from, to, member, `/${id}/logs/bugs`),
+    ];
     const at = (r: { actedAt: string | null; eventAt: string | null }) => r.actedAt ?? r.eventAt ?? "";
     all.sort((a, b) => at(b).localeCompare(at(a)));
     return Response.json(all);

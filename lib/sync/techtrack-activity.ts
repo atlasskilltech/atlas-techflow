@@ -77,3 +77,55 @@ export function techtrackActivity(
   }
   return out;
 }
+
+/**
+ * Bugs / incidents entered by hand in TechTrack's Bug & Incident Log, shown on
+ * Portal Activity like the Work Item Log ones: one row per assignee on the
+ * roster with an e-mail. Synced portal bugs are skipped (the portal row has them).
+ */
+export function techtrackBugActivity(
+  records: LogRecord[],
+  roster: Member[],
+  from: Date,
+  to: Date,
+  memberEmail?: string | null,
+  link: string | null = null,
+): ActivityRow[] {
+  const byName = new Map(roster.filter((m) => m.email).map((m) => [m.name.toLowerCase(), m]));
+  const want = memberEmail ? memberEmail.toLowerCase() : null;
+  const out: ActivityRow[] = [];
+  const inRange = (x: string | null) => !!x && new Date(x) >= from && new Date(x) <= to;
+  for (const r of records) {
+    if (r.source === "sync" || String(r.id ?? "").startsWith("sync:")) continue;
+    const eventAt = iso(r.reportedAt);
+    const resolvedAt = iso(r.resolvedAt);
+    if (!inRange(eventAt) && !inRange(resolvedAt)) continue;
+    const title = String(r.remarks ?? "").trim().split(/\r?\n/)[0].slice(0, 200) || "Bug / incident";
+    for (const name of splitMulti(r.assignedTo)) {
+      const m = byName.get(name.toLowerCase());
+      const email = String(m?.email ?? "").toLowerCase();
+      if (!m || !email || (want && email !== want)) continue;
+      out.push({
+        id: `ttbug:${r.id}:${email}`,
+        itemKey: `techtrack-bug:${r.id}`,
+        source: TECHTRACK_SOURCE,
+        kind: "ticket",
+        ref: `BUG-${String(r.id).slice(-6).toUpperCase()}`,
+        title,
+        itemType: "Bug / incident",
+        category: splitMulti(r.platform).join(", ") || null,
+        priority: String(r.severity ?? "").trim() || null,
+        status: resolvedAt ? "resolved" : "open",
+        memberEmail: email,
+        memberName: m.name,
+        roles: ["assigned"],
+        requester: splitMulti(r.requestedBy).join(", ") || null,
+        url: link,
+        eventAt,
+        actedAt: resolvedAt,
+        resolvedAt,
+      });
+    }
+  }
+  return out;
+}

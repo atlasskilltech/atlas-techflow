@@ -349,7 +349,7 @@ export default function PortalActivityPage() {
     <div>
       <PageHeader
         title="Portal Activity"
-        description="Work the Software Development team did in the other ATLAS portals (support tickets), on GitHub, and tickets raised here in TechTrack (Work Item Log)."
+        description="Work the Software Development team did in the other ATLAS portals (support tickets), on GitHub, and tickets raised here in TechTrack (Work Item Log and Bug & Incident Log)."
         action={
           isAdmin ? (
             <Button onClick={() => runNow()}>
