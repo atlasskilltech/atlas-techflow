@@ -2,6 +2,7 @@ import type { KpiContext, KpiDef, LogDef, LogRecord, WorkspaceConfig } from "@/l
 import { average, count, flagRatio, inPeriod, monthInPeriod, ownedBy, share } from "@/lib/kpi/calc";
 import { bugWithinSla, effectiveStoryPoints, ratingCounted, platformAllOk, releaseSuccess, workItemOnTime } from "@/lib/kpi/derive";
 import { toDate } from "@/lib/utils";
+import { splitMulti } from "@/lib/log/multi";
 
 function onOrBefore(value: unknown, limit: Date): boolean {
   const d = toDate(value);
@@ -31,14 +32,17 @@ const kpis: KpiDef[] = [
     unit: "count",
     isCount: true,
     measure:
-      "Story points of work items completed in the period. A work item with no story points counts the default for its work type (KPI Targets & Settings).",
+      "Story points of work items completed in the period. A work item with no story points counts the default for its work type (KPI Targets & Settings). A work item assigned to several people splits its points evenly between them, so the members' points add up to the whole team's.",
     actual: (c) => {
       let total = 0;
       for (const r of workItems(c)) {
         if (!inPeriod(r.completedDate, c.start, c.end) || !ownedBy(r, "assignedTo", c.member)) continue;
-        total += effectiveStoryPoints(r, c.storyPointDefaults) ?? 0;
+        const points = effectiveStoryPoints(r, c.storyPointDefaults) ?? 0;
+        // whole team: every item once; a person: their share of an item they share
+        const share = c.member === null ? 1 : Math.max(1, splitMulti(r.assignedTo).length);
+        total += points / share;
       }
-      return total;
+      return Math.round(total * 100) / 100;
     },
   },
   {

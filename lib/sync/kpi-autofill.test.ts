@@ -260,6 +260,25 @@ describe("default work type rules", () => {
     };
     expect(kpi.actual(ctx)).toBe(8);
   });
+  it("a work item shared by several people splits its points, so members add up to the whole team", () => {
+    const kpi = internalConfig.kpis.find((k) => k.id === "in_story_points")!;
+    const rows = [
+      rec({ id: "1", assignedTo: "Meraj Syed; Faizan Shaikh", completedDate: "2026-11-05", storyPoints: 30 }),
+      rec({ id: "2", assignedTo: "Meraj Syed", completedDate: "2026-11-06", storyPoints: 3 }),
+    ];
+    const ctx = (member: string | null): KpiContext => ({
+      records: { workItems: rows },
+      member,
+      start: new Date(2026, 10, 1),
+      end: new Date(2026, 10, 30),
+      today: new Date(2026, 11, 15),
+      now: new Date(2026, 11, 15),
+      slaHours: {},
+    });
+    expect(kpi.actual(ctx("Meraj Syed"))).toBe(18);
+    expect(kpi.actual(ctx("Faizan Shaikh"))).toBe(15);
+    expect(kpi.actual(ctx(null))).toBe(33);
+  });
 });
 
 describe("portal tickets get 5 story points", () => {
