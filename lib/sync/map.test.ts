@@ -7,6 +7,7 @@ import {
   logKeyFor,
   matchPerson,
   mergeRecord,
+  portalWorkType,
   primaryCredit,
   recordFor,
   recordIdFor,
@@ -87,12 +88,31 @@ describe("credits", () => {
 });
 
 describe("records", () => {
-  it("sends bugs to the Bug log and feature work to the Work Item log", () => {
+  it("sends only tickets that say \"bug\" to the Bug log; everything else is a Work Item", () => {
     expect(logKeyFor(ticket())).toBe("bugs");
-    expect(logKeyFor(ticket({ itemType: "New Feature Development" }))).toBe("workItems");
-    expect(logKeyFor(ticket({ itemType: "ENHANCEMENT" }))).toBe("workItems");
-    expect(logKeyFor(ticket({ itemType: null, category: "Login / Access" }))).toBe("bugs");
+    expect(logKeyFor(ticket({ itemType: null, category: "IT Services › Bug Fixing" }))).toBe("bugs");
+    expect(logKeyFor(ticket({ itemType: "BUG_FIX", category: "Leads" }))).toBe("bugs");
+    expect(logKeyFor(ticket({ itemType: "New Feature Development", category: null }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: "ENHANCEMENT", category: "Lead Management" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: "IT Services › Tech Request" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: "IT Services › Module Development" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: "IT Services › UI/UX Changes" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: "IT Services › Tech Support" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: "Login / Access" }))).toBe("workItems");
+    expect(logKeyFor(ticket({ itemType: null, category: null }))).toBe("workItems");
     expect(logKeyFor(ticket({ kind: "commit" }))).toBeNull();
+  });
+  it("gives a synced work item the portal's own work type", () => {
+    expect(portalWorkType({ itemType: null, category: "IT Services › Tech Request" })).toBe("Tech Request");
+    expect(portalWorkType({ itemType: null, category: "IT Services" })).toBe("IT Services");
+    expect(portalWorkType({ itemType: "ENHANCEMENT", category: "Lead Management" })).toBe("Enhancement");
+    expect(portalWorkType({ itemType: "data_request", category: null })).toBe("Data Request");
+    expect(portalWorkType({ itemType: "Configuration", category: "Login / Access › Account deactivated" })).toBe("Configuration");
+    expect(portalWorkType({ itemType: "Tech; Request", category: null })).toBe("Tech, Request");
+    expect(portalWorkType({ itemType: null, category: null })).toBe("Support");
+    const rec = recordFor(ticket({ itemType: null, category: "IT Services › Tech Request" }), "X")!;
+    expect(rec.logKey).toBe("workItems");
+    expect(rec.record.workType).toBe("Tech Request");
   });
   it("maps priority to severity", () => {
     expect(severityFor("urgent")).toBe("P1 - Critical");
@@ -160,9 +180,9 @@ describe("work item status from the portal", () => {
   });
 
   it("a synced work item carries it, and the portal's status wins over a stored one", () => {
-    const fresh = recordFor(ticket({ status: "in_progress", itemType: "new_feature" }), "X")!.record;
+    const fresh = recordFor(ticket({ status: "in_progress", itemType: "new_feature", category: "Leads" }), "X")!.record;
     expect(fresh.status).toBe("In progress");
-    const merged = mergeRecord({ ...fresh, status: "To do" }, recordFor(ticket({ status: "resolved", itemType: "new_feature" }), "X")!.record);
+    const merged = mergeRecord({ ...fresh, status: "To do" }, recordFor(ticket({ status: "resolved", itemType: "new_feature", category: "Leads" }), "X")!.record);
     expect(merged.status).toBe("Done");
   });
 });

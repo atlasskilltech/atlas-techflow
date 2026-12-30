@@ -5,6 +5,7 @@
 import type { LogRecord } from "@/lib/types";
 import type { SyncItem, SyncPerson, SyncRole, TeamPerson } from "./types";
 import { joinMulti } from "@/lib/log/multi";
+import { typeLabel } from "./display";
 
 /** The TechTrack team type the sync feeds (Software Development). */
 export const SYNC_WORKSPACE = "internal";
@@ -160,49 +161,32 @@ export function primaryCredit(credits: Credit[]): Credit | null {
   return null;
 }
 
-const WORK_TYPES: Record<string, string> = {
-  new_feature: "Feature",
-  enhancement: "Enhancement",
-  configuration: "Support",
-  data_correction: "Support",
-  data_request: "Support",
-  access: "Support",
-  integration: "Integration / API",
-  maintenance: "Infrastructure / DevOps",
-  query: "Support",
-};
-
-/** A ticket's type key, whatever spelling a portal uses ("BUG_FIX", "Bug Fixing", "bug_fix"). */
-export function typeKey(item: Pick<SyncItem, "itemType">): string {
-  const raw = String(item.itemType ?? "").trim().toLowerCase();
-  if (!raw) return "";
-  if (/bug/.test(raw)) return "bug_fix";
-  if (/feature/.test(raw)) return "new_feature";
-  if (/enhanc|change/.test(raw)) return "enhancement";
-  if (/config|setup/.test(raw)) return "configuration";
-  if (/data.*(correct|clean)/.test(raw)) return "data_correction";
-  if (/report|data/.test(raw)) return "data_request";
-  if (/access|user/.test(raw)) return "access";
-  if (/integrat/.test(raw)) return "integration";
-  if (/perform/.test(raw)) return "performance";
-  if (/mainten/.test(raw)) return "maintenance";
-  if (/secur|compl/.test(raw)) return "security";
-  if (/query|training|question/.test(raw)) return "query";
-  return raw.replace(/[^a-z0-9]+/g, "_");
-}
-
 /**
- * Which TechTrack log a ticket feeds. Requests to build or change something
- * are Work Items; everything else a portal user reports (bugs, errors, access,
- * performance, untyped issues) is a Bug / Incident with an SLA.
+ * Which TechTrack log a ticket feeds: only a ticket whose type, category or
+ * sub-category says "bug" (Bug Fixing, BUG_FIX, Bug Fix…) is a Bug / Incident;
+ * everything else a portal sends (Tech Request, Module Development, UI/UX
+ * Changes, Support, untyped…) is a Work Item.
  */
 export function logKeyFor(item: SyncItem): "bugs" | "workItems" | null {
   if (item.kind !== "ticket") return null;
-  const t = typeKey(item);
-  if (t && WORK_TYPES[t]) return "workItems";
-  if (t === "bug_fix" || t === "performance" || t === "security") return "bugs";
-  if (/feature|enhancement|change request/i.test(String(item.category ?? ""))) return "workItems";
-  return "bugs";
+  return /bug/i.test(`${item.itemType ?? ""} ${item.category ?? ""}`) ? "bugs" : "workItems";
+}
+
+/**
+ * A synced Work Item's Work type, as the portal names it: the ticket type it
+ * sends (a code such as "BUG_FIX" or "ENHANCEMENT" is written as words), else
+ * the sub-category ("IT Services › Tech Request" → "Tech Request"), else the
+ * category. "Support" only when the portal sends none of them.
+ */
+export function portalWorkType(item: Pick<SyncItem, "itemType" | "category">): string {
+  const clean = (v: string) => v.replace(/;/g, ",").replace(/\s+/g, " ").trim(); // ";" separates values
+  const type = clean(String(item.itemType ?? ""));
+  if (type) return /_/.test(type) || type === type.toUpperCase() ? typeLabel(type.toLowerCase()) : type;
+  const parts = String(item.category ?? "")
+    .split("›")
+    .map(clean)
+    .filter(Boolean);
+  return parts[parts.length - 1] ?? "Support";
 }
 
 /** Portal priority → TechTrack severity (urgent→P1, high→P2, medium/normal→P3, low→P4). */
@@ -404,7 +388,7 @@ export function recordFor(
     // when the ticket was raised on the portal, not when TechTrack read it
     createdTime: istDateTime(item.createdAt),
     workItem: `${item.ref} — ${item.title}`.slice(0, 300),
-    workType: WORK_TYPES[typeKey(item)] ?? "Support",
+    workType: portalWorkType(item),
     status: workStatusFor(item.status),
     completedDate: done ? istDate(item.resolvedAt ?? item.updatedAt) : null,
     reworked: reopened,
